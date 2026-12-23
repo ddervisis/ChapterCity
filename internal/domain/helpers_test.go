@@ -1,0 +1,397 @@
+package domain_test
+
+import (
+	"strings"
+	"testing"
+	"unicode/utf8"
+
+	"github.com/ddervisis/ChapterCity/internal/domain"
+)
+
+func TestNormalizeTitleAndSlugify(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		raw      string
+		wantNorm string
+		wantSlug string
+	}{
+		{
+			name:     "strips bracketed tags and scans suffix",
+			raw:      "[Asura] Solo Leveling - Asura Scans",
+			wantNorm: "solo leveling",
+			wantSlug: "asura-solo-leveling-asura-scans",
+		},
+		{
+			name:     "folds accents and ligatures",
+			raw:      "Pokémon: Ægir & Weiß",
+			wantNorm: "pokemon aegir weiss",
+			wantSlug: "pokemon-aegir-weiss",
+		},
+		{
+			name:     "preserves CJK characters in normalized title",
+			raw:      "葬送のフリーレン",
+			wantNorm: "葬送のフリーレン",
+			wantSlug: "series",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := domain.NormalizeTitle(tc.raw); got != tc.wantNorm {
+				t.Fatalf("NormalizeTitle(%q) = %q, want %q", tc.raw, got, tc.wantNorm)
+			}
+			if got := domain.Slugify(tc.raw); got != tc.wantSlug {
+				t.Fatalf("Slugify(%q) = %q, want %q", tc.raw, got, tc.wantSlug)
+			}
+		})
+	}
+}
+
+func TestNormalizeLanguage(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{name: "empty defaults to en", raw: "", want: "en"},
+		{name: "english full name", raw: "English", want: "en"},
+		{name: "pt_br normalized", raw: "pt_br", want: "pt-BR"},
+		{name: "latin american spanish", raw: "es-la", want: "es-419"},
+		{name: "simplified chinese", raw: "zh-cn", want: "zh-Hans"},
+		{name: "japanese alias", raw: "JP", want: "ja"},
+		{name: "generic region tag", raw: "fr_ca", want: "fr-CA"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := domain.NormalizeLanguage(tc.raw); got != tc.want {
+				t.Fatalf("NormalizeLanguage(%q) = %q, want %q", tc.raw, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestParseChapterLabel(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		raw          string
+		seasonOffset int
+		wantKind     domain.ChapterKind
+		wantNum      float64
+		wantDisplay  string
+		wantVol      string
+	}{
+		{
+			name:        "decimal chapter with volume",
+			raw:         "Vol. 04 Ch. 124.5 - Side Story",
+			wantKind:    domain.ChapterKindMain,
+			wantNum:     124.5,
+			wantDisplay: "124.5",
+			wantVol:     "4",
+		},
+		{
+			name:         "season offset applied",
+			raw:          "Season 2 Ep. 1",
+			seasonOffset: 50,
+			wantKind:     domain.ChapterKindMain,
+			wantNum:      51,
+			wantDisplay:  "51",
+		},
+		{
+			name:        "prologue",
+			raw:         "Prologue - Awakening",
+			wantKind:    domain.ChapterKindPrologue,
+			wantNum:     0,
+			wantDisplay: "Prologue",
+		},
+		{
+			name:        "oneshot",
+			raw:         "One-Shot",
+			wantKind:    domain.ChapterKindOneshot,
+			wantNum:     0,
+			wantDisplay: "Oneshot",
+		},
+		{
+			name:        "extra chapter",
+			raw:         "Extra 2 - Epilogue",
+			wantKind:    domain.ChapterKindExtra,
+			wantNum:     2,
+			wantDisplay: "2",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := domain.ParseChapterLabel(tc.raw, tc.seasonOffset)
+			if err != nil {
+				t.Fatalf("ParseChapterLabel(%q) error = %v", tc.raw, err)
+			}
+			if got.Kind != tc.wantKind || got.NumberNumeric != tc.wantNum || got.NumberDisplay != tc.wantDisplay || got.Volume != tc.wantVol {
+				t.Fatalf("ParseChapterLabel(%q) = %+v, want kind=%q num=%v display=%q vol=%q",
+					tc.raw, got, tc.wantKind, tc.wantNum, tc.wantDisplay, tc.wantVol)
+			}
+		})
+	}
+}
+
+func TestParseReleaseTitle(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		raw            string
+		wantSeries     string
+		wantVolPack    bool
+		wantVolStart   float64
+		wantVolEnd     float64
+		wantChStart    float64
+		wantChEnd      float64
+		wantTier       domain.QualityTier
+		wantLang       string
+		wantGroup      string
+		wantComplete   bool
+		wantSeasonOnly int
+	}{
+		{
+			name:         "official digital volume batch",
+			raw:          "Frieren: Beyond Journey's End v01-v12 (2021-2025) (Digital) (danke-Empire).cbz",
+			wantSeries:   "Frieren: Beyond Journey's End",
+			wantVolPack:  true,
+			wantVolStart: 1,
+			wantVolEnd:   12,
+			wantTier:     domain.QualityTierOfficialDigitalVolume,
+			wantLang:     "en",
+			wantGroup:    "danke-Empire",
+		},
+		{
+			name:         "scanlator volume range with language",
+			raw:          "[Asura] Omniscient Reader Vol. 01-05 [ES] [CBZ]",
+			wantSeries:   "Omniscient Reader",
+			wantVolPack:  true,
+			wantVolStart: 1,
+			wantVolEnd:   5,
+			wantTier:     domain.QualityTierScanlatorVolume,
+			wantLang:     "es",
+			wantGroup:    "Asura",
+		},
+		{
+			name:        "single decimal chapter",
+			raw:         "[Flame] Tower of God Ch. 124.5 [PT-BR].cbz",
+			wantSeries:  "Tower of God",
+			wantChStart: 124.5,
+			wantChEnd:   124.5,
+			wantTier:    domain.QualityTierDirectWebChapter,
+			wantLang:    "pt-BR",
+			wantGroup:   "Flame",
+		},
+		{
+			name:        "chapter range batch",
+			raw:         "Chainsaw Man Ch. 001-050 [VIZ] (Digital)",
+			wantSeries:  "Chainsaw Man",
+			wantChStart: 1,
+			wantChEnd:   50,
+			wantTier:    domain.QualityTierOfficialDigitalChapter,
+			wantLang:    "en",
+			wantGroup:   "VIZ",
+		},
+		{
+			name:           "season complete raw",
+			raw:            "Solo Leveling Season 1 Complete (JP Raw) [JP]",
+			wantSeries:     "Solo Leveling",
+			wantTier:       domain.QualityTierRawVolume,
+			wantLang:       "ja",
+			wantComplete:   true,
+			wantSeasonOnly: 1,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := domain.ParseReleaseTitle(tc.raw)
+			assertReleaseCore(t, got, tc.wantSeries, tc.wantVolPack, tc.wantTier, tc.wantLang, tc.wantGroup, tc.wantComplete)
+			assertReleaseRanges(t, got, tc.wantVolStart, tc.wantVolEnd, tc.wantChStart, tc.wantChEnd, tc.wantSeasonOnly)
+		})
+	}
+}
+
+func assertReleaseCore(t *testing.T, got domain.ParsedRelease, series string, volPack bool, tier domain.QualityTier, lang, group string, complete bool) {
+	t.Helper()
+	if got.SeriesTitle != series || got.IsVolumePack != volPack || got.QualityTier != tier || got.LanguageCode != lang || got.ScanlatorGroup != group || got.IsComplete != complete {
+		t.Fatalf("ParseReleaseTitle core = %+v, want series=%q volPack=%v tier=%q lang=%q group=%q complete=%v",
+			got, series, volPack, tier, lang, group, complete)
+	}
+}
+
+func assertReleaseRanges(t *testing.T, got domain.ParsedRelease, volStart, volEnd, chStart, chEnd float64, season int) {
+	t.Helper()
+	assertFloatRange(t, "Volumes", got.VolumeStart, got.VolumeEnd, volStart, volEnd)
+	assertFloatRange(t, "Chapters", got.ChapterStart, got.ChapterEnd, chStart, chEnd)
+	if season > 0 && (got.SeasonNumber == nil || *got.SeasonNumber != season) {
+		t.Fatalf("SeasonNumber = %v, want %d", got.SeasonNumber, season)
+	}
+}
+
+func assertFloatRange(t *testing.T, label string, gotStart, gotEnd *float64, wantStart, wantEnd float64) {
+	t.Helper()
+	if wantStart <= 0 {
+		return
+	}
+	if gotStart == nil || *gotStart != wantStart || gotEnd == nil || *gotEnd != wantEnd {
+		t.Fatalf("%s = %v..%v, want %v..%v", label, gotStart, gotEnd, wantStart, wantEnd)
+	}
+}
+
+func TestRenderNamingTemplate(t *testing.T) {
+	t.Parallel()
+
+	vol := 4.0
+	ch := 12.5
+
+	got := domain.RenderNamingTemplate(domain.DefaultChapterNamingTemplate, domain.NamingContext{
+		SeriesTitle:   "Frieren: Beyond Journey's End",
+		VolumeNumber:  &vol,
+		ChapterNumber: &ch,
+		ChapterTitle:  "The Hero's Party",
+		Group:         "Kirei Cake",
+		Extension:     "cbz",
+	})
+	want := "Frieren Beyond Journey's End/Vol.04 Ch.012.5 - The Hero's Party [Kirei Cake].cbz"
+	if got != want {
+		t.Fatalf("RenderNamingTemplate(full) = %q, want %q", got, want)
+	}
+
+	// Missing volume, title, and group clean up cleanly with zero dangling brackets/dashes.
+	ch2 := 7.0
+	gotMinimal := domain.RenderNamingTemplate(domain.DefaultChapterNamingTemplate, domain.NamingContext{
+		SeriesTitle:   "Solo Leveling",
+		ChapterNumber: &ch2,
+	})
+	wantMinimal := "Solo Leveling/Ch.007.cbz"
+	if gotMinimal != wantMinimal {
+		t.Fatalf("RenderNamingTemplate(minimal) = %q, want %q", gotMinimal, wantMinimal)
+	}
+}
+
+func TestEvaluateCandidateScoringAndRejections(t *testing.T) {
+	t.Parallel()
+
+	qp := domain.QualityProfileSpec{
+		UpgradeAllowed:            true,
+		UpgradeVolumeOverChapters: true,
+		CutoffTier:                domain.QualityTierOfficialDigitalVolume,
+		Tiers:                     domain.DefaultQualityTierOrder(),
+	}
+	rp := &domain.ReleaseProfileSpec{
+		PreferredLanguages: []string{"en", "ja"},
+		PreferredGroups:    []string{"danke-Empire"},
+		IgnoredGroups:      []string{"BadScans"},
+		MustNotContain:     []string{"watermarked"},
+		PreferProtocol:     domain.ProtocolTorrent,
+	}
+
+	existing := domain.QualityTierDirectWebChapter
+	volUpgrade := domain.EvaluateCandidate(domain.ReleaseCandidate{
+		Title:           "Frieren v01-v05 (Digital) (danke-Empire)",
+		QualityTier:     domain.QualityTierOfficialDigitalVolume,
+		LanguageCode:    "en",
+		ScanlatorGroup:  "danke-Empire",
+		Protocol:        domain.ProtocolTorrent,
+		IndexerPriority: 5,
+		Seeders:         12,
+		MinSeeders:      1,
+		BatchCoverage:   40,
+		ExistingTier:    &existing,
+	}, qp, rp)
+	if !volUpgrade.Accepted {
+		t.Fatalf("volume upgrade rejected unexpectedly: %v", volUpgrade.Rejections)
+	}
+
+	singleDirect := domain.EvaluateCandidate(domain.ReleaseCandidate{
+		Title:           "Frieren Ch. 1",
+		QualityTier:     domain.QualityTierDirectWebChapter,
+		LanguageCode:    "en",
+		Protocol:        domain.ProtocolDirect,
+		IndexerPriority: 25,
+		BatchCoverage:   1,
+	}, qp, rp)
+	if !singleDirect.Accepted {
+		t.Fatalf("single direct rejected unexpectedly: %v", singleDirect.Rejections)
+	}
+	if volUpgrade.Score <= singleDirect.Score {
+		t.Fatalf("expected volume upgrade score (%d) > single direct score (%d)", volUpgrade.Score, singleDirect.Score)
+	}
+
+	rejected := domain.EvaluateCandidate(domain.ReleaseCandidate{
+		Title:          "Frieren Ch. 1 Watermarked",
+		QualityTier:    domain.QualityTierRawChapter,
+		LanguageCode:   "fr",
+		ScanlatorGroup: "BadScans",
+		Protocol:       domain.ProtocolTorrent,
+		Seeders:        0,
+		MinSeeders:     1,
+		Blocklisted:    true,
+	}, qp, rp)
+	if rejected.Accepted {
+		t.Fatal("expected bad candidate to be rejected")
+	}
+	if len(rejected.Rejections) < 5 {
+		t.Fatalf("expected multiple transparent rejection reasons, got %v", rejected.Rejections)
+	}
+
+	// Lower-ranked raw_volume must NOT upgrade higher-ranked official_digital_chapter.
+	qpAll := domain.QualityProfileSpec{
+		UpgradeAllowed:            true,
+		UpgradeVolumeOverChapters: true,
+		CutoffTier:                domain.QualityTierOfficialDigitalVolume,
+		Tiers: []domain.QualityTierItem{
+			{Tier: domain.QualityTierOfficialDigitalVolume, Enabled: true},
+			{Tier: domain.QualityTierOfficialDigitalChapter, Enabled: true},
+			{Tier: domain.QualityTierRawVolume, Enabled: true},
+		},
+	}
+	existingCh := domain.QualityTierOfficialDigitalChapter
+	downgrade := domain.EvaluateCandidate(domain.ReleaseCandidate{
+		Title:        "Frieren Vol. 1 (JP Raw)",
+		QualityTier:  domain.QualityTierRawVolume,
+		Protocol:     domain.ProtocolTorrent,
+		ExistingTier: &existingCh,
+	}, qpAll, nil)
+	if downgrade.Accepted {
+		t.Fatal("lower-ranked raw_volume must not upgrade higher-ranked official_digital_chapter")
+	}
+}
+
+func TestSanitizePathSegmentRuneSafeAndUnbracketedLanguage(t *testing.T) {
+	t.Parallel()
+
+	longCJK := strings.Repeat("葬送のフリーレン", 40)
+	sanitized := domain.SanitizePathSegment(longCJK)
+	if !utf8.ValidString(sanitized) {
+		t.Fatal("SanitizePathSegment produced invalid UTF-8 on long CJK input")
+	}
+	if len([]rune(sanitized)) > 180 {
+		t.Fatalf("SanitizePathSegment rune length = %d, want <= 180", len([]rune(sanitized)))
+	}
+
+	parsed := domain.ParseReleaseTitle("Frieren Vol. 01-03 French")
+	if parsed.LanguageCode != "fr" {
+		t.Fatalf("unbracketed French LanguageCode = %q, want fr", parsed.LanguageCode)
+	}
+	if parsed.SeriesTitle != "Frieren" {
+		t.Fatalf("SeriesTitle = %q, want Frieren", parsed.SeriesTitle)
+	}
+}
