@@ -138,6 +138,16 @@ templ AppShell(meta view.PageMeta) {
 							<a class="cap min-h-9 bg-paper-soft px-3 text-xs" href="/settings/general">Review Auth</a>
 						</div>
 					}
+					if meta.FlashNotice != "" {
+						<div class="surface mx-auto mb-5 max-w-6xl rounded-2xl border-2 border-ink bg-leaf-soft px-4 py-3 text-sm font-bold text-ink shadow-key-sm" role="status">
+							{ meta.FlashNotice }
+						</div>
+					}
+					if meta.FlashError != "" {
+						<div class="surface mx-auto mb-5 max-w-6xl rounded-2xl border-2 border-ink bg-candy-soft px-4 py-3 text-sm font-bold text-danger shadow-key-sm" role="alert">
+							{ meta.FlashError }
+						</div>
+					}
 					{ children... }
 				</main>
 			</div>

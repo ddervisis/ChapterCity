@@ -1,0 +1,286 @@
+package pages
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/ddervisis/ChapterCity/web/templates/layouts"
+	"github.com/ddervisis/ChapterCity/web/templates/view"
+)
+
+// SeriesDetailPage renders the MangaDex-style Series Detail page (/series/{id}).
+templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
+	@layouts.AppShell(meta) {
+		<section class="mx-auto flex max-w-6xl flex-col gap-6">
+			<header class="surface rounded-[24px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
+				<div class="grid gap-6 md:grid-cols-[11rem_minmax(0,1fr)]">
+					<div class="overflow-hidden rounded-2xl border-2 border-ink bg-paper-deep shadow-key-sm aspect-[2/3]">
+						if data.CoverURL != "" {
+							<img src={ data.CoverURL } alt={ data.TitleCanonical } class="h-full w-full object-cover"/>
+						} else {
+							<div class="flex h-full w-full items-center justify-center p-4 text-center font-display text-sm font-black text-muted">
+								No Cover
+							</div>
+						}
+					</div>
+					<div class="flex min-w-0 flex-col gap-3">
+						<div class="flex flex-wrap items-center gap-2">
+							<span class="rounded-full border border-ink bg-paper-soft px-2.5 py-0.5 font-display text-xs font-black text-ink">{ data.LibraryName }</span>
+							<span class="chip uppercase">{ data.MediaType }</span>
+							<span class="chip uppercase">{ data.PublicationStatus }</span>
+							if data.StartDate != "" {
+								<span class="chip tabular-nums">{ data.StartDate }</span>
+							}
+							if data.AniListScore != "" {
+								<span class="chip tabular-nums">AniList { data.AniListScore }%</span>
+							}
+							<span class="chip tabular-nums">{ fmt.Sprintf("%d / %d Owned", data.OwnedChapters, data.TotalChapters) }</span>
+							if data.IsAdult {
+								<span class="rounded-full border border-ink bg-candy-soft px-2.5 py-0.5 text-xs font-black text-danger">18+</span>
+							}
+						</div>
+						<div>
+							<h1 class="font-display text-3xl font-black tracking-tight text-ink">{ data.TitleCanonical }</h1>
+							if data.TitleRomaji != "" && !strings.EqualFold(data.TitleRomaji, data.TitleCanonical) {
+								<p class="mt-0.5 text-sm font-bold text-ink-soft">{ data.TitleRomaji }</p>
+							}
+							if len(data.Authors) > 0 || len(data.Artists) > 0 {
+								<p class="mt-1 text-xs font-bold text-muted">
+									if len(data.Authors) > 0 {
+										Story: <span class="text-ink">{ strings.Join(data.Authors, ", ") }</span>
+									}
+									if len(data.Authors) > 0 && len(data.Artists) > 0 {
+										·
+									}
+									if len(data.Artists) > 0 {
+										Art: <span class="text-ink">{ strings.Join(data.Artists, ", ") }</span>
+									}
+								</p>
+							}
+						</div>
+						if data.Synopsis != "" {
+							<p class="whitespace-pre-line text-sm font-medium text-ink-soft">{ data.Synopsis }</p>
+						}
+						<div class="mt-auto flex flex-wrap items-center gap-2 pt-2">
+							<form method="post" action={ templ.SafeURL("/series/" + data.ID + "/monitor") }>
+								if data.Monitored {
+									<button type="submit" class="cap min-h-9 bg-leaf px-3.5 text-xs text-ink">Monitored</button>
+								} else {
+									<button type="submit" class="cap min-h-9 bg-paper-soft px-3.5 text-xs text-ink">Unmonitored</button>
+								}
+							</form>
+							<button
+								type="button"
+								popovertarget="delete-series-dialog"
+								class="cap min-h-9 bg-candy-soft px-3.5 text-xs text-danger"
+							>
+								Delete Series
+							</button>
+						</div>
+					</div>
+				</div>
+			</header>
+			<div class="grid gap-6 lg:grid-cols-[17.5rem_minmax(0,1fr)]">
+				<aside class="flex flex-col gap-4">
+					<section class="surface rounded-2xl border-2 border-ink bg-paper-soft p-4 shadow-key-sm">
+						<h2 class="eyebrow mb-3 text-ink">Metadata &amp; Storage</h2>
+						<dl class="flex flex-col gap-3 text-xs">
+							<div>
+								<dt class="font-extrabold text-muted uppercase">Disk Path</dt>
+								<dd class="mt-0.5 font-mono font-bold break-all text-ink">{ data.DiskPath }</dd>
+							</div>
+							<div>
+								<dt class="font-extrabold text-muted uppercase">Quality Profile</dt>
+								<dd class="mt-0.5 font-bold text-ink">{ data.QualityProfileName }</dd>
+							</div>
+							<div>
+								<dt class="font-extrabold text-muted uppercase">Release Profile</dt>
+								<dd class="mt-0.5 font-bold text-ink">
+									if data.ReleaseProfileName != "" {
+										{ data.ReleaseProfileName }
+									} else {
+										None
+									}
+								</dd>
+							</div>
+							if len(data.Genres) > 0 {
+								<div>
+									<dt class="font-extrabold text-muted uppercase">Genres</dt>
+									<dd class="mt-1 flex flex-wrap gap-1">
+										for _, g := range data.Genres {
+											<span class="chip">{ g }</span>
+										}
+									</dd>
+								</div>
+							}
+							if len(data.Themes) > 0 {
+								<div>
+									<dt class="font-extrabold text-muted uppercase">Themes</dt>
+									<dd class="mt-1 flex flex-wrap gap-1">
+										for _, th := range data.Themes {
+											<span class="chip">{ th }</span>
+										}
+									</dd>
+								</div>
+							}
+							if len(data.FormatTags) > 0 {
+								<div>
+									<dt class="font-extrabold text-muted uppercase">Format</dt>
+									<dd class="mt-1 flex flex-wrap gap-1">
+										for _, ft := range data.FormatTags {
+											<span class="chip">{ ft }</span>
+										}
+									</dd>
+								</div>
+							}
+							if data.AniListURL != "" || data.MangaDexURL != "" || data.MangaUpdatesURL != "" {
+								<div>
+									<dt class="font-extrabold text-muted uppercase">Track Links</dt>
+									<dd class="mt-1 flex flex-wrap gap-1.5">
+										if data.AniListURL != "" {
+											<a href={ templ.SafeURL(data.AniListURL) } target="_blank" rel="noopener noreferrer" class="cap min-h-7 bg-paper px-2.5 text-[11px] text-ink">AniList</a>
+										}
+										if data.MangaDexURL != "" {
+											<a href={ templ.SafeURL(data.MangaDexURL) } target="_blank" rel="noopener noreferrer" class="cap min-h-7 bg-paper px-2.5 text-[11px] text-ink">MangaDex</a>
+										}
+										if data.MangaUpdatesURL != "" {
+											<a href={ templ.SafeURL(data.MangaUpdatesURL) } target="_blank" rel="noopener noreferrer" class="cap min-h-7 bg-paper px-2.5 text-[11px] text-ink">MangaUpdates</a>
+										}
+									</dd>
+								</div>
+							}
+						</dl>
+					</section>
+					if len(data.Aliases) > 0 {
+						<section class="surface rounded-2xl border-2 border-ink bg-paper-soft p-4 shadow-key-sm">
+							<h2 class="eyebrow mb-2 text-ink">Alternative Titles</h2>
+							<ul class="m-0 flex list-none flex-col gap-2 p-0">
+								for _, a := range data.Aliases {
+									<li class="flex items-center justify-between gap-2 rounded-xl border border-line bg-paper p-2 text-xs">
+										<span class="min-w-0 break-words font-semibold text-ink">{ a.Alias }</span>
+										if !strings.EqualFold(a.Alias, data.TitleCanonical) {
+											<form method="post" action={ templ.SafeURL("/series/" + data.ID + "/display-title") }>
+												<input type="hidden" name="title" value={ a.Alias }/>
+												<button type="submit" class="cap min-h-7 shrink-0 bg-paper-soft px-2 text-[10px] text-ink">Use</button>
+											</form>
+										}
+									</li>
+								}
+							</ul>
+						</section>
+					}
+				</aside>
+				<div id="series-chapters" class="flex flex-col gap-4">
+					if len(data.VolumeGroups) == 0 {
+						<div class="surface rounded-2xl border-2 border-dashed border-line bg-paper-soft p-8 text-center">
+							<p class="font-display text-lg font-black text-ink">No canonical chapters cataloged yet</p>
+							<p class="mt-1 text-sm font-semibold text-muted">
+								No chapter entries were returned by MangaDex or MangaUpdates for this series yet.
+							</p>
+						</div>
+					} else {
+						for _, grp := range data.VolumeGroups {
+							<details open class="surface overflow-hidden rounded-2xl border-2 border-ink bg-paper-soft shadow-key-sm">
+								<summary class="flex cursor-pointer list-none items-center justify-between gap-3 border-b-2 border-ink bg-butter-soft px-4 py-3 select-none">
+									<span class="flex items-center gap-2 font-display text-base font-black text-ink">
+										<span>{ grp.Heading }</span>
+										<span class="chip tabular-nums">{ fmt.Sprintf("%d / %d", grp.OwnedCount, grp.TotalCount) }</span>
+									</span>
+									if grp.VolumeID != "" {
+										<form method="post" action={ templ.SafeURL("/volumes/" + grp.VolumeID + "/monitor") }>
+											<input type="hidden" name="series_id" value={ data.ID }/>
+											if grp.Monitored {
+												<button type="submit" class="cap min-h-8 bg-leaf px-3 text-xs text-ink">Monitored</button>
+											} else {
+												<button type="submit" class="cap min-h-8 bg-paper-soft px-3 text-xs text-ink">Unmonitored</button>
+											}
+										</form>
+									}
+								</summary>
+								<div class="divide-y divide-line">
+									for _, ch := range grp.Chapters {
+										<div class="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-sm">
+											<div class="flex min-w-0 items-center gap-3">
+												<form method="post" action={ templ.SafeURL("/chapters/" + ch.ID + "/monitor") }>
+													<input type="hidden" name="series_id" value={ data.ID }/>
+													<button
+														type="submit"
+														class={ monitorCapClass(ch.Monitored) }
+														aria-label={ "Toggle monitoring for chapter " + ch.NumberDisplay }
+													>
+														if ch.Monitored {
+															On
+														} else {
+															Off
+														}
+													</button>
+												</form>
+												<div class="min-w-0">
+													<p class="font-display text-sm font-black text-ink">
+														Ch. { ch.NumberDisplay }
+														if ch.Title != "" {
+															<span class="font-sans font-semibold text-ink-soft"> — { ch.Title }</span>
+														}
+													</p>
+													<p class="text-[11px] font-bold text-muted">
+														Source: { ch.Source }
+														if ch.ReleasedAt != "" {
+															· { ch.ReleasedAt }
+														}
+													</p>
+												</div>
+											</div>
+											<div class="flex items-center gap-2">
+												if ch.Owned {
+													<span class="rounded-full border border-ink bg-leaf-soft px-2.5 py-0.5 font-display text-xs font-extrabold text-ink">{ ch.StatusLabel }</span>
+												} else if ch.Monitored {
+													<span class="rounded-full border border-ink bg-butter-soft px-2.5 py-0.5 font-display text-xs font-extrabold text-ink">Missing</span>
+												} else {
+													<span class="chip">Unmonitored</span>
+												}
+											</div>
+										</div>
+									}
+								</div>
+							</details>
+						}
+					}
+				</div>
+			</div>
+			<div
+				id="delete-series-dialog"
+				popover="auto"
+				class="site-dialog surface w-full max-w-md rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg"
+				role="alertdialog"
+				aria-label="Confirm delete series"
+			>
+				<h2 class="font-display text-xl font-black text-ink">Delete { data.TitleCanonical }?</h2>
+				<p class="mt-2 text-sm font-semibold text-ink-soft">
+					This removes the series, chapters, and metadata from Chapter City's database.
+				</p>
+				<form method="post" action={ templ.SafeURL("/series/" + data.ID + "/delete") } class="mt-4 flex flex-col gap-4">
+					<label class="inline-flex cursor-pointer items-center gap-2.5 rounded-xl border-2 border-line bg-paper p-3 text-xs font-bold text-danger">
+						<input type="checkbox" name="delete_files" value="true"/>
+						<span>Delete files on disk ({ data.DiskPath }) — irreversible</span>
+					</label>
+					<div class="flex items-center justify-end gap-2">
+						<button type="button" popovertarget="delete-series-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper-soft px-4 text-xs text-ink">
+							Cancel
+						</button>
+						<button type="submit" class="cap min-h-9 bg-candy px-4 text-xs text-ink">
+							Confirm Delete
+						</button>
+					</div>
+				</form>
+			</div>
+		</section>
+	}
+}
+
+func monitorCapClass(monitored bool) string {
+	if monitored {
+		return "cap min-h-7 bg-leaf-soft px-2.5 text-[11px] text-ink"
+	}
+
+	return "cap min-h-7 bg-paper px-2.5 text-[11px] text-muted"
+}

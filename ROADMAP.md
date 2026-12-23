@@ -23,15 +23,15 @@ Single source of truth for Chapter City's self-hosted Servarr-style implementati
 ### M1 — SQLite Data Layer, Libraries, Profiles & Multi-Metadata Ingestion
 **Dependencies:** M0
 
-- [ ] Define Ent schemas in `ent/schema/` with shared `UUIDMixin` (UUIDv7) and `TimeMixin`: `Library`, `QualityProfile`, `ReleaseProfile`, `Series`, `SeriesAlias`, `Volume`, `Chapter`, `MediaFile`, `Indexer`, `DownloadClient`, `TrackedDownload`, `HistoryEvent`, `BlocklistItem`, `Command`, `ScheduledTask`, `Connection`, `AppSetting`, `UserSession`.
-- [ ] Generate versioned Atlas SQLite migrations in `migrations/` (including `series_fts` FTS5 virtual table + triggers for fast local title/alias search) and embed auto-migration on boot (with automatic pre-migration SQLite backup).
-- [ ] Implement `internal/domain` pure helpers: title normalizer, chapter/volume/batch-range release parser (`Vol. 01-05`, `v01-v12`, `Ch. 124.5`, `Season 1`, `Complete`, language & scanlator group extraction), BCP-47 normalizer, naming template renderer, and quality scoring primitives with thorough table-driven tests.
-- [ ] Build `internal/metadata` unified multi-metadata aggregator:
+- [x] Define Ent schemas in `ent/schema/` with shared `UUIDMixin` (UUIDv7) and `TimeMixin`: `Library`, `QualityProfile`, `ReleaseProfile`, `Series`, `SeriesAlias`, `Volume`, `Chapter`, `MediaFile`, `Indexer`, `DownloadClient`, `TrackedDownload`, `HistoryEvent`, `BlocklistItem`, `Command`, `ScheduledTask`, `Connection`, `AppSetting`, `UserSession`.
+- [x] Generate versioned Atlas SQLite migrations in `migrations/` (including `series_fts` FTS5 virtual table + triggers for fast local title/alias search) and embed auto-migration on boot (with automatic pre-migration SQLite backup).
+- [x] Implement `internal/domain` pure helpers: title normalizer, chapter/volume/batch-range release parser (`Vol. 01-05`, `v01-v12`, `Ch. 124.5`, `Season 1`, `Complete`, language & scanlator group extraction), BCP-47 normalizer, naming template renderer, and quality scoring primitives with thorough table-driven tests.
+- [x] Build `internal/metadata` unified multi-metadata aggregator:
   - **AniList** GraphQL client (canonical info, cover, staff Authors/Artists, non-spoiler Themes/Format tags, external links, scores, opt-in NSFW filter).
   - **MangaDex** API client (canonical chapter lists with exact chapter/volume numbers, chapter titles, multi-language release metadata).
   - **MangaUpdates** API client (current release counts, official volume tracking, scanlator release dates for titles absent from MangaDex).
   - Merged canonical chapter list builder (`MangaDex -> MangaUpdates -> linked direct scanlator providers`) deduplicated by canonical chapter number.
-- [ ] Build `Settings -> Libraries`, `Settings -> Profiles` (Quality & Release Profiles with up/down priority ordering, language preferences, group prefs, keyword rules, upgrade cutoffs), and `Add New -> Search & Add Series` (choose Library, Profile, Monitoring mode, Display Title override, cached WebP cover in `/config/media/covers/`).
+- [x] Build `Settings -> Libraries`, `Settings -> Profiles` (Quality & Release Profiles with up/down priority ordering, language preferences, group prefs, keyword rules, upgrade cutoffs), and `Add New -> Search & Add Series` (choose Library, Profile, Monitoring mode, Display Title override, cached WebP cover in `/config/media/covers/`).
 
 **Done when:** User can create a named Library pointing to `/manga`, configure a Quality/Release Profile, search across AniList/MangaDex/MangaUpdates (with opt-in NSFW toggle), add a series, and view its merged canonical chapter list in the MangaDex-style series detail page.
 

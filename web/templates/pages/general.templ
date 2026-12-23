@@ -1,0 +1,45 @@
+package pages
+
+import (
+	"github.com/ddervisis/ChapterCity/web/templates/layouts"
+	"github.com/ddervisis/ChapterCity/web/templates/view"
+)
+
+// GeneralSettingsPage renders Settings -> General (bootstrap config + opt-in NSFW toggle).
+templ GeneralSettingsPage(meta view.PageMeta, data view.GeneralSettingsView) {
+	@layouts.AppShell(meta) {
+		<section class="mx-auto flex max-w-5xl flex-col gap-6">
+			<div class="surface rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
+				<p class="eyebrow text-ink">Settings</p>
+				<h1 class="mt-1 font-display text-3xl font-black text-ink">General</h1>
+				<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
+					Bootstrap configuration (Env vars &gt; config.toml &gt; defaults) and instance-wide content preferences.
+				</p>
+			</div>
+			<dl class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+				for _, item := range data.Checks {
+					<div class="surface rounded-2xl border-2 border-ink bg-paper-soft p-4 shadow-key-sm">
+						<dt class="flex items-center justify-between gap-2 text-xs font-extrabold tracking-wide text-muted uppercase">
+							<span>{ item.Label }</span>
+							<span class={ checkBadgeClass(item.Status) }>{ item.Status }</span>
+						</dt>
+						<dd class="mt-2 font-display text-lg font-black break-all text-ink">{ item.Value }</dd>
+					</div>
+				}
+			</dl>
+			<section class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-6 shadow-key-sm">
+				<h2 class="font-display text-xl font-black text-ink">Content Policy (Opt-In NSFW / 18+)</h2>
+				<p class="mt-1 text-sm font-semibold text-ink-soft">
+					Disabled by default. Enabling this unlocks the 18+ toggle in Add New metadata search across AniList, MangaDex, and MangaUpdates.
+				</p>
+				<form method="post" action="/settings/general/nsfw" class="mt-4 flex flex-wrap items-center justify-between gap-4">
+					<label class="inline-flex cursor-pointer items-center gap-3 text-sm font-extrabold text-ink">
+						<input type="checkbox" name="nsfw_enabled" value="true" checked?={ data.NSFWEnabled } class="toggle"/>
+						<span>Allow opt-in NSFW / 18+ series search &amp; ingestion</span>
+					</label>
+					<button type="submit" class="cap min-h-10 bg-leaf px-4 text-sm text-ink">Save Content Policy</button>
+				</form>
+			</section>
+		</section>
+	}
+}

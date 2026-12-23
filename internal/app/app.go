@@ -17,6 +17,9 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/config"
 	ccrypto "github.com/ddervisis/ChapterCity/internal/crypto"
 	"github.com/ddervisis/ChapterCity/internal/db"
+	"github.com/ddervisis/ChapterCity/internal/library"
+	"github.com/ddervisis/ChapterCity/internal/media"
+	"github.com/ddervisis/ChapterCity/internal/metadata"
 	"github.com/ddervisis/ChapterCity/internal/netutil"
 	"github.com/ddervisis/ChapterCity/internal/web"
 )
@@ -34,6 +37,7 @@ type App struct {
 var (
 	_ do.HealthcheckerWithContext      = (*db.Store)(nil)
 	_ do.ShutdownerWithContextAndError = (*db.Store)(nil)
+	_ do.ShutdownerWithContextAndError = (*media.CoverCache)(nil)
 	_ do.ShutdownerWithContextAndError = (*web.Server)(nil)
 )
 
@@ -99,6 +103,34 @@ func New(ctx context.Context, getenv func(string) string) (*App, error) {
 		return auth.NewService(cfg, store)
 	})
 
+	do.Provide(injector, func(i do.Injector) (*media.CoverCache, error) {
+		cfg := do.MustInvoke[*config.Config](i)
+		pubClient := do.MustInvokeNamed[*http.Client](i, "http-public")
+		return media.NewCoverCache(cfg.ConfigDir, pubClient)
+	})
+
+	do.Provide(injector, func(i do.Injector) (*metadata.Aggregator, error) {
+		cfg := do.MustInvoke[*config.Config](i)
+		logger := do.MustInvoke[*slog.Logger](i)
+		pubClient := do.MustInvokeNamed[*http.Client](i, "http-public")
+
+		return metadata.NewAggregator(
+			metadata.NewAniListClient("", cfg.Metadata.AniListRPMLimit, pubClient),
+			metadata.NewMangaDexClient("", pubClient),
+			metadata.NewMangaUpdatesClient("", pubClient),
+			logger,
+		), nil
+	})
+
+	do.Provide(injector, func(i do.Injector) (*library.Service, error) {
+		store := do.MustInvoke[*db.Store](i)
+		metaSvc := do.MustInvokeAs[metadata.Service](i)
+		covers := do.MustInvokeAs[library.CoverCacher](i)
+		logger := do.MustInvoke[*slog.Logger](i)
+
+		return library.NewService(ctx, store, metaSvc, covers, logger)
+	})
+
 	do.ProvideValue(injector, &injectorHealthChecker{injector: injector})
 
 	do.Provide(injector, func(i do.Injector) (*web.Server, error) {
@@ -107,8 +139,10 @@ func New(ctx context.Context, getenv func(string) string) (*App, error) {
 		_ = do.MustInvoke[*ccrypto.Cipher](i)
 		authSvc := do.MustInvokeAs[web.AuthService](i)
 		health := do.MustInvokeAs[web.HealthChecker](i)
+		libSvc := do.MustInvokeAs[web.LibraryService](i)
+		covers := do.MustInvokeAs[web.CoverReader](i)
 
-		return web.NewServer(cfg, logger, authSvc, health), nil
+		return web.NewServer(cfg, logger, authSvc, health, libSvc, covers), nil
 	})
 
 	cfg, err := do.Invoke[*config.Config](injector)

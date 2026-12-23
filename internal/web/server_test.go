@@ -15,6 +15,9 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/config"
 	"github.com/ddervisis/ChapterCity/internal/db"
 	"github.com/ddervisis/ChapterCity/internal/domain"
+	"github.com/ddervisis/ChapterCity/internal/library"
+	"github.com/ddervisis/ChapterCity/internal/media"
+	"github.com/ddervisis/ChapterCity/internal/metadata"
 	"github.com/ddervisis/ChapterCity/internal/web"
 )
 
@@ -26,7 +29,27 @@ func (s stubHealth) CheckReadiness(_ context.Context) error {
 	return s.err
 }
 
+type stubMetaService struct {
+	hits     []metadata.SearchResult
+	resolved *metadata.ResolvedSeries
+}
+
+func (s *stubMetaService) Search(_ context.Context, _ string, _ metadata.SearchOptions) ([]metadata.SearchResult, error) {
+	return s.hits, nil
+}
+
+func (s *stubMetaService) ResolveSeries(_ context.Context, _ metadata.ResolveRequest) (*metadata.ResolvedSeries, error) {
+	return s.resolved, nil
+}
+
 func newTestServer(t *testing.T, method domain.AuthMethod, healthErr error) (*web.Server, *config.Config, *auth.Service) {
+	t.Helper()
+
+	srv, cfg, authSvc, _ := newTestServerWithMeta(t, method, healthErr, &stubMetaService{})
+	return srv, cfg, authSvc
+}
+
+func newTestServerWithMeta(t *testing.T, method domain.AuthMethod, healthErr error, metaSvc metadata.Service) (*web.Server, *config.Config, *auth.Service, *library.Service) {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -57,10 +80,21 @@ func newTestServer(t *testing.T, method domain.AuthMethod, healthErr error) (*we
 		t.Fatalf("auth.NewService: %v", err)
 	}
 
-	logger := slog.New(slog.DiscardHandler)
-	srv := web.NewServer(cfg, logger, authSvc, stubHealth{err: healthErr})
+	covers, err := media.NewCoverCache(dir, nil)
+	if err != nil {
+		t.Fatalf("media.NewCoverCache: %v", err)
+	}
+	t.Cleanup(func() { _ = covers.Close() })
 
-	return srv, cfg, authSvc
+	libSvc, err := library.NewService(t.Context(), store, metaSvc, covers, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("library.NewService: %v", err)
+	}
+
+	logger := slog.New(slog.DiscardHandler)
+	srv := web.NewServer(cfg, logger, authSvc, stubHealth{err: healthErr}, libSvc, covers)
+
+	return srv, cfg, authSvc, libSvc
 }
 
 func TestHealthzAndReadyz(t *testing.T) {
@@ -381,5 +415,143 @@ func TestRedactAttrScrubsSecrets(t *testing.T) {
 	}
 	if got := web.RedactAttr(nil, slog.String("method", "GET")).Value.String(); got != "GET" {
 		t.Fatalf("non-secret attr = %q, want GET", got)
+	}
+}
+
+func TestM1LibraryProfilesAddSeriesAndDetailFlow(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	srv, _, _, libSvc := newTestServerWithMeta(t, domain.AuthNone, nil, newFrierenStubMeta())
+
+	for _, path := range []string{"/settings/libraries", "/settings/profiles", "/settings/general"} {
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, want 200", path, rec.Code)
+		}
+	}
+
+	qps, err := libSvc.ListQualityProfiles(ctx)
+	if err != nil || len(qps) == 0 {
+		t.Fatalf("ListQualityProfiles: %v", err)
+	}
+
+	libRec := postSameOriginForm(t, srv, "/settings/libraries", url.Values{
+		"name":                       {"Manga"},
+		"root_path":                  {t.TempDir()},
+		"default_quality_profile_id": {qps[0].ID.String()},
+	})
+	if libRec.Code != http.StatusSeeOther {
+		t.Fatalf("POST /settings/libraries = %d, want 303", libRec.Code)
+	}
+
+	libs, err := libSvc.ListLibraries(ctx)
+	if err != nil || len(libs) != 1 {
+		t.Fatalf("ListLibraries = %d, %v; want 1", len(libs), err)
+	}
+
+	assertGETContains(t, srv, "/add?q=Frieren", "Frieren: Beyond Journey", "Kanehito Yamada")
+	assertSettingsUpdateRoutes(t, srv, libSvc, libs[0].Entity.ID.String(), libs[0].Entity.RootPath, qps[0].ID.String())
+
+	addRec := postSameOriginForm(t, srv, "/add", url.Values{
+		"anilist_id":         {"118586"},
+		"mangadex_id":        {"md-frieren"},
+		"library_id":         {libs[0].Entity.ID.String()},
+		"quality_profile_id": {qps[0].ID.String()},
+		"monitoring_mode":    {"all"},
+	})
+	loc := addRec.Header().Get("Location")
+	if addRec.Code != http.StatusSeeOther || !strings.HasPrefix(loc, "/series/") {
+		t.Fatalf("POST /add = %d (%q), want 303 /series/...", addRec.Code, loc)
+	}
+
+	assertGETContains(t, srv, loc, "Volume 1", "Ch. 1")
+	assertGETContains(t, srv, "/?q=Funeral", "Frieren: Beyond Journey")
+}
+
+func assertSettingsUpdateRoutes(t *testing.T, srv *web.Server, libSvc *library.Service, libID, rootPath, qpID string) {
+	t.Helper()
+
+	editLibRec := postSameOriginForm(t, srv, "/settings/libraries/"+libID, url.Values{
+		"name":                       {"Manga Updated"},
+		"root_path":                  {rootPath},
+		"default_quality_profile_id": {qpID},
+	})
+	if editLibRec.Code != http.StatusSeeOther {
+		t.Fatalf("POST /settings/libraries/:id = %d, want 303", editLibRec.Code)
+	}
+
+	rps, err := libSvc.ListReleaseProfiles(t.Context())
+	if err != nil || len(rps) == 0 {
+		t.Fatalf("ListReleaseProfiles: %v", err)
+	}
+	editRPRec := postSameOriginForm(t, srv, "/settings/profiles/release/"+rps[0].ID.String(), url.Values{
+		"name":                {"English + Japanese"},
+		"preferred_languages": {"en, ja"},
+		"prefer_protocol":     {"torrent"},
+	})
+	if editRPRec.Code != http.StatusSeeOther {
+		t.Fatalf("POST /settings/profiles/release/:id = %d, want 303", editRPRec.Code)
+	}
+}
+
+func newFrierenStubMeta() *stubMetaService {
+	alID := 118586
+	vol1 := 1.0
+	return &stubMetaService{
+		hits: []metadata.SearchResult{
+			{
+				AniListID:      &alID,
+				MangaDexID:     "md-frieren",
+				TitleCanonical: "Frieren: Beyond Journey's End",
+				TitleRomaji:    "Sousou no Frieren",
+				Authors:        []string{"Kanehito Yamada"},
+				Artists:        []string{"Tsukasa Abe"},
+				MediaType:      domain.MediaTypeManga,
+				Status:         domain.PublicationStatusReleasing,
+				Sources:        []string{"anilist", "mangadex"},
+			},
+		},
+		resolved: &metadata.ResolvedSeries{
+			AniListID:      &alID,
+			MangaDexID:     "md-frieren",
+			TitleCanonical: "Frieren: Beyond Journey's End",
+			TitleRomaji:    "Sousou no Frieren",
+			Aliases:        []metadata.AliasEntry{{Alias: "Frieren at the Funeral", Source: "anilist"}},
+			MediaType:      domain.MediaTypeManga,
+			ReadingMode:    domain.ReadingModeRTL,
+			Status:         domain.PublicationStatusReleasing,
+			Genres:         []string{"Adventure", "Fantasy"},
+			Volumes:        []metadata.CanonicalVolume{{VolumeNumber: 1, VolumeDisplay: "1"}},
+			Chapters: []metadata.CanonicalChapter{
+				{Kind: domain.ChapterKindMain, NumberNumeric: 1, NumberDisplay: "1", VolumeNumber: &vol1, VolumeDisplay: "1", Title: "The Journey's End", Source: domain.MetadataSourceMangaDex},
+			},
+		},
+	}
+}
+
+func postSameOriginForm(t *testing.T, srv *web.Server, path string, form url.Values) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	return rec
+}
+
+func assertGETContains(t *testing.T, srv *web.Server, path string, needles ...string) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s = %d, want 200", path, rec.Code)
+	}
+	body := rec.Body.String()
+	for _, needle := range needles {
+		if !strings.Contains(body, needle) {
+			t.Fatalf("GET %s missing expected %q", path, needle)
+		}
 	}
 }

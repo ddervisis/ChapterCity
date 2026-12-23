@@ -37,7 +37,7 @@ type Server struct {
 }
 
 // NewServer builds and wires Echo routes, middleware, static assets, Web UI, /api/v1, and /opds.
-func NewServer(cfg *config.Config, logger *slog.Logger, authSvc AuthService, health HealthChecker) *Server {
+func NewServer(cfg *config.Config, logger *slog.Logger, authSvc AuthService, health HealthChecker, libSvc LibraryService, covers CoverReader) *Server {
 	e := echo.New()
 	e.HideBanner = true
 	e.HidePort = true
@@ -89,7 +89,8 @@ func NewServer(cfg *config.Config, logger *slog.Logger, authSvc AuthService, hea
 
 	// Protected Web UI routes (Servarr .app-shell console).
 	ui := e.Group("", csrfMiddleware(cfg), webAuthMiddleware(authSvc))
-	registerShellRoutes(ui, cfg, authSvc)
+	ui.GET("/media/covers/:key", handleCoverServe(covers))
+	registerShellRoutes(ui, cfg, authSvc, libSvc)
 
 	// Versioned JSON API (/api/v1/*) — strict header-only X-Api-Key auth.
 	apiV1 := e.Group("/api/v1", apiKeyMiddleware(authSvc))
@@ -144,42 +145,36 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	return s.httpSrv.Shutdown(ctx)
 }
 
-func registerShellRoutes(g *echo.Group, cfg *config.Config, authSvc AuthService) {
-	registerConsoleRoutes(g, authSvc)
-	registerSettingsRoutes(g, cfg, authSvc)
-	registerSystemRoutes(g, cfg, authSvc)
+func registerShellRoutes(g *echo.Group, cfg *config.Config, authSvc AuthService, libSvc LibraryService) {
+	registerConsoleRoutes(g, authSvc, libSvc)
+	registerSettingsRoutes(g, cfg, authSvc, libSvc)
+	registerSystemRoutes(g, cfg, authSvc, libSvc)
 }
 
-func registerWorkspaceRoute(g *echo.Group, authSvc AuthService, path, title, activeNav, activeSub string, section view.WorkspaceSection) {
+func registerWorkspaceRoute(g *echo.Group, authSvc AuthService, libSvc LibraryService, path, title, activeNav, activeSub string, section view.WorkspaceSection) {
 	g.GET(path, func(c echo.Context) error {
 		SetVaryHTMX(c)
 		if IsHTMXPartial(c.Request()) {
 			return Render(c, http.StatusOK, pages.WorkspaceFragment(section))
 		}
 
-		meta := buildPageMeta(c, authSvc, title, activeNav, activeSub)
+		meta := buildPageMeta(c, authSvc, libSvc, title, activeNav, activeSub)
 		return Render(c, http.StatusOK, pages.WorkspacePage(meta, section))
 	})
 }
 
-func registerConsoleRoutes(g *echo.Group, authSvc AuthService) {
-	registerWorkspaceRoute(g, authSvc, "/", "Series", "series", "", view.WorkspaceSection{
-		Eyebrow:     "Library Console",
-		Heading:     "Series",
-		Summary:     "Track Manga, Manhwa, Manhua, and Webtoons across your named Libraries with unified AniList, MangaDex, and MangaUpdates metadata.",
-		Milestone:   "M1",
-		StatusLabel: "M0 Shell Active",
-	})
+func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibraryService) {
+	g.GET("/", handleSeriesIndex(authSvc, libSvc))
+	g.GET("/add", handleAddSeriesGet(authSvc, libSvc))
+	g.POST("/add", handleAddSeriesPost(libSvc))
+	g.GET("/series/:id", handleSeriesDetail(authSvc, libSvc))
+	g.POST("/series/:id/monitor", handleSeriesToggleMonitor(libSvc))
+	g.POST("/series/:id/display-title", handleSeriesSetDisplayTitle(libSvc))
+	g.POST("/series/:id/delete", handleSeriesDelete(libSvc))
+	g.POST("/volumes/:id/monitor", handleVolumeToggleMonitor(libSvc))
+	g.POST("/chapters/:id/monitor", handleChapterToggleMonitor(libSvc))
 
-	registerWorkspaceRoute(g, authSvc, "/add", "Add New", "add", "", view.WorkspaceSection{
-		Eyebrow:     "Acquisition",
-		Heading:     "Add New Series",
-		Summary:     "Search AniList, MangaDex, and MangaUpdates or import existing CBZ/CBR library folders from disk.",
-		Milestone:   "M1 / M2",
-		StatusLabel: "Coming Next",
-	})
-
-	registerWorkspaceRoute(g, authSvc, "/wanted/missing", "Wanted — Missing", "wanted", "missing", view.WorkspaceSection{
+	registerWorkspaceRoute(g, authSvc, libSvc, "/wanted/missing", "Wanted — Missing", "wanted", "missing", view.WorkspaceSection{
 		Eyebrow:     "Wanted",
 		Heading:     "Missing Chapters",
 		Summary:     "Monitored chapters and volumes not yet owned in your libraries.",
@@ -187,7 +182,7 @@ func registerConsoleRoutes(g *echo.Group, authSvc AuthService) {
 		StatusLabel: "0 Missing",
 	})
 
-	registerWorkspaceRoute(g, authSvc, "/wanted/cutoff", "Wanted — Cutoff Unmet", "wanted", "cutoff", view.WorkspaceSection{
+	registerWorkspaceRoute(g, authSvc, libSvc, "/wanted/cutoff", "Wanted — Cutoff Unmet", "wanted", "cutoff", view.WorkspaceSection{
 		Eyebrow:     "Wanted",
 		Heading:     "Cutoff Unmet",
 		Summary:     "Owned chapters eligible for quality or volume-pack upgrades.",
@@ -195,7 +190,7 @@ func registerConsoleRoutes(g *echo.Group, authSvc AuthService) {
 		StatusLabel: "0 Pending",
 	})
 
-	registerWorkspaceRoute(g, authSvc, "/activity/queue", "Activity — Queue", "activity", "queue", view.WorkspaceSection{
+	registerWorkspaceRoute(g, authSvc, libSvc, "/activity/queue", "Activity — Queue", "activity", "queue", view.WorkspaceSection{
 		Eyebrow:     "Activity",
 		Heading:     "Download Queue",
 		Summary:     "Live tracked downloads across built-in CBZ, qBittorrent, and SABnzbd clients.",
@@ -203,21 +198,21 @@ func registerConsoleRoutes(g *echo.Group, authSvc AuthService) {
 		StatusLabel: "Idle",
 	})
 
-	registerWorkspaceRoute(g, authSvc, "/activity/history", "Activity — History", "activity", "history", view.WorkspaceSection{
+	registerWorkspaceRoute(g, authSvc, libSvc, "/activity/history", "Activity — History", "activity", "history", view.WorkspaceSection{
 		Eyebrow:   "Activity",
 		Heading:   "History",
 		Summary:   "Audit trail of grabbed, imported, upgraded, and deleted chapters.",
 		Milestone: "M4",
 	})
 
-	registerWorkspaceRoute(g, authSvc, "/activity/blocklist", "Activity — Blocklist", "activity", "blocklist", view.WorkspaceSection{
+	registerWorkspaceRoute(g, authSvc, libSvc, "/activity/blocklist", "Activity — Blocklist", "activity", "blocklist", view.WorkspaceSection{
 		Eyebrow:   "Activity",
 		Heading:   "Blocklist",
 		Summary:   "Releases blocked from automatic re-grabbing.",
 		Milestone: "M4",
 	})
 
-	registerWorkspaceRoute(g, authSvc, "/calendar", "Calendar", "calendar", "", view.WorkspaceSection{
+	registerWorkspaceRoute(g, authSvc, libSvc, "/calendar", "Calendar", "calendar", "", view.WorkspaceSection{
 		Eyebrow:   "Schedule",
 		Heading:   "Release Calendar",
 		Summary:   "Recent and upcoming chapter and volume drops for monitored series.",
@@ -225,51 +220,43 @@ func registerConsoleRoutes(g *echo.Group, authSvc AuthService) {
 	})
 }
 
-func registerSettingsRoutes(g *echo.Group, cfg *config.Config, authSvc AuthService) {
+func registerSettingsRoutes(g *echo.Group, cfg *config.Config, authSvc AuthService, libSvc LibraryService) {
+	g.GET("/settings/libraries", handleLibrariesGet(authSvc, libSvc))
+	g.POST("/settings/libraries", handleLibrariesCreate(libSvc))
+	g.POST("/settings/libraries/:id", handleLibrariesUpdate(libSvc))
+	g.POST("/settings/libraries/:id/delete", handleLibrariesDelete(libSvc))
+
+	g.GET("/settings/profiles", handleProfilesGet(authSvc, libSvc))
+	g.POST("/settings/profiles/quality", handleQualityProfileCreate(libSvc))
+	g.POST("/settings/profiles/quality/:id", handleQualityProfileUpdate(libSvc))
+	g.POST("/settings/profiles/quality/:id/move", handleQualityProfileMove(libSvc))
+	g.POST("/settings/profiles/quality/:id/delete", handleQualityProfileDelete(libSvc))
+	g.POST("/settings/profiles/release", handleReleaseProfileCreate(libSvc))
+	g.POST("/settings/profiles/release/:id", handleReleaseProfileUpdate(libSvc))
+	g.POST("/settings/profiles/release/:id/delete", handleReleaseProfileDelete(libSvc))
+
+	g.GET("/settings/general", handleGeneralSettingsGet(cfg, authSvc, libSvc))
+	g.POST("/settings/general/nsfw", handleGeneralNSFWPost(libSvc))
+
 	settingsRoutes := []struct {
 		path, title, sub, heading, summary, milestone string
 	}{
-		{"/settings/libraries", "Settings — Libraries", "libraries", "Libraries", "Configure named root folders, naming templates, and WebP options.", "M1"},
-		{"/settings/profiles", "Settings — Profiles", "profiles", "Quality & Release Profiles", "Configure quality tier priority, upgrade cutoffs, language, and scanlator rules.", "M1"},
 		{"/settings/indexers", "Settings — Indexers", "indexers", "Indexers & Sources", "Configure Torznab/Newznab indexers, direct scanlators, and optional FlareSolverr.", "M3"},
 		{"/settings/downloaders", "Settings — Download Clients", "downloaders", "Download Clients", "Configure built-in CBZ downloader, qBittorrent, and SABnzbd.", "M4"},
 		{"/settings/media", "Settings — Media Management", "media", "Media Management", "Configure hardlink behavior, ComicInfo.xml metadata, and Recycle Bin settings.", "M2"},
 		{"/settings/connections", "Settings — Connections", "connections", "Connections", "Configure Komga/Kavita scan triggers and Discord/Ntfy/Webhook notifications.", "M5"},
 	}
 	for _, r := range settingsRoutes {
-		registerWorkspaceRoute(g, authSvc, r.path, r.title, "settings", r.sub, view.WorkspaceSection{
+		registerWorkspaceRoute(g, authSvc, libSvc, r.path, r.title, "settings", r.sub, view.WorkspaceSection{
 			Eyebrow:   "Settings",
 			Heading:   r.heading,
 			Summary:   r.summary,
 			Milestone: r.milestone,
 		})
 	}
-
-	g.GET("/settings/general", func(c echo.Context) error {
-		SetVaryHTMX(c)
-		section := view.WorkspaceSection{
-			Eyebrow:     "Settings",
-			Heading:     "General",
-			Summary:     "Bootstrap configuration loaded with precedence Env vars > config.toml > defaults.",
-			StatusLabel: "Bootstrap Active",
-			Checks: []view.StatusCheck{
-				{Label: "Auth Mode", Value: string(cfg.Auth.Method), Status: "info"},
-				{Label: "Listen Address", Value: cfg.Server.Addr, Status: "ok"},
-				{Label: "Log Level", Value: cfg.Logging.Level, Status: "info"},
-				{Label: "Config File", Value: cfg.ConfigPath(), Status: "ok"},
-				{Label: "SQLite Database", Value: cfg.DBPath(), Status: "ok"},
-				{Label: "API Key", Value: "Configured (redacted)", Status: "ok"},
-			},
-		}
-		if IsHTMXPartial(c.Request()) {
-			return Render(c, http.StatusOK, pages.WorkspaceFragment(section))
-		}
-		meta := buildPageMeta(c, authSvc, "Settings — General", "settings", "general")
-		return Render(c, http.StatusOK, pages.WorkspacePage(meta, section))
-	})
 }
 
-func registerSystemRoutes(g *echo.Group, cfg *config.Config, authSvc AuthService) {
+func registerSystemRoutes(g *echo.Group, cfg *config.Config, authSvc AuthService, libSvc LibraryService) {
 	g.GET("/system/status", func(c echo.Context) error {
 		SetVaryHTMX(c)
 		authStatus := "ok"
@@ -290,23 +277,23 @@ func registerSystemRoutes(g *echo.Group, cfg *config.Config, authSvc AuthService
 		if IsHTMXPartial(c.Request()) {
 			return Render(c, http.StatusOK, pages.WorkspaceFragment(section))
 		}
-		meta := buildPageMeta(c, authSvc, "System — Status", "system", jsonKeyStatus)
+		meta := buildPageMeta(c, authSvc, libSvc, "System — Status", "system", jsonKeyStatus)
 		return Render(c, http.StatusOK, pages.WorkspacePage(meta, section))
 	})
 
-	registerWorkspaceRoute(g, authSvc, "/system/tasks", "System — Tasks", "system", "tasks", view.WorkspaceSection{
+	registerWorkspaceRoute(g, authSvc, libSvc, "/system/tasks", "System — Tasks", "system", "tasks", view.WorkspaceSection{
 		Eyebrow:   eyebrowSystem,
 		Heading:   "Scheduled Tasks",
 		Summary:   "SQLite Command Queue and periodic maintenance schedules.",
 		Milestone: "M3",
 	})
-	registerWorkspaceRoute(g, authSvc, "/system/backup", "System — Backup", "system", "backup", view.WorkspaceSection{
+	registerWorkspaceRoute(g, authSvc, libSvc, "/system/backup", "System — Backup", "system", "backup", view.WorkspaceSection{
 		Eyebrow:   eyebrowSystem,
 		Heading:   "Backups",
 		Summary:   "Zero-lock SQLite VACUUM INTO snapshots and restore controls.",
 		Milestone: "M6",
 	})
-	registerWorkspaceRoute(g, authSvc, "/system/logs", "System — Logs", "system", "logs", view.WorkspaceSection{
+	registerWorkspaceRoute(g, authSvc, libSvc, "/system/logs", "System — Logs", "system", "logs", view.WorkspaceSection{
 		Eyebrow:   eyebrowSystem,
 		Heading:   "Logs",
 		Summary:   "Structured secret-redacted application log viewer.",
@@ -314,11 +301,18 @@ func registerSystemRoutes(g *echo.Group, cfg *config.Config, authSvc AuthService
 	})
 }
 
-func buildPageMeta(c echo.Context, authSvc AuthService, title, activeNav, activeSub string) view.PageMeta {
+func buildPageMeta(c echo.Context, authSvc AuthService, libSvc LibraryService, title, activeNav, activeSub string) view.PageMeta {
 	exposed := authSvc.IsLikelyPublicExposure(c.Request().Host, c.Request().Header.Get("X-Forwarded-For"))
 	healthIssues := 0
 	if exposed {
 		healthIssues = 1
+	}
+
+	wantedCount := 0
+	if libSvc != nil {
+		if n, err := libSvc.CountMissingMonitored(c.Request().Context()); err == nil {
+			wantedCount = n
+		}
 	}
 
 	return view.PageMeta{
@@ -331,7 +325,10 @@ func buildPageMeta(c echo.Context, authSvc AuthService, title, activeNav, active
 		Username:              currentUsername(c),
 		AuthMethod:            authSvc.Method(),
 		PublicExposureWarning: exposed,
+		FlashNotice:           c.QueryParam("notice"),
+		FlashError:            c.QueryParam("error"),
 		Badges: view.NavBadges{
+			WantedCount:  wantedCount,
 			HealthIssues: healthIssues,
 		},
 	}

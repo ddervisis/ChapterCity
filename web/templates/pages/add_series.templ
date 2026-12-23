@@ -1,0 +1,193 @@
+package pages
+
+import (
+	"strings"
+
+	"github.com/ddervisis/ChapterCity/web/templates/layouts"
+	"github.com/ddervisis/ChapterCity/web/templates/view"
+)
+
+// AddSeriesPage renders Add New -> Search & Add Series across AniList, MangaDex, and MangaUpdates.
+templ AddSeriesPage(meta view.PageMeta, data view.AddSeriesPageView) {
+	@layouts.AppShell(meta) {
+		<section class="mx-auto flex max-w-5xl flex-col gap-6">
+			<div class="surface rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
+				<p class="eyebrow text-ink">Acquisition</p>
+				<h1 class="mt-1 font-display text-3xl font-black text-ink">Add New Series</h1>
+				<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
+					Search merged metadata across AniList, MangaDex, and MangaUpdates, pick a target Library and Profiles, and import the canonical chapter tree.
+				</p>
+				<form method="get" action="/add" class="mt-4 flex flex-wrap items-center gap-3">
+					<label class="sr-only" for="add-search-q">Search manga, manhwa, or manhua</label>
+					<input
+						id="add-search-q"
+						type="search"
+						name="q"
+						value={ data.Query }
+						placeholder="Search by title (e.g. Frieren, Solo Leveling, Omniscient Reader)..."
+						class="h-11 min-w-64 flex-1 rounded-xl border-2 border-ink bg-paper-soft px-4 text-sm font-semibold text-ink shadow-[inset_0_3px_0_rgb(35_30_45/.08)]"
+					/>
+					if data.NSFWAllowed {
+						<label class="surface inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border-2 border-ink bg-paper-soft px-3 text-xs font-extrabold text-ink">
+							<input type="checkbox" name="nsfw" value="true" checked?={ data.IncludeNSFW } class="toggle"/>
+							<span>Include 18+</span>
+						</label>
+					}
+					<button type="submit" class="cap min-h-11 bg-candy px-5 text-sm text-ink">Search Metadata</button>
+				</form>
+			</div>
+			if data.SearchError != "" {
+				<div class="surface rounded-2xl border-2 border-ink bg-candy-soft px-4 py-3 text-sm font-bold text-danger shadow-key-sm" role="alert">
+					{ data.SearchError }
+				</div>
+			}
+			if len(data.Libraries) == 0 {
+				<div class="surface flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-ink bg-butter-soft p-4 text-sm font-bold text-ink shadow-key-sm">
+					<span>Create at least one Library before adding series.</span>
+					<a href="/settings/libraries" class="cap min-h-9 bg-paper-soft px-4 text-xs text-ink">Configure Libraries</a>
+				</div>
+			}
+			if data.HasSearched && len(data.Results) == 0 && data.SearchError == "" {
+				<div class="surface rounded-2xl border-2 border-dashed border-line bg-paper-soft p-8 text-center">
+					<p class="font-display text-lg font-black text-ink">No matching series found</p>
+					<p class="mt-1 text-sm font-semibold text-muted">Try a shorter English, Romaji, or native title.</p>
+				</div>
+			}
+			if len(data.Results) > 0 {
+				<div class="flex flex-col gap-4">
+					for _, hit := range data.Results {
+						<article class="surface grid gap-5 rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm md:grid-cols-[8.5rem_minmax(0,1fr)]">
+							<div class="overflow-hidden rounded-xl border-2 border-ink bg-paper-deep aspect-[2/3]">
+								if hit.CoverURL != "" {
+									<img src={ hit.CoverURL } alt={ hit.TitleCanonical } loading="lazy" class="h-full w-full object-cover"/>
+								} else {
+									<div class="flex h-full w-full items-center justify-center p-2 text-center font-display text-xs font-black text-muted">
+										No Cover
+									</div>
+								}
+							</div>
+							<div class="flex min-w-0 flex-col gap-3">
+								<div>
+									<div class="flex flex-wrap items-center gap-1.5">
+										<span class="chip uppercase">{ hit.MediaType }</span>
+										<span class="chip uppercase">{ hit.Status }</span>
+										if hit.StartDate != "" {
+											<span class="chip tabular-nums">{ hit.StartDate }</span>
+										} else if hit.StartYear != "" {
+											<span class="chip tabular-nums">{ hit.StartYear }</span>
+										}
+										if hit.AniListScore != "" {
+											<span class="chip tabular-nums">Score { hit.AniListScore }%</span>
+										}
+										if hit.LatestChapter != "" {
+											<span class="chip tabular-nums">Ch. { hit.LatestChapter }</span>
+										}
+										if hit.IsAdult {
+											<span class="rounded-full border border-ink bg-candy-soft px-2 py-0.5 text-[11px] font-black text-danger">18+</span>
+										}
+										for _, src := range hit.Sources {
+											<span class="rounded-full border border-ink bg-powder-soft px-2 py-0.5 font-display text-[11px] font-extrabold text-ink">{ src }</span>
+										}
+									</div>
+									<h2 class="mt-2 font-display text-xl font-black text-ink">{ hit.TitleCanonical }</h2>
+									if hit.TitleRomaji != "" && !strings.EqualFold(hit.TitleRomaji, hit.TitleCanonical) {
+										<p class="text-xs font-bold text-muted">{ hit.TitleRomaji }</p>
+									}
+									if hit.TitleNative != "" && !strings.EqualFold(hit.TitleNative, hit.TitleCanonical) {
+										<p class="text-xs font-semibold text-muted">{ hit.TitleNative }</p>
+									}
+									if len(hit.Authors) > 0 || len(hit.Artists) > 0 {
+										<p class="mt-1 text-xs font-bold text-muted">
+											if len(hit.Authors) > 0 {
+												Story: <span class="text-ink">{ strings.Join(hit.Authors, ", ") }</span>
+											}
+											if len(hit.Authors) > 0 && len(hit.Artists) > 0 {
+												·
+											}
+											if len(hit.Artists) > 0 {
+												Art: <span class="text-ink">{ strings.Join(hit.Artists, ", ") }</span>
+											}
+										</p>
+									}
+								</div>
+								if hit.Description != "" {
+									<p class="line-clamp-3 text-sm font-medium text-ink-soft">{ hit.Description }</p>
+								}
+								if len(hit.Genres) > 0 {
+									<div class="flex flex-wrap gap-1.5">
+										for _, g := range hit.Genres {
+											<span class="chip">{ g }</span>
+										}
+									</div>
+								}
+								<div class="mt-auto border-t-2 border-line pt-3">
+									if hit.ExistingID != "" {
+										<div class="flex items-center justify-between gap-3">
+											<span class="rounded-full border border-ink bg-leaf-soft px-3 py-1 font-display text-xs font-black text-ink">Already in Library</span>
+											<a href={ templ.SafeURL("/series/" + hit.ExistingID) } class="cap min-h-9 bg-powder px-4 text-xs text-ink">Open Series</a>
+										</div>
+									} else if len(data.Libraries) > 0 {
+										<form method="post" action="/add" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+											<input type="hidden" name="anilist_id" value={ hit.AniListID }/>
+											<input type="hidden" name="mangadex_id" value={ hit.MangaDexID }/>
+											<input type="hidden" name="mangaupdates_id" value={ hit.MangaUpdatesID }/>
+											<input type="hidden" name="title_hint" value={ hit.TitleCanonical }/>
+											<div class="flex flex-col gap-1">
+												<label class="text-[11px] font-extrabold text-muted uppercase">Library</label>
+												<select name="library_id" required class="select-chevron h-9 rounded-lg border-2 border-ink bg-paper px-2.5 text-xs font-bold text-ink">
+													for _, opt := range data.Libraries {
+														<option value={ opt.ID }>{ opt.Label }</option>
+													}
+												</select>
+											</div>
+											<div class="flex flex-col gap-1">
+												<label class="text-[11px] font-extrabold text-muted uppercase">Quality Profile</label>
+												<select name="quality_profile_id" required class="select-chevron h-9 rounded-lg border-2 border-ink bg-paper px-2.5 text-xs font-bold text-ink">
+													for _, opt := range data.QualityProfiles {
+														<option value={ opt.ID }>{ opt.Label }</option>
+													}
+												</select>
+											</div>
+											<div class="flex flex-col gap-1">
+												<label class="text-[11px] font-extrabold text-muted uppercase">Release Profile</label>
+												<select name="release_profile_id" class="select-chevron h-9 rounded-lg border-2 border-ink bg-paper px-2.5 text-xs font-bold text-ink">
+													<option value="">None</option>
+													for _, opt := range data.ReleaseProfiles {
+														<option value={ opt.ID }>{ opt.Label }</option>
+													}
+												</select>
+											</div>
+											<div class="flex flex-col gap-1">
+												<label class="text-[11px] font-extrabold text-muted uppercase">Monitoring</label>
+												<select name="monitoring_mode" class="select-chevron h-9 rounded-lg border-2 border-ink bg-paper px-2.5 text-xs font-bold text-ink">
+													<option value="all">All Chapters</option>
+													<option value="missing">Missing Only</option>
+													<option value="future">Future Only</option>
+													<option value="none">None</option>
+												</select>
+											</div>
+											if len(hit.TitleCandidates) > 1 {
+												<div class="flex flex-col gap-1 sm:col-span-2 lg:col-span-3">
+													<label class="text-[11px] font-extrabold text-muted uppercase">Display Title Override</label>
+													<select name="display_title" class="select-chevron h-9 rounded-lg border-2 border-ink bg-paper px-2.5 text-xs font-bold text-ink">
+														<option value="">Default ({ hit.TitleCanonical })</option>
+														for _, cand := range hit.TitleCandidates {
+															<option value={ cand }>{ cand }</option>
+														}
+													</select>
+												</div>
+											}
+											<div class="flex items-end justify-end sm:col-span-2 lg:col-span-1">
+												<button type="submit" class="cap min-h-9 w-full bg-leaf px-4 text-xs text-ink">Add Series</button>
+											</div>
+										</form>
+									}
+								</div>
+							</div>
+						</article>
+					}
+				</div>
+			}
+		</section>
+	}
+}

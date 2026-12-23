@@ -2,15 +2,19 @@ package web
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 
 	"github.com/ddervisis/ChapterCity/internal/config"
 	"github.com/ddervisis/ChapterCity/internal/domain"
+	"github.com/ddervisis/ChapterCity/internal/ent"
+	"github.com/ddervisis/ChapterCity/internal/library"
 )
 
 const (
@@ -35,6 +39,40 @@ type AuthService interface {
 // HealthChecker verifies application dependencies for /readyz probes.
 type HealthChecker interface {
 	CheckReadiness(ctx context.Context) error
+}
+
+// LibraryService defines the library, profile, and series operations consumed by HTTP handlers.
+type LibraryService interface {
+	GetNSFWEnabled(ctx context.Context) (bool, error)
+	SetNSFWEnabled(ctx context.Context, enabled bool) error
+	ListQualityProfiles(ctx context.Context) ([]*ent.QualityProfile, error)
+	CreateQualityProfile(ctx context.Context, in library.QualityProfileInput) (*ent.QualityProfile, error)
+	UpdateQualityProfile(ctx context.Context, id uuid.UUID, in library.QualityProfileInput) (*ent.QualityProfile, error)
+	MoveQualityTier(ctx context.Context, id uuid.UUID, tier domain.QualityTier, delta int) (*ent.QualityProfile, error)
+	DeleteQualityProfile(ctx context.Context, id uuid.UUID) error
+	ListReleaseProfiles(ctx context.Context) ([]*ent.ReleaseProfile, error)
+	CreateReleaseProfile(ctx context.Context, in library.ReleaseProfileInput) (*ent.ReleaseProfile, error)
+	UpdateReleaseProfile(ctx context.Context, id uuid.UUID, in library.ReleaseProfileInput) (*ent.ReleaseProfile, error)
+	DeleteReleaseProfile(ctx context.Context, id uuid.UUID) error
+	ListLibraries(ctx context.Context) ([]library.Summary, error)
+	CreateLibrary(ctx context.Context, in library.CreateInput) (*ent.Library, error)
+	UpdateLibrary(ctx context.Context, id uuid.UUID, in library.CreateInput) (*ent.Library, error)
+	DeleteLibrary(ctx context.Context, id uuid.UUID) error
+	SearchExternal(ctx context.Context, query string, includeNSFW bool) ([]library.ExternalSearchHit, error)
+	AddSeries(ctx context.Context, in library.AddSeriesInput) (*ent.Series, error)
+	ListSeries(ctx context.Context, filter library.SeriesListFilter) ([]library.SeriesListItem, error)
+	GetSeriesDetail(ctx context.Context, id uuid.UUID) (*library.SeriesDetail, error)
+	ToggleSeriesMonitored(ctx context.Context, id uuid.UUID) (bool, error)
+	ToggleVolumeMonitored(ctx context.Context, volumeID uuid.UUID) (bool, error)
+	ToggleChapterMonitored(ctx context.Context, chapterID uuid.UUID) (bool, error)
+	SetDisplayTitle(ctx context.Context, seriesID uuid.UUID, title string) error
+	DeleteSeries(ctx context.Context, seriesID uuid.UUID, deleteFiles bool) error
+	CountMissingMonitored(ctx context.Context) (int, error)
+}
+
+// CoverReader opens locally cached WebP cover files for /media/covers/:key.
+type CoverReader interface {
+	Open(key string) (io.ReadCloser, error)
 }
 
 // RedactAttr strips or masks secret keys and sensitive query parameters from slog output.
@@ -87,7 +125,7 @@ func scrubSensitiveQuery(raw string) string {
 }
 
 func securityHeadersMiddleware() echo.MiddlewareFunc {
-	const csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'"
+	const csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'"
 
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
