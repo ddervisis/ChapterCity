@@ -46,6 +46,7 @@ For instant zero-copy hardlinks when using qBittorrent:
 ### 1.3 Local Development (`docker-compose.dev.yml`)
 - Single `dev` container mounting `.:/app`, running `go generate ./ent`, `templ generate --watch`, `tailwindcss --watch`, and `air` hot reload against a local `./tmp/dev-config/chaptercity.db` + `./tmp/dev-manga` + `./tmp/dev-downloads` sandbox.
 - Zero host tool prerequisites (`make dev`, `make lint`, `make test`, `make generate`, `make assets`, `make migrate-diff`).
+- Optional native Nix dev shell: run `nix develop` (or allow `.envrc` with `direnv`) to load Go 1.26, `gopls`, `delve`, `templ`, standalone `tailwindcss` v4, `golangci-lint`, `govulncheck`, `air`, `atlas`, `sqlite3`, and `make` directly on the host.
 
 ## 2. Configuration (`/config/config.toml` + Env Overrides + SQLite)
 
