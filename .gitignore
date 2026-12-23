@@ -1,0 +1,39 @@
+# Generated static assets (compiled by make assets / Docker)
+static/site.css
+
+# Generated templ Go files
+web/templates/**/*_templ.go
+*_templ.go
+
+# Generated Ent client code (regenerate with `make generate`)
+internal/ent/
+
+# Build & dev artifacts
+tmp/
+dist/
+bin/
+*.test
+*.out
+coverage.out
+
+# Local runtime & SQLite artifacts
+/config/
+/manga/
+/downloads/
+*.db
+*.db-wal
+*.db-shm
+master.key
+config.toml
+
+# Local environment overrides
+.env
+.env.local
+.env.prod
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/

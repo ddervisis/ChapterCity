@@ -1,0 +1,92 @@
+# Indexers, Release Parsing & Download Pipeline
+
+## 1. Unified Acquisition Model
+
+Chapter City supports **both** standard *arr protocol indexers and direct web scanlator sites under a clean `internal/indexer` package:
+
+| Source Type | Protocol | Ideal For | Download Client |
+| --- | --- | --- | --- |
+| **Torznab** (Prowlarr, Jackett, Nyaa) | `torrent` | Official digital tankōbon volumes, multi-volume batch packs (`v01-v15`), complete series, scanlation batches | **qBittorrent** |
+| **Newznab** (Prowlarr, NZBHydra2, Usenet) | `usenet` | Official digital volumes, high-speed archive packs | **SABnzbd** |
+| **Direct Scanlators** (Asura, Flame, Genz, MangaDex) | `direct` | Latest individual chapters, manhwa/webtoons absent from torrent trackers | **Built-in HTTP CBZ Downloader** |
+
+### Optional FlareSolverr Proxy Hook & Dialer-Level SSRF Split
+- Sites like Asura Scans occasionally serve Cloudflare Turnstile/JS interstitials (`403 cf-mitigated: challenge`).
+- `Settings -> Indexers` includes an optional **FlareSolverr URL** (e.g., `http://flaresolverr:8191/v1`).
+- Individual direct scanlator indexers can toggle `use_flaresolverr = true`; when enabled and a direct HTTP request hits a Cloudflare challenge, Chapter City falls back cleanly to FlareSolverr for the page/cookies without bundling Chromium into Chapter City's tiny distroless image.
+- **Dialer-Level SSRF Protection (`internal/netutil`)**: All HTTP clients validate the **resolved destination IP inside `net.Dialer.Control`** (defeating DNS rebinding) using two strictly separated transport profiles:
+  - **Public Scraper Client** (metadata APIs, direct scanlators, page image downloads): blocks loopback (`127.0.0.0/8`, `::1`), RFC1918/ULA private ranges, link-local (`169.254.0.0/16`, `fe80::/10`), multicast, and cloud metadata endpoints.
+  - **Local Integration Client** (user-configured Prowlarr/Jackett Torznab/Newznab, FlareSolverr, qBittorrent, SABnzbd, Komga, Kavita, self-hosted webhooks): permits explicit RFC1918/Docker/loopback hostnames while still blocking cloud metadata IPs (`169.254.169.254`, `fd00:ec2::254`, link-local metadata) at the dialer level.
+
+## 2. Release Parser & Batch Range Extraction (`internal/decision`)
+
+Every torrent/usenet release title and filename on disk runs through a deterministic, table-driven Go parser extracting:
+
+- **Series Title**: stripped of bracketed release groups (`[Asura]`, `(Digital)`), resolution/format tags (`(danke-Empire)`, `(LuCaZ)`, `[CBZ]`, `[Webtoon]`), and chapter/volume suffixes.
+- **Volume / Batch Ranges**:
+  - Single volume: `Vol. 04`, `v04`, `Volume 4`, `Tome 04`
+  - Volume packs / Season packs: `Vol. 01-05`, `v01-v12`, `Volumes 1-10`, `Season 1`, `Complete`, `Batch`
+  - Single chapter: `Ch. 124`, `Chapter 124.5`, `c124`, `#124`, `Prologue`, `Extra 1`, `Oneshot`
+  - Chapter batches: `Ch. 001-050`, `c001-050`, `Chapters 1-25`
+- **Quality Tier**:
+  - `official_digital_volume` (`Digital`, `Yen Press`, `Seven Seas`, `VIZ`, `Kodansha`, `danke-Empire`, `1r0n`, `LuCaZ`, `Kobo`, `Comixology` + volume)
+  - `scanlator_volume` (volume pack without official digital markers)
+  - `official_digital_chapter` (official simulpub single chapter)
+  - `direct_web_chapter` (direct scanlator scrape or single scanlated chapter archive)
+  - `raw_volume` / `raw_chapter` (`RAW`, `JP Raw`, `KR Raw`)
+- **Language & Scanlator Group**: BCP-47 language tag (default `en`, detects `[ES]`, `[FR]`, `[DE]`, `[PT-BR]`, `[JP]`, `Spanish`, `French`, etc.) and `[Group Name]` credit.
+
+## 3. Decision Engine & Scoring (`internal/decision`)
+
+When searching (Automatic Search, Interactive Search, or scheduled RSS Sync), every candidate release is evaluated against:
+
+1. **Hard Rejections** (shown transparently in Interactive Search so the user still has manual Grab override!):
+   - Present in `BlocklistItem` for this series.
+   - Language not allowed by the series's `ReleaseProfile`.
+   - Quality tier disabled in the series's `QualityProfile`.
+   - Missing a `must_contain` keyword or matching a `must_not_contain` / `ignored_groups` entry.
+   - Target chapters already owned at or above the profile's `cutoff_tier` (unless `upgrade_volume_over_chapters` allows a higher-ranked Volume pack to upgrade single chapters).
+   - Zero seeders on torrent releases (configurable minimum seeders).
+2. **Ranking Score** (higher wins on Automatic Search & RSS Sync):
+   - Quality tier position in `QualityProfile` (highest weight).
+   - Preferred language rank in `ReleaseProfile`.
+   - Preferred scanlator group bonus.
+   - Protocol preference (`torrent` / `usenet` / `direct`) + indexer priority.
+   - Batch coverage bonus (when searching a Volume or full Series, a clean `Vol. 01-05` pack outranks grabbing 50 individual chapters one by one).
+
+## 4. Download Clients (`internal/download`)
+
+### 4.1 Built-in HTTP Image-to-CBZ Downloader
+- Bound to a dedicated internal worker pool (default `max_concurrent_downloads = 2`, configurable `page_delay_ms = 400`).
+- Fetches chapter page URLs from the direct scanlator adapter (`FetchChapterPages(ctx, chapterRef)`).
+- Downloads each page sequentially per host through the polite SSRF-guarded HTTP client, updating `TrackedDownload.pages_done / pages_total` in SQLite (which HTMX polls live in `Activity -> Queue`).
+- Retries transient page errors with backoff; cleans up staging temp files on cancel or fatal failure.
+- Optionally transcodes downloaded pages to WebP via pure-Go `gen2brain/webp` when `Library.transcode_webp == true`.
+- Packages pages (`0001.ext`, `0002.ext`, ...) + generated `ComicInfo.xml` into a valid `.cbz` ZIP archive and hands it to `CompletedDownloadImporter`.
+
+### 4.2 qBittorrent (Web API v2) & SABnzbd
+- **qBittorrent**: Authenticates via `/api/v2/auth/login` cookie, adds `.torrent` URLs or magnet links with configured `category` (default `chaptercity`), polls `/api/v2/torrents/info?category=...`, maps `save_path` / `content_path` via optional Remote Path Mapping (for Docker path differences between qBittorrent and Chapter City), and preserves seeding by **hardlinking** imported files into the Library.
+- **SABnzbd**: Calls `/api?mode=addurl&cat=...`, polls `mode=queue` and `mode=history` via API key, maps completed `storage` path, and moves imported files cleanly into the Library.
+
+## 5. Completed Download Import, Hardlinks & Recycle Bin (`internal/importer`)
+
+1. **Inspection & Archive Hardening (Zip-Slip, Zip-Bomb, Pure-Go `.cbr`)**:
+   - Single `.cbz`/`.cbr`/`.epub`/`.pdf` -> inspect `ComicInfo.xml` + filename. Existing `.cbr`/`.rar` archives are read in pure Go via **`github.com/nwaples/rardecode/v2`** (zero `unrar` binary, preserving `CGO_ENABLED=0` distroless builds).
+   - Directory or nested `.zip`/`.rar` batch pack -> walk all contained comic archives/folders and match each to its corresponding `Volume` or `Chapter` range (`Ch. 001`..`050` or `Vol. 01`..`05`).
+   - **Zip-Slip & Zip-Bomb Guards**: Every archive inspection and extraction runs through Go stdlib **`os.Root`** scoped strictly to the staging/library directory, rejects any archive entry containing `..`, absolute paths, drive prefixes, or symlinks, and wraps every decompressed stream in `io.LimitReader` with hard caps on per-entry uncompressed bytes (e.g. 50 MiB/page), total uncompressed archive bytes (e.g. 2 GiB/archive), and maximum entry count (e.g. 2,000 entries).
+   - If any file cannot be matched with high confidence -> flag `TrackedDownload.state = import_pending` for **Manual Import** in `Activity -> Queue`.
+2. **Metadata Injection**:
+   - For `.cbz` files created by Chapter City (or copied/unpacked), embed/update `ComicInfo.xml` with canonical `Series`, `Number`, `Volume`, `Title`, `Writer`, `Penciller`, `Genre`, `Tags`, `LanguageISO`, `Year`, `PageCount`, `Web` (AniList URL), and `ScanInformation`.
+   - *(Note: when hardlinking a torrent-seeding `.cbz`, never mutate the hardlinked file in place so torrent piece hashes stay 100% intact for seeding! Only inject `ComicInfo.xml` on built-in CBZ downloads, copied archives, or Usenet moves.)*
+3. **Target Path & Hardlinking**:
+   - Render destination path from `Library.naming_template` / `Library.volume_naming_template`, sanitizing illegal filesystem characters and strictly enforcing containment inside `Library.root_path`.
+   - If `use_hardlinks == true` and source is a torrent on the same filesystem: `os.Link(src, dst)` (zero extra disk space, seeding stays 100% active!). Falls back to atomic temp-file copy + rename across filesystems.
+4. **Upgrades & Recycle Bin**:
+   - When an official Volume pack upgrades previously downloaded individual chapters (or a higher quality chapter replaces an older file):
+     - If `recycle_bin_path` is configured: move replaced files into `${recycle_bin_path}/{Series}/{filename}` (pruned automatically after `recycle_bin_cleanup_days`).
+     - Otherwise delete the replaced file cleanly.
+   - Optionally write `cover.webp` / `series.json` into the series folder when `Library.write_sidecar_metadata == true`.
+5. **Post-Import Hooks**:
+   - Update `MediaFile` + `Chapter.media_file_id` in SQLite.
+   - Write `HistoryEvent` (`imported` or `upgraded`).
+   - Trigger enabled **Connections** (Komga/Kavita library scan + Discord/Ntfy/Webhook alert).
