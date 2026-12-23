@@ -1,0 +1,338 @@
+package layouts
+
+import (
+	"fmt"
+
+	"github.com/ddervisis/ChapterCity/internal/domain"
+	"github.com/ddervisis/ChapterCity/web/templates/view"
+)
+
+func htmlThemeAttrs(choice domain.ThemeChoice) templ.Attributes {
+	switch choice {
+	case domain.ThemeLight:
+		return templ.Attributes{"data-theme": "light"}
+	case domain.ThemeDark:
+		return templ.Attributes{"data-theme": "dark"}
+	default:
+		return nil
+	}
+}
+
+func returnPathOrRoot(p string) string {
+	if p == "" {
+		return "/"
+	}
+
+	return p
+}
+
+func pageTitle(title string) string {
+	if title == "" {
+		return "Chapter City"
+	}
+
+	return title + " — Chapter City"
+}
+
+func navLinkClass(active bool) string {
+	base := "app-shell-item flex min-h-10 items-center justify-between gap-2 rounded-xl border-2 px-3 py-1.5 font-display text-sm font-extrabold no-underline transition-colors"
+	if active {
+		return base + " border-ink bg-powder-soft text-ink shadow-key-sm"
+	}
+
+	return base + " border-transparent text-ink hover:border-line hover:bg-paper"
+}
+
+func subNavLinkClass(active bool) string {
+	base := "flex min-h-9 items-center rounded-lg px-3 py-1 text-xs font-bold no-underline transition-colors"
+	if active {
+		return base + " bg-ink text-paper-soft"
+	}
+
+	return base + " text-ink-soft hover:bg-paper hover:text-ink"
+}
+
+// AppShell renders the main Servarr-style sidebar application shell with Toonkit styling.
+templ AppShell(meta view.PageMeta) {
+	<!doctype html>
+	<html lang="en" class="bg-paper text-ink" { htmlThemeAttrs(meta.ThemeChoice)... }>
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta name="description" content={ meta.Description }/>
+			<meta name="theme-color" content="#b9b6fb"/>
+			<meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"[45]..","swap":true,"error":true},{"code":"...","swap":true}]}'/>
+			<link rel="icon" href="/static/favicon.svg" type="image/svg+xml"/>
+			<title>{ pageTitle(meta.Title) }</title>
+			<link rel="stylesheet" href="/static/site.css"/>
+			<script defer src="/static/htmx.min.js"></script>
+		</head>
+		<body class="flex min-h-svh flex-col font-sans antialiased">
+			<a
+				class="fixed top-3 left-3 z-[100] -translate-y-24 rounded-full border-2 border-ink bg-paper-soft px-4 py-2 font-display font-bold shadow-key-sm transition-transform focus:translate-y-0"
+				href="#main-content"
+			>
+				Skip to content
+			</a>
+			<header class="site-header sticky top-0 z-40 border-b-2 border-ink bg-powder">
+				<div class="flex min-h-16 flex-wrap items-center gap-3 px-4 py-2.5 lg:flex-nowrap lg:px-6">
+					<button
+						type="button"
+						class="cap min-h-10 shrink-0 bg-ink px-3 text-xs text-paper-soft lg:hidden"
+						popovertarget="mobile-nav-drawer"
+						aria-label="Open navigation sidebar"
+					>
+						<svg class="size-4" width="16" height="16" aria-hidden="true">
+							<use href="/static/icons.svg#menu-list"></use>
+						</svg>
+						<span>Menu</span>
+					</button>
+					<a class="mr-auto inline-flex shrink-0 items-center gap-2.5 no-underline lg:mr-4 lg:w-[13rem]" href="/">
+						<img class="size-8 shrink-0" src="/static/favicon.svg" width="32" height="32" alt="" aria-hidden="true"/>
+						<span class="font-display text-lg font-black tracking-tight text-ink">Chapter City</span>
+					</a>
+					<form method="get" action="/" role="search" class="order-last basis-full lg:order-none lg:max-w-xl lg:flex-1 lg:basis-auto">
+						<label class="sr-only" for="quick-search-input">Quick search library</label>
+						<div class="relative">
+							<input
+								id="quick-search-input"
+								type="search"
+								name="q"
+								autocomplete="off"
+								placeholder="Quick search library or jump to Add New..."
+								class="h-10 w-full rounded-xl border-2 border-ink bg-paper-soft pr-20 pl-3.5 text-sm font-semibold text-ink shadow-[inset_0_3px_0_rgb(35_30_45/.08)] placeholder:text-muted"
+							/>
+							<button
+								type="submit"
+								class="absolute top-1 right-1 inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg bg-powder px-2.5 font-display text-xs font-extrabold text-ink transition-colors hover:bg-powder-deep hover:text-paper-soft"
+							>
+								<svg class="size-3.5" width="14" height="14" aria-hidden="true">
+									<use href="/static/icons.svg#search"></use>
+								</svg>
+								<span>Find</span>
+							</button>
+						</div>
+					</form>
+					<div class="ml-auto flex items-center gap-2">
+						@ThemeSwitcherForm(domain.ParseThemeChoice(string(meta.ThemeChoice)), returnPathOrRoot(meta.CurrentPath), "hidden sm:inline-flex")
+						if meta.AuthMethod == domain.AuthForms && meta.Username != "" {
+							<form method="post" action="/logout">
+								<button type="submit" class="cap min-h-9 bg-paper-soft px-3 text-xs hover:bg-candy-soft">
+									Sign Out
+								</button>
+							</form>
+						}
+					</div>
+				</div>
+			</header>
+			<div class="app-shell flex-1">
+				<aside class="surface hidden border-r-2 border-ink bg-paper-soft lg:flex lg:flex-col" aria-label="Console navigation">
+					@sidebarNav(meta, true)
+				</aside>
+				<main id="main-content" class="min-w-0 flex-1 p-4 md:p-6 lg:p-8">
+					if meta.PublicExposureWarning {
+						<div class="alert-banner surface mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-ink bg-butter-soft px-4 py-3 text-sm font-bold text-ink shadow-key-sm" role="alert">
+							<span>
+								Security notice: authentication is currently set to <code class="rounded bg-paper px-1.5 py-0.5 font-mono text-xs">{ string(meta.AuthMethod) }</code> on a host that appears publicly reachable. Enable <code class="rounded bg-paper px-1.5 py-0.5 font-mono text-xs">forms</code> auth or verify your reverse proxy.
+							</span>
+							<a class="cap min-h-9 bg-paper-soft px-3 text-xs" href="/settings/general">Review Auth</a>
+						</div>
+					}
+					{ children... }
+				</main>
+			</div>
+			<div
+				id="mobile-nav-drawer"
+				popover="auto"
+				class="site-drawer surface p-4"
+				data-drawer-side="left"
+				role="dialog"
+				aria-label="Mobile console navigation"
+			>
+				<div class="mb-3 flex items-center justify-between border-b-2 border-line pb-3">
+					<span class="font-display text-base font-black text-ink">Chapter City</span>
+					<button
+						type="button"
+						class="cap min-h-9 bg-paper-soft px-3 text-xs"
+						popovertarget="mobile-nav-drawer"
+						popovertargetaction="hide"
+					>
+						Close
+					</button>
+				</div>
+				@sidebarNav(meta, false)
+				<div class="mt-4 border-t-2 border-line pt-4">
+					<p class="eyebrow mb-2">Theme</p>
+					@ThemeSwitcherForm(domain.ParseThemeChoice(string(meta.ThemeChoice)), returnPathOrRoot(meta.CurrentPath), "flex w-full")
+				</div>
+			</div>
+			<div id="toast-region" class="fixed right-4 bottom-4 z-50 flex flex-col gap-2" aria-live="polite"></div>
+		</body>
+	</html>
+}
+
+// AuthShell renders a centered standalone Toonkit page without sidebar chrome for Login/Setup/Errors.
+templ AuthShell(meta view.PageMeta) {
+	<!doctype html>
+	<html lang="en" class="bg-paper text-ink" { htmlThemeAttrs(meta.ThemeChoice)... }>
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta name="theme-color" content="#b9b6fb"/>
+			<link rel="icon" href="/static/favicon.svg" type="image/svg+xml"/>
+			<title>{ pageTitle(meta.Title) }</title>
+			<link rel="stylesheet" href="/static/site.css"/>
+			<script defer src="/static/htmx.min.js"></script>
+		</head>
+		<body class="flex min-h-svh flex-col items-center justify-center p-4 font-sans antialiased">
+			<main id="main-content" class="w-full max-w-md">
+				{ children... }
+			</main>
+			<div id="toast-region" class="fixed right-4 bottom-4 z-50 flex flex-col gap-2" aria-live="polite"></div>
+		</body>
+	</html>
+}
+
+func badgeIDAttrs(withIDs bool, id string) templ.Attributes {
+	if !withIDs {
+		return nil
+	}
+
+	return templ.Attributes{"id": id}
+}
+
+templ sidebarNav(meta view.PageMeta, withIDs bool) {
+	<nav class="flex flex-1 flex-col gap-1 p-3" aria-label="Primary">
+		<p class="eyebrow px-3 pt-1 pb-1.5">Console</p>
+		<a href="/" class={ navLinkClass(meta.ActiveNav == "series") } if meta.ActiveNav == "series" { aria-current="page" }>
+			<span class="inline-flex items-center gap-2.5">
+				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#grid"></use></svg>
+				<span class="app-shell-label">Series</span>
+			</span>
+		</a>
+		<a href="/add" class={ navLinkClass(meta.ActiveNav == "add") } if meta.ActiveNav == "add" { aria-current="page" }>
+			<span class="inline-flex items-center gap-2.5">
+				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#box-plus"></use></svg>
+				<span class="app-shell-label">Add New</span>
+			</span>
+		</a>
+		<a href="/wanted/missing" class={ navLinkClass(meta.ActiveNav == "wanted") } if meta.ActiveNav == "wanted" { aria-current="page" }>
+			<span class="inline-flex items-center gap-2.5">
+				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bolt"></use></svg>
+				<span class="app-shell-label">Wanted</span>
+			</span>
+			<span { badgeIDAttrs(withIDs, "nav-badge-wanted")... }>
+				if meta.Badges.WantedCount > 0 {
+					<span class="chip tabular-nums">{ fmt.Sprintf("%d", meta.Badges.WantedCount) }</span>
+				}
+			</span>
+		</a>
+		<a href="/activity/queue" class={ navLinkClass(meta.ActiveNav == "activity") } if meta.ActiveNav == "activity" { aria-current="page" }>
+			<span class="inline-flex items-center gap-2.5">
+				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#clock"></use></svg>
+				<span class="app-shell-label">Activity</span>
+			</span>
+			<span { badgeIDAttrs(withIDs, "nav-badge-queue")... }>
+				if meta.Badges.QueueCount > 0 {
+					<span class="chip tabular-nums">{ fmt.Sprintf("%d", meta.Badges.QueueCount) }</span>
+				}
+			</span>
+		</a>
+		<a href="/calendar" class={ navLinkClass(meta.ActiveNav == "calendar") } if meta.ActiveNav == "calendar" { aria-current="page" }>
+			<span class="inline-flex items-center gap-2.5">
+				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#card"></use></svg>
+				<span class="app-shell-label">Calendar</span>
+			</span>
+		</a>
+		<hr class="my-2 border-t-2 border-line"/>
+		<details open?={ meta.ActiveNav == "settings" }>
+			<summary class={ navLinkClass(meta.ActiveNav == "settings") + " cursor-pointer list-none select-none" }>
+				<span class="inline-flex items-center gap-2.5">
+					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#toggle-icon"></use></svg>
+					<span class="app-shell-label">Settings</span>
+				</span>
+				<svg class="size-3 shrink-0" width="12" height="12" aria-hidden="true"><use href="/static/icons.svg#chevron-down"></use></svg>
+			</summary>
+			<div class="mt-1 ml-4 flex flex-col gap-0.5 border-l-2 border-line pl-2.5">
+				<a href="/settings/libraries" class={ subNavLinkClass(meta.ActiveSubNav == "libraries") }>Libraries</a>
+				<a href="/settings/profiles" class={ subNavLinkClass(meta.ActiveSubNav == "profiles") }>Profiles</a>
+				<a href="/settings/indexers" class={ subNavLinkClass(meta.ActiveSubNav == "indexers") }>Indexers</a>
+				<a href="/settings/downloaders" class={ subNavLinkClass(meta.ActiveSubNav == "downloaders") }>Downloaders</a>
+				<a href="/settings/media" class={ subNavLinkClass(meta.ActiveSubNav == "media") }>Media Management</a>
+				<a href="/settings/connections" class={ subNavLinkClass(meta.ActiveSubNav == "connections") }>Connections</a>
+				<a href="/settings/general" class={ subNavLinkClass(meta.ActiveSubNav == "general") }>General</a>
+			</div>
+		</details>
+		<details open?={ meta.ActiveNav == "system" }>
+			<summary class={ navLinkClass(meta.ActiveNav == "system") + " cursor-pointer list-none select-none" }>
+				<span class="inline-flex items-center gap-2.5">
+					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#monitor"></use></svg>
+					<span class="app-shell-label">System</span>
+				</span>
+				<span { badgeIDAttrs(withIDs, "nav-badge-health")... }>
+					if meta.Badges.HealthIssues > 0 || meta.PublicExposureWarning {
+						<span class="inline-flex size-5 items-center justify-center rounded-full border border-ink bg-butter font-display text-xs font-black text-ink">!</span>
+					}
+				</span>
+			</summary>
+			<div class="mt-1 ml-4 flex flex-col gap-0.5 border-l-2 border-line pl-2.5">
+				<a href="/system/status" class={ subNavLinkClass(meta.ActiveSubNav == "status") }>Status</a>
+				<a href="/system/tasks" class={ subNavLinkClass(meta.ActiveSubNav == "tasks") }>Tasks</a>
+				<a href="/system/backup" class={ subNavLinkClass(meta.ActiveSubNav == "backup") }>Backup</a>
+				<a href="/system/logs" class={ subNavLinkClass(meta.ActiveSubNav == "logs") }>Logs</a>
+			</div>
+		</details>
+	</nav>
+}
+
+// ThemeSwitcherForm renders the zero-JS cookie-backed Light / Dark / Auto switcher.
+templ ThemeSwitcherForm(activeChoice domain.ThemeChoice, returnTo, extraClass string) {
+	<form
+		method="post"
+		action="/preferences/theme"
+		class={ "surface items-center gap-0.5 rounded-lg border-2 border-ink bg-paper-soft p-0.5 text-xs font-extrabold text-ink " + extraClass }
+		role="group"
+		aria-label="Color theme switcher"
+	>
+		<input type="hidden" name="return_to" value={ returnTo }/>
+		<button
+			class="inline-flex min-h-8 flex-1 cursor-pointer items-center justify-center rounded-md px-2 hover:bg-powder-soft aria-pressed:bg-ink aria-pressed:text-paper-soft"
+			type="submit"
+			name="theme"
+			value="light"
+			if activeChoice == domain.ThemeLight {
+				aria-pressed="true"
+			} else {
+				aria-pressed="false"
+			}
+		>
+			Light
+		</button>
+		<button
+			class="inline-flex min-h-8 flex-1 cursor-pointer items-center justify-center rounded-md px-2 hover:bg-powder-soft aria-pressed:bg-ink aria-pressed:text-paper-soft"
+			type="submit"
+			name="theme"
+			value="dark"
+			if activeChoice == domain.ThemeDark {
+				aria-pressed="true"
+			} else {
+				aria-pressed="false"
+			}
+		>
+			Dark
+		</button>
+		<button
+			class="inline-flex min-h-8 flex-1 cursor-pointer items-center justify-center rounded-md px-2 hover:bg-powder-soft aria-pressed:bg-ink aria-pressed:text-paper-soft"
+			type="submit"
+			name="theme"
+			value="auto"
+			if activeChoice == domain.ThemeAuto {
+				aria-pressed="true"
+			} else {
+				aria-pressed="false"
+			}
+		>
+			Auto
+		</button>
+	</form>
+}

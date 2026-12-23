@@ -1,0 +1,27 @@
+package components
+
+// ToastErrorOOB renders an HTMX out-of-band error toast targeting #toast-region.
+templ ToastErrorOOB(message string) {
+	<div id="toast-region" hx-swap-oob="innerHTML">
+		<div
+			class="surface flex max-w-sm items-center gap-3 rounded-2xl border-2 border-ink bg-candy-soft px-4 py-3 text-sm font-bold text-danger shadow-key-lg"
+			role="alert"
+			aria-live="assertive"
+		>
+			<span>{ message }</span>
+		</div>
+	</div>
+}
+
+// ToastOOB renders an HTMX out-of-band informational/success toast targeting #toast-region.
+templ ToastOOB(message string) {
+	<div id="toast-region" hx-swap-oob="innerHTML">
+		<div
+			class="surface flex max-w-sm items-center gap-3 rounded-2xl border-2 border-ink bg-leaf-soft px-4 py-3 text-sm font-bold text-ink shadow-key-lg"
+			role="status"
+			aria-live="polite"
+		>
+			<span>{ message }</span>
+		</div>
+	</div>
+}

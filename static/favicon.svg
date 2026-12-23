@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <defs>
+    <clipPath id="bento-clip">
+      <rect x="2.5" y="2.5" width="27" height="27" rx="7.5" />
+    </clipPath>
+  </defs>
+  <g clip-path="url(#bento-clip)">
+    <rect x="2.5" y="2.5" width="16.5" height="13" fill="#f5c84b" />
+    <rect x="19" y="2.5" width="10.5" height="13" fill="#ff87ad" />
+    <rect x="2.5" y="15.5" width="11" height="14" fill="#8fd0a8" />
+    <rect x="13.5" y="15.5" width="16" height="14" fill="#b9b6fb" />
+    <path d="M2.5 15.5h27M19 2.5v13M13.5 15.5v14" stroke="#231e2d" stroke-width="2.4" />
+  </g>
+  <rect x="2.5" y="2.5" width="27" height="27" rx="7.5" fill="none" stroke="#231e2d" stroke-width="2.5" />
+  <path d="M7.5 6.8h4.5" stroke="#fff9f2" stroke-width="1.9" stroke-linecap="round" />
+</svg>

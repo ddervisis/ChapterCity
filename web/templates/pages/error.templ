@@ -1,0 +1,24 @@
+package pages
+
+import (
+	"fmt"
+
+	"github.com/ddervisis/ChapterCity/web/templates/layouts"
+	"github.com/ddervisis/ChapterCity/web/templates/view"
+)
+
+// ErrorPage renders a Toonkit error screen for full-page HTTP errors.
+templ ErrorPage(meta view.PageMeta, status int, message string) {
+	@layouts.AuthShell(meta) {
+		<section class="surface rounded-[24px] border-2 border-ink bg-paper-soft p-6 text-center shadow-key-lg sm:p-8">
+			<p class="eyebrow text-danger">Error { fmt.Sprintf("%d", status) }</p>
+			<h1 class="mt-2 font-display text-2xl font-black text-ink">{ message }</h1>
+			<p class="mt-2 text-sm font-semibold text-muted">
+				Something went wrong handling your request.
+			</p>
+			<div class="mt-6 flex justify-center">
+				<a href="/" class="cap min-h-10 bg-powder px-5 text-sm text-ink">Back to Series</a>
+			</div>
+		</section>
+	}
+}

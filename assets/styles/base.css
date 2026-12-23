@@ -1,0 +1,214 @@
+/* ==========================================================================
+   Base & Distinctive Dark Mode (dark plum canvas + light sticker surfaces)
+   ========================================================================== */
+@layer base {
+  :root {
+    color-scheme: light;
+    font-family: var(--font-sans);
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+  }
+
+  :root:where([data-theme="dark"], [data-theme="dark"] *) {
+    color-scheme: dark;
+    --color-paper: #2b2733;
+    --color-paper-soft: #ece4d8;
+    --color-paper-deep: #d9cebf;
+    --color-photo: #ebebeb;
+    --color-ink: #f1eadf;
+    --color-ink-soft: #ddd3c6;
+    --color-muted: #bfb4c3;
+    --color-line: #4f4759;
+    --color-control: #948a9d;
+    --color-powder-deep: #cbc8ff;
+    --color-danger: #ff9dba;
+    --color-shadow: #14111a;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:where(:root:not([data-theme]), :root:not([data-theme]) *) {
+      color-scheme: dark;
+      --color-paper: #2b2733;
+      --color-paper-soft: #ece4d8;
+      --color-paper-deep: #d9cebf;
+      --color-photo: #ebebeb;
+      --color-ink: #f1eadf;
+      --color-ink-soft: #ddd3c6;
+      --color-muted: #bfb4c3;
+      --color-line: #4f4759;
+      --color-control: #948a9d;
+      --color-powder-deep: #cbc8ff;
+      --color-danger: #ff9dba;
+      --color-shadow: #14111a;
+    }
+  }
+
+  /* Keep cards, caps, pastel bands, and dialogs crisp light "stickers" in dark mode */
+  :root
+    :where(
+      .surface,
+      .cap,
+      .cap-round,
+      .cap-card,
+      .chip,
+      .kbd-key,
+      .tactile-card,
+      .site-dialog,
+      .site-drawer,
+      .site-popover,
+      .alert-banner,
+      .context-menu,
+      .bg-paper-soft,
+      .bg-paper-deep,
+      .bg-white,
+      .bg-photo,
+      .bg-powder,
+      .bg-powder-soft,
+      .bg-candy,
+      .bg-candy-soft,
+      .bg-butter,
+      .bg-butter-soft,
+      .bg-leaf,
+      .bg-leaf-soft,
+      .bg-lilac,
+      .bg-lilac-soft,
+      .guide-prose blockquote,
+      .guide-prose th,
+      .guide-prose code
+    ):where([data-theme="dark"], [data-theme="dark"] *) {
+    color-scheme: light;
+    --color-paper: #e6ddd0;
+    --color-ink: #231e2d;
+    --color-ink-soft: #433b4e;
+    --color-muted: #574d5f;
+    --color-line: #c9bdb4;
+    --color-control: #7a6f81;
+    --color-powder-deep: #51448d;
+    --color-danger: #932449;
+    color: var(--color-ink);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root
+      :where(
+        .surface,
+        .cap,
+        .cap-round,
+        .cap-card,
+        .chip,
+        .kbd-key,
+        .tactile-card,
+        .site-dialog,
+        .site-drawer,
+        .site-popover,
+        .alert-banner,
+        .bg-paper-soft,
+        .bg-paper-deep,
+        .bg-white,
+        .bg-photo,
+        .bg-powder,
+        .bg-powder-soft,
+        .bg-candy,
+        .bg-candy-soft,
+        .bg-butter,
+        .bg-butter-soft,
+        .bg-leaf,
+        .bg-leaf-soft,
+        .bg-lilac,
+        .bg-lilac-soft,
+        .guide-prose blockquote,
+        .guide-prose th,
+        .guide-prose code
+      ):where(:root:not([data-theme]), :root:not([data-theme]) *) {
+      color-scheme: light;
+      --color-paper: #e6ddd0;
+      --color-ink: #231e2d;
+      --color-ink-soft: #433b4e;
+      --color-muted: #574d5f;
+      --color-line: #c9bdb4;
+      --color-control: #7a6f81;
+      --color-powder-deep: #51448d;
+      --color-danger: #932449;
+      color: var(--color-ink);
+    }
+  }
+
+  /* Deepen inverted dark bands & ink buttons in dark mode */
+  :root
+    :where(.bg-ink, .aria-pressed\:bg-ink[aria-pressed="true"]):where(
+      [data-theme="dark"],
+      [data-theme="dark"] *
+    ) {
+    --color-ink: #17141d;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root
+      :where(.bg-ink, .aria-pressed\:bg-ink[aria-pressed="true"]):where(
+        :root:not([data-theme]),
+        :root:not([data-theme]) *
+      ) {
+      --color-ink: #17141d;
+    }
+  }
+
+  :root
+    :where(.bg-powder-deep):where([data-theme="dark"], [data-theme="dark"] *) {
+    --color-powder-deep: #51448d;
+  }
+
+  :root :where(.bg-danger):where([data-theme="dark"], [data-theme="dark"] *) {
+    --color-danger: #932449;
+  }
+
+  * {
+    box-sizing: border-box;
+    touch-action: manipulation;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    min-width: 320px;
+    scroll-padding-top: calc(var(--site-header-height, 7.5rem) + 1rem);
+  }
+
+  body {
+    background: var(--color-paper);
+    min-height: 100svh;
+    color: var(--color-ink);
+    margin: 0;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+  }
+
+  a {
+    color: inherit;
+    text-underline-offset: 0.18em;
+    text-decoration-thickness: 0.09em;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-powder-deep);
+    outline-offset: 3px;
+  }
+
+  footer :focus-visible {
+    outline-color: var(--color-powder);
+  }
+
+  ::selection {
+    background: var(--color-ink);
+    color: var(--color-paper-soft);
+  }
+}

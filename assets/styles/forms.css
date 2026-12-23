@@ -1,0 +1,429 @@
+/* ==========================================================================
+   Form Controls — native HTML inputs with tactile toon styling
+   ========================================================================== */
+@layer components {
+  /* Custom native select chevron */
+  .select-chevron {
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23231e2d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+    background-position: right 0.75rem center;
+    background-repeat: no-repeat;
+    background-size: 1rem;
+    padding-right: 2.5rem;
+  }
+
+  /* Pure-CSS tactile toggle switch on native <input type="checkbox"> */
+  .toggle {
+    --toggle-on: var(--color-leaf);
+    appearance: none;
+    position: relative;
+    display: inline-block;
+    width: 3.1rem;
+    height: 1.75rem;
+    flex-shrink: 0;
+    border: 2px solid var(--color-ink);
+    border-radius: 9999px;
+    background-color: var(--color-paper-deep);
+    box-shadow: inset 0 2px 0 rgb(35 30 45 / 0.1);
+    cursor: pointer;
+    transition: background-color 140ms ease;
+  }
+
+  .toggle::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: calc(1.75rem - 8px);
+    height: calc(1.75rem - 8px);
+    border: 2px solid var(--color-ink);
+    border-radius: 9999px;
+    background-color: var(--color-paper-soft);
+    box-shadow: 0 2px 0 var(--color-shadow);
+    transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .toggle:checked {
+    background-color: var(--toggle-on);
+  }
+
+  .toggle:checked::after {
+    transform: translateX(1.35rem);
+  }
+
+  .toggle:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .toggle,
+    .toggle::after {
+      transition: none;
+    }
+  }
+
+  /* Pure-CSS chunky range slider on native <input type="range"> */
+  .range {
+    --range-thumb: var(--color-candy);
+    appearance: none;
+    width: 100%;
+    height: 1.75rem;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .range::-webkit-slider-runnable-track {
+    height: 0.75rem;
+    border: 2px solid var(--color-ink);
+    border-radius: 9999px;
+    background: var(--color-paper-deep);
+    box-shadow: inset 0 2px 0 rgb(35 30 45 / 0.1);
+  }
+
+  .range::-webkit-slider-thumb {
+    appearance: none;
+    width: 1.5rem;
+    height: 1.5rem;
+    margin-top: -0.5rem;
+    border: 2px solid var(--color-ink);
+    border-radius: 9999px;
+    background: var(--range-thumb);
+    box-shadow: 0 2px 0 var(--color-shadow);
+    transition: transform 80ms ease;
+  }
+
+  .range:hover::-webkit-slider-thumb {
+    transform: scale(1.08);
+  }
+
+  .range::-moz-range-track {
+    height: 0.75rem;
+    border: 2px solid var(--color-ink);
+    border-radius: 9999px;
+    background: var(--color-paper-deep);
+    box-shadow: inset 0 2px 0 rgb(35 30 45 / 0.1);
+  }
+
+  .range::-moz-range-thumb {
+    width: 1.5rem;
+    height: 1.5rem;
+    border: 2px solid var(--color-ink);
+    border-radius: 9999px;
+    background: var(--range-thumb);
+    box-shadow: 0 2px 0 var(--color-shadow);
+  }
+
+  /* Welded input group (prefix / input / suffix in one ink frame) */
+  .input-group {
+    display: flex;
+    align-items: stretch;
+    overflow: hidden;
+    border: 2px solid var(--color-ink);
+    border-radius: 0.75rem;
+    background: var(--color-paper);
+    box-shadow: inset 0 3px 0 rgb(35 30 45 / 0.07);
+  }
+
+  .input-group:focus-within {
+    outline: 3px solid var(--color-powder-deep);
+    outline-offset: 2px;
+  }
+
+  .input-group > input {
+    min-width: 0;
+    flex: 1;
+    border: 0;
+    background: transparent;
+    padding: 0 0.85rem;
+    height: 2.75rem;
+    outline: none;
+  }
+
+  .input-group-addon {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 0.8rem;
+    background: var(--color-paper-deep);
+    color: var(--color-ink-soft);
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  /* File upload dropzone */
+  .dropzone {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border: 2px dashed var(--color-control);
+    border-radius: 1.125rem;
+    background: var(--color-paper);
+    padding: 1.5rem 1.25rem;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 140ms ease, background-color 140ms ease;
+  }
+
+  .dropzone:hover,
+  .dropzone:focus-within,
+  .dropzone[data-dragover] {
+    border-color: var(--color-ink);
+    background: var(--color-powder-soft);
+  }
+
+  /* Compact quantity stepper */
+  .stepper {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .stepper > .cap {
+    width: 2.75rem;
+    min-width: 2.75rem;
+    height: 2.75rem;
+    min-height: 2.75rem;
+    padding: 0;
+  }
+
+  .stepper > input[type="number"] {
+    width: 2.75rem;
+    height: 2.75rem;
+    border: 2px solid var(--color-ink);
+    border-radius: 0.875rem;
+    background: var(--color-paper);
+    text-align: center;
+    font-family: var(--font-display);
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+    box-shadow: inset 0 3px 0 rgb(35 30 45 / 0.07);
+    appearance: textfield;
+  }
+
+  .stepper > input[type="number"]::-webkit-inner-spin-button,
+  .stepper > input[type="number"]::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
+  }
+
+  /* Keycap digit tiles OTP (.otp-tile) */
+  .otp-tile {
+    width: 2.85rem;
+    height: 3.15rem;
+    border: 2px solid var(--color-ink);
+    border-radius: 0.85rem;
+    background: var(--color-paper);
+    color: #231e2d;
+    text-align: center;
+    font-family: var(--font-mono);
+    font-size: 1.25rem;
+    font-weight: 900;
+    box-shadow: 0 3px 0 var(--color-shadow);
+    transition: transform 90ms ease, box-shadow 90ms ease, background-color 120ms ease;
+  }
+
+  .otp-tile:focus {
+    outline: 3px solid var(--color-powder-deep);
+    outline-offset: 2px;
+    background: var(--color-butter-soft);
+    transform: translateY(2px);
+    box-shadow: 0 1px 0 var(--color-shadow);
+  }
+
+  /* Pure-CSS radio star rating (.star-rating) */
+  .star-rating {
+    display: inline-flex;
+    flex-direction: row-reverse;
+    gap: 0.25rem;
+  }
+
+  .star-rating input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .star-rating label {
+    display: inline-grid;
+    place-items: center;
+    width: 2.35rem;
+    height: 2.35rem;
+    border: 2px solid var(--color-ink);
+    border-radius: 0.65rem;
+    background: var(--color-paper);
+    color: var(--color-line);
+    cursor: pointer;
+    box-shadow: 0 2px 0 var(--color-shadow);
+    transition: transform 100ms ease, background-color 120ms ease, color 120ms ease;
+  }
+
+  .star-rating label:hover,
+  .star-rating label:hover ~ label,
+  .star-rating input:checked ~ label {
+    background: var(--color-butter);
+    color: #231e2d;
+  }
+
+  .star-rating input:focus-visible + label {
+    outline: 3px solid var(--color-powder-deep);
+    outline-offset: 2px;
+  }
+
+  .star-rating label:active {
+    transform: translateY(2px);
+  }
+
+  /* Pure-CSS 10-step (1.0..10.0) half-star rating bar (zero JS, sibling hover preview) */
+  .half-star-rating {
+    display: inline-flex;
+    flex-direction: row-reverse;
+    align-items: center;
+  }
+
+  .half-star-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 0.875rem;
+    height: 1.75rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: transparent;
+    cursor: pointer;
+    transition: transform 80ms ease, color 100ms ease;
+  }
+
+  /* Add slight breathing gap between distinct whole stars (after each right half except rightmost) */
+  .half-star-btn[data-half="left"] {
+    margin-left: 0.2rem;
+  }
+
+  .half-star-btn[data-score="1"] {
+    margin-left: 0;
+  }
+
+  .half-star-btn[data-filled="true"] {
+    color: var(--color-butter);
+  }
+
+  .half-star-rating:hover .half-star-btn {
+    color: transparent;
+  }
+
+  .half-star-rating .half-star-btn:hover,
+  .half-star-rating .half-star-btn:hover ~ .half-star-btn,
+  .half-star-rating .half-star-btn:focus-visible,
+  .half-star-rating .half-star-btn:focus-visible ~ .half-star-btn {
+    color: var(--color-butter);
+  }
+
+  .half-star-btn:focus-visible {
+    outline: 2px solid var(--color-powder-deep);
+    outline-offset: 2px;
+    border-radius: 0.25rem;
+  }
+
+  /* Overlapping dual-thumb range slider (.dual-range) */
+  .dual-range {
+    position: relative;
+    display: flex;
+    align-items: center;
+    height: 2rem;
+  }
+
+  .dual-range-track {
+    position: relative;
+    width: 100%;
+    height: 0.75rem;
+    border: 2px solid var(--color-ink);
+    border-radius: 9999px;
+    background: var(--color-paper-deep);
+    box-shadow: inset 0 2px 0 rgb(35 30 45 / 0.1);
+  }
+
+  .dual-range-fill {
+    position: absolute;
+    top: -2px;
+    bottom: -2px;
+    border-top: 2px solid var(--color-ink);
+    border-bottom: 2px solid var(--color-ink);
+    border-radius: 9999px;
+    background: var(--range-fill, var(--color-candy));
+  }
+
+  .dual-range input[type="range"] {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    margin: 0;
+    appearance: none;
+    background: transparent;
+    pointer-events: none;
+  }
+
+  .dual-range input[type="range"]::-webkit-slider-thumb {
+    appearance: none;
+    pointer-events: auto;
+    width: 1.5rem;
+    height: 1.5rem;
+    border: 2px solid var(--color-ink);
+    border-radius: 9999px;
+    background: var(--range-thumb, var(--color-butter));
+    box-shadow: 0 2px 0 var(--color-shadow);
+    cursor: grab;
+  }
+
+  .dual-range input[type="range"]::-moz-range-thumb {
+    pointer-events: auto;
+    width: 1.5rem;
+    height: 1.5rem;
+    border: 2px solid var(--color-ink);
+    border-radius: 9999px;
+    background: var(--range-thumb, var(--color-butter));
+    box-shadow: 0 2px 0 var(--color-shadow);
+    cursor: grab;
+  }
+
+  /* Color swatch radio picker (.swatch-radio) */
+  .swatch-radio input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+  }
+
+  .swatch-radio span {
+    display: inline-grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border: 2px solid var(--color-ink);
+    border-radius: 9999px;
+    color: transparent;
+    font-weight: 900;
+    cursor: pointer;
+    box-shadow: 0 3px 0 var(--color-shadow);
+    transition: transform 100ms ease, box-shadow 100ms ease;
+  }
+
+  .swatch-radio input:checked + span {
+    color: #231e2d;
+    transform: translateY(2px);
+    box-shadow:
+      0 1px 0 var(--color-shadow),
+      0 0 0 3px var(--color-paper-soft),
+      0 0 0 5px var(--color-ink);
+  }
+
+  .swatch-radio input:focus-visible + span {
+    outline: 3px solid var(--color-powder-deep);
+    outline-offset: 3px;
+  }
+}
