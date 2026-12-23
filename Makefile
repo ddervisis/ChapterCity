@@ -22,7 +22,7 @@ lint:
 	$(DEV_RUN) sh -c "$(GEN_CMD) && $(ASSETS_CMD) && test -z \"\$$(gofmt -l cmd ent internal migrations static web/templates/view)\" && go vet ./... && golangci-lint run ./... && govulncheck ./..."
 
 test:
-	$(DEV_RUN) sh -c "$(GEN_CMD) && $(ASSETS_CMD) && go test -race -shuffle=on -count=1 ./..."
+	$(DEV_RUN) sh -c "$(GEN_CMD) && $(ASSETS_CMD) && go test -tags nodynamic -race -shuffle=on -count=1 ./..."
 
 build:
 	$(DEV_RUN) sh -c "$(GEN_CMD) && $(ASSETS_CMD) && CGO_ENABLED=0 go build -tags nodynamic -buildvcs=false -o ./bin/chaptercity ./cmd/chaptercity"
