@@ -1,0 +1,227 @@
+package web
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/labstack/echo/v4"
+
+	"github.com/ddervisis/ChapterCity/internal/config"
+	"github.com/ddervisis/ChapterCity/internal/domain"
+)
+
+const (
+	sessionCookieName = "chaptercity_session"
+	sessionContextKey = "chaptercity.auth.username"
+	redactedValue     = "[REDACTED]"
+)
+
+// AuthService defines the authentication operations required by HTTP middleware and handlers.
+type AuthService interface {
+	Method() domain.AuthMethod
+	HasAdminUser(ctx context.Context) (bool, error)
+	SetupAdmin(ctx context.Context, username, password string) error
+	AuthenticateUser(ctx context.Context, clientIP, username, password, userAgent string) (string, error)
+	ValidateSession(ctx context.Context, rawToken string) (string, error)
+	DeleteSession(ctx context.Context, rawToken string) error
+	VerifyAPIKey(candidate string) bool
+	VerifyOPDSBasic(ctx context.Context, clientIP, username, password string) bool
+	IsLikelyPublicExposure(reqHost, xForwardedFor string) bool
+}
+
+// HealthChecker verifies application dependencies for /readyz probes.
+type HealthChecker interface {
+	CheckReadiness(ctx context.Context) error
+}
+
+// RedactAttr strips or masks secret keys and sensitive query parameters from slog output.
+func RedactAttr(_ []string, a slog.Attr) slog.Attr {
+	lowerKey := strings.ToLower(a.Key)
+	switch lowerKey {
+	case "x-api-key", "api_key", "apikey", "authorization", "cookie", "set-cookie",
+		"password", "password_hash", "secret", "token", "master_key":
+		return slog.String(a.Key, redactedValue)
+	case "query", "raw_query", "url", "path":
+		if a.Value.Kind() == slog.KindString {
+			return slog.String(a.Key, scrubSensitiveQuery(a.Value.String()))
+		}
+	}
+
+	return a
+}
+
+func scrubSensitiveQuery(raw string) string {
+	if !strings.Contains(raw, "=") {
+		return raw
+	}
+
+	prefix := ""
+	queryPart := raw
+	if idx := strings.IndexByte(raw, '?'); idx >= 0 {
+		prefix = raw[:idx+1]
+		queryPart = raw[idx+1:]
+	}
+
+	values, err := url.ParseQuery(queryPart)
+	if err != nil {
+		return raw
+	}
+
+	changed := false
+	for k := range values {
+		switch strings.ToLower(k) {
+		case "apikey", "api_key", "key", "token", "password", "secret":
+			values.Set(k, redactedValue)
+			changed = true
+		}
+	}
+
+	if !changed {
+		return raw
+	}
+
+	return prefix + values.Encode()
+}
+
+func securityHeadersMiddleware() echo.MiddlewareFunc {
+	const csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'"
+
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			h := c.Response().Header()
+			h.Set("X-Content-Type-Options", "nosniff")
+			h.Set("X-Frame-Options", "DENY")
+			h.Set("Referrer-Policy", "no-referrer")
+			h.Set("Content-Security-Policy", csp)
+
+			return next(c)
+		}
+	}
+}
+
+func csrfMiddleware(cfg *config.Config) echo.MiddlewareFunc {
+	cop := http.NewCrossOriginProtection()
+	if cfg.Server.BaseURL != "" {
+		if parsed, err := url.Parse(cfg.Server.BaseURL); err == nil && parsed.Scheme != "" && parsed.Host != "" {
+			_ = cop.AddTrustedOrigin(parsed.Scheme + "://" + parsed.Host)
+		}
+	}
+
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			if err := cop.Check(c.Request()); err != nil {
+				return echo.NewHTTPError(http.StatusForbidden, "cross-origin request blocked")
+			}
+
+			return next(c)
+		}
+	}
+}
+
+func webAuthMiddleware(authSvc AuthService) echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			if authSvc.Method() != domain.AuthForms {
+				return next(c)
+			}
+
+			hasAdmin, err := authSvc.HasAdminUser(c.Request().Context())
+			if err != nil {
+				return err
+			}
+			if !hasAdmin {
+				return redirectForAuth(c, "/setup")
+			}
+
+			cookie, err := c.Cookie(sessionCookieName)
+			if err != nil || strings.TrimSpace(cookie.Value) == "" {
+				return redirectForAuth(c, loginRedirectURL(c.Request().URL.RequestURI()))
+			}
+
+			username, err := authSvc.ValidateSession(c.Request().Context(), cookie.Value)
+			if err != nil {
+				return redirectForAuth(c, loginRedirectURL(c.Request().URL.RequestURI()))
+			}
+
+			c.Set(sessionContextKey, username)
+			return next(c)
+		}
+	}
+}
+
+// apiKeyMiddleware enforces header-only X-Api-Key authentication on /api/v1/*.
+// Query-string API keys (?apikey= / ?api_key=) are explicitly rejected so credentials
+// never leak into proxy logs, browser history, or Referer headers.
+func apiKeyMiddleware(authSvc AuthService) echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			q := c.QueryParams()
+			if q.Has("apikey") || q.Has("api_key") {
+				return echo.NewHTTPError(http.StatusUnauthorized, "API key must be provided via the X-Api-Key header, not query parameters")
+			}
+
+			key := strings.TrimSpace(c.Request().Header.Get("X-Api-Key"))
+			if !authSvc.VerifyAPIKey(key) {
+				return echo.NewHTTPError(http.StatusUnauthorized, "missing or invalid X-Api-Key header")
+			}
+
+			return next(c)
+		}
+	}
+}
+
+// opdsAuthMiddleware accepts X-Api-Key header or HTTP Basic auth on /opds/* when auth is enabled.
+func opdsAuthMiddleware(authSvc AuthService) echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			if authSvc.Method() == domain.AuthNone {
+				return next(c)
+			}
+
+			if key := strings.TrimSpace(c.Request().Header.Get("X-Api-Key")); key != "" {
+				if authSvc.VerifyAPIKey(key) {
+					return next(c)
+				}
+			}
+
+			if user, pass, ok := c.Request().BasicAuth(); ok {
+				if authSvc.VerifyOPDSBasic(c.Request().Context(), c.RealIP(), user, pass) {
+					return next(c)
+				}
+			}
+
+			c.Response().Header().Set("WWW-Authenticate", `Basic realm="Chapter City OPDS"`)
+			return echo.NewHTTPError(http.StatusUnauthorized, "authentication required for OPDS feed")
+		}
+	}
+}
+
+func redirectForAuth(c echo.Context, location string) error {
+	SetVaryHTMX(c)
+	if IsHTMXPartial(c.Request()) {
+		c.Response().Header().Set("HX-Redirect", location)
+		return c.NoContent(http.StatusUnauthorized)
+	}
+
+	return c.Redirect(http.StatusSeeOther, location)
+}
+
+func loginRedirectURL(requestURI string) string {
+	target := sanitizeReturnPath(requestURI)
+	if target == "/" {
+		return "/login"
+	}
+
+	return "/login?return_to=" + url.QueryEscape(target)
+}
+
+func currentUsername(c echo.Context) string {
+	if v, ok := c.Get(sessionContextKey).(string); ok {
+		return v
+	}
+
+	return ""
+}

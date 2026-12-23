@@ -1,0 +1,65 @@
+package web
+
+import (
+	"net/http"
+	"strings"
+
+	"github.com/labstack/echo/v4"
+
+	"github.com/ddervisis/ChapterCity/internal/config"
+	"github.com/ddervisis/ChapterCity/internal/domain"
+)
+
+const themeCookieName = "chaptercity_theme"
+
+// ReadThemeChoice reads the validated theme preference from request cookies.
+func ReadThemeChoice(r *http.Request) domain.ThemeChoice {
+	cookie, err := r.Cookie(themeCookieName)
+	if err != nil {
+		return domain.ThemeAuto
+	}
+
+	return domain.ParseThemeChoice(cookie.Value)
+}
+
+func handleSetTheme(cfg *config.Config) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		choice := domain.ParseThemeChoice(c.FormValue("theme"))
+
+		http.SetCookie(c.Response(), &http.Cookie{ //nolint:gosec // local dev runs over plain HTTP; Secure is enforced when not dev or over HTTPS.
+			Name:     themeCookieName,
+			Value:    string(choice),
+			Path:     "/",
+			MaxAge:   365 * 24 * 60 * 60,
+			HttpOnly: true,
+			Secure:   !cfg.IsDev() && isHTTPSRequest(c.Request()),
+			SameSite: http.SameSiteLaxMode,
+		})
+
+		target := sanitizeReturnPath(c.FormValue("return_to"))
+
+		if IsHTMXPartial(c.Request()) {
+			c.Response().Header().Set("HX-Refresh", boolTrue)
+			return c.NoContent(http.StatusNoContent)
+		}
+
+		return c.Redirect(http.StatusSeeOther, target)
+	}
+}
+
+func sanitizeReturnPath(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || !strings.HasPrefix(trimmed, "/") || strings.HasPrefix(trimmed, "//") {
+		return "/"
+	}
+
+	return trimmed
+}
+
+func isHTTPSRequest(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+
+	return strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+}
