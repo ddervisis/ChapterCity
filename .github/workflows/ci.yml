@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Lint, Test & Security
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+          check-latest: true
+          cache: true
+
+      - name: Install Tailwind CSS v4 standalone CLI
+        run: |
+          curl -fsSL https://github.com/tailwindlabs/tailwindcss/releases/download/v4.3.5/tailwindcss-linux-x64 \
+            -o /usr/local/bin/tailwindcss
+          chmod +x /usr/local/bin/tailwindcss
+
+      - name: Install codegen and security tools
+        run: |
+          go install github.com/a-h/templ/cmd/templ@v0.3.1118
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+
+      - name: Generate code and compile assets
+        run: |
+          if [ -f ent/generate.go ]; then go generate ./ent; fi
+          templ generate
+          tailwindcss -i assets/styles/site.css -o static/site.css --minify
+
+      - name: Verify go.mod tidiness
+        run: |
+          go mod tidy
+          git diff --exit-code go.mod go.sum
+
+      - name: Check formatting and vet
+        run: |
+          test -z "$(gofmt -l cmd ent internal migrations static web/templates/view)"
+          go vet ./...
+
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.16
+
+      - name: Run unit and integration tests with race detector
+        run: go test -race -shuffle=on -count=1 -coverprofile=coverage.out ./...
+
+      - name: Run govulncheck
+        run: govulncheck ./...
+
+  docker:
+    name: Production Docker Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build production image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

@@ -1,0 +1,30 @@
+services:
+  dev:
+    build:
+      context: .
+      dockerfile: deploy/docker/Dockerfile.dev
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      APP_ADDR: ${APP_ADDR:-:8080}
+      CONFIG_DIR: ${CONFIG_DIR:-/app/tmp/dev-config}
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    volumes:
+      - .:/app
+      - go_mod_cache:/go/pkg/mod
+      - go_build_cache:/root/.cache/go-build
+    command: >
+      sh -c "
+        mkdir -p /app/tmp/dev-config /app/tmp/dev-manga /app/tmp/dev-downloads &&
+        if [ -f ent/generate.go ]; then go generate ./ent; fi &&
+        templ generate &&
+        tailwindcss -i assets/styles/site.css -o static/site.css &&
+        tailwindcss -i assets/styles/site.css -o static/site.css --watch=always &
+        templ generate --watch &
+        exec air -c .air.toml
+      "
+
+volumes:
+  go_mod_cache:
+  go_build_cache:

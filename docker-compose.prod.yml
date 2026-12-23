@@ -1,0 +1,29 @@
+services:
+  chaptercity:
+    image: chaptercity:latest
+    container_name: chaptercity
+    user: "1000:1000"
+    ports:
+      - "8080:8080"
+    environment:
+      APP_ADDR: ":8080"
+      CONFIG_DIR: "/config"
+      TZ: "UTC"
+    volumes:
+      - ./config:/config
+      - /data/manga:/manga
+      - /data/downloads:/downloads
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/chaptercity", "--healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped

@@ -1,0 +1,35 @@
+.PHONY: dev down generate assets lint test build migrate-diff docker-build
+
+DC := docker compose
+DEV_RUN := $(DC) run --rm dev
+
+GEN_CMD := if [ -f ent/generate.go ]; then go generate ./ent; fi && templ generate
+ASSETS_CMD := tailwindcss -i assets/styles/site.css -o static/site.css --minify
+
+dev:
+	$(DC) up --build
+
+down:
+	$(DC) down
+
+generate:
+	$(DEV_RUN) sh -c "$(GEN_CMD)"
+
+assets:
+	$(DEV_RUN) sh -c "$(ASSETS_CMD)"
+
+lint:
+	$(DEV_RUN) sh -c "$(GEN_CMD) && $(ASSETS_CMD) && test -z \"\$$(gofmt -l cmd ent internal migrations static web/templates/view)\" && go vet ./... && golangci-lint run ./... && govulncheck ./..."
+
+test:
+	$(DEV_RUN) sh -c "$(GEN_CMD) && $(ASSETS_CMD) && go test -race -shuffle=on -count=1 ./..."
+
+build:
+	$(DEV_RUN) sh -c "$(GEN_CMD) && $(ASSETS_CMD) && CGO_ENABLED=0 go build -tags nodynamic -buildvcs=false -o ./bin/chaptercity ./cmd/chaptercity"
+
+migrate-diff:
+	@test -n "$(NAME)" || (echo "Usage: make migrate-diff NAME=<migration_name>" && exit 1)
+	$(DEV_RUN) atlas migrate diff "$(NAME)" --dir "file://migrations?format=goose" --to "ent://ent/schema" --dev-url "sqlite://file?mode=memory"
+
+docker-build:
+	docker build -f deploy/docker/Dockerfile -t chaptercity:local .

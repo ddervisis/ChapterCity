@@ -4,7 +4,7 @@
 
 Chapter City ships as **one self-contained distroless container** (`gcr.io/distroless/static-debian12:nonroot`) running both the HTTP server and all background workers in one process on port `8080`, using pure-Go SQLite (`CGO_ENABLED=0`, `-tags nodynamic`) with zero external database containers.
 
-### 1.1 Production `docker-compose.yml`
+### 1.1 Production `docker-compose.prod.yml`
 
 ```yaml
 services:
@@ -43,7 +43,7 @@ For instant zero-copy hardlinks when using qBittorrent:
 - Mount a **single shared parent filesystem** (e.g., `/data:/data` containing `/data/downloads` and `/data/manga`) into both `qbittorrent` and `chaptercity` so `os.Link` operates within the same mountpoint.
 - If separate mounts are used, Chapter City automatically falls back to atomic copy + rename and surfaces an informational hint in `System -> Status`.
 
-### 1.3 Local Development (`docker-compose.dev.yml`)
+### 1.3 Local Development (`docker-compose.yml`)
 - Single `dev` container mounting `.:/app`, running `go generate ./ent`, `templ generate --watch`, `tailwindcss --watch`, and `air` hot reload against a local `./tmp/dev-config/chaptercity.db` + `./tmp/dev-manga` + `./tmp/dev-downloads` sandbox.
 - Zero host tool prerequisites (`make dev`, `make lint`, `make test`, `make generate`, `make assets`, `make migrate-diff`).
 - Optional native Nix dev shell: run `nix develop` (or allow `.envrc` with `direnv`) to load Go 1.26, `gopls`, `delve`, `templ`, standalone `tailwindcss` v4, `golangci-lint`, `govulncheck`, `air`, `atlas`, `sqlite3`, and `make` directly on the host.
