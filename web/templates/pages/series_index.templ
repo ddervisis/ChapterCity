@@ -7,19 +7,22 @@ import (
 	"github.com/ddervisis/ChapterCity/web/templates/view"
 )
 
-// SeriesIndexPage renders the main Servarr Series Index (/) with FTS5 instant search, filters, and Poster/Table views.
+// SeriesIndexPage renders the full-width Servarr Series Index (/) with flush action toolbar,
+// FTS5 instant search, filters, and auto-fill Poster Grid / Dense Table views.
 templ SeriesIndexPage(meta view.PageMeta, data view.SeriesIndexView) {
 	@layouts.AppShell(meta) {
-		<section class="mx-auto flex max-w-6xl flex-col gap-5">
-			<div class="surface flex flex-wrap items-center justify-between gap-4 rounded-[22px] border-2 border-ink bg-powder-soft p-5 shadow-key-sm">
-				<div>
-					<p class="eyebrow text-ink">Library Console</p>
-					<h1 class="mt-0.5 font-display text-3xl font-black text-ink">Series</h1>
-				</div>
-				<div class="flex flex-wrap items-center gap-2">
-					<a href="/add" class="cap min-h-10 bg-candy px-4 text-sm text-ink">Add New Series</a>
-				</div>
+		<div class="surface flex flex-wrap items-center gap-2 border-b-2 border-ink bg-paper-soft px-4 py-2 md:px-6" role="toolbar" aria-label="Library actions">
+			<div class="flex items-center gap-1.5">
+				<a href="/add" class="cap flex min-h-12 min-w-20 flex-col items-center justify-center gap-1 bg-candy px-3 py-1.5 text-[11px] leading-none text-ink no-underline">
+					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#box-plus"></use></svg>
+					<span>Add New</span>
+				</a>
+				<a href="/add/import" class="cap flex min-h-12 min-w-20 flex-col items-center justify-center gap-1 bg-paper px-3 py-1.5 text-[11px] leading-none text-ink no-underline hover:bg-powder-soft">
+					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#upload"></use></svg>
+					<span>Import</span>
+				</a>
 			</div>
+			<span class="mx-1 hidden h-9 w-0.5 bg-line sm:block" aria-hidden="true"></span>
 			<form
 				method="get"
 				action="/"
@@ -27,7 +30,7 @@ templ SeriesIndexPage(meta view.PageMeta, data view.SeriesIndexView) {
 				hx-target="#series-results"
 				hx-push-url="true"
 				hx-trigger="change, input changed delay:200ms from:#series-filter-q"
-				class="surface flex flex-wrap items-center gap-3 rounded-2xl border-2 border-ink bg-paper-soft p-4 shadow-key-sm"
+				class="flex min-w-0 flex-1 flex-wrap items-center gap-2"
 			>
 				<label class="sr-only" for="series-filter-q">Filter library</label>
 				<input
@@ -35,16 +38,16 @@ templ SeriesIndexPage(meta view.PageMeta, data view.SeriesIndexView) {
 					type="search"
 					name="q"
 					value={ data.Query }
-					placeholder="Instant search by title or alias (FTS5)..."
-					class="h-10 min-w-52 flex-1 rounded-xl border-2 border-ink bg-paper px-3.5 text-sm font-semibold text-ink"
+					placeholder="Filter series by title or alias..."
+					class="h-10 min-w-44 flex-1 rounded-xl border-2 border-ink bg-paper px-3 text-sm font-semibold text-ink"
 				/>
-				<select name="library_id" aria-label="Filter by library" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-extrabold text-ink">
+				<select name="library_id" aria-label="Filter by library" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-2.5 text-xs font-extrabold text-ink">
 					<option value="">All Libraries</option>
 					for _, lib := range data.Libraries {
 						<option value={ lib.ID } selected?={ data.LibraryID == lib.ID }>{ lib.Label }</option>
 					}
 				</select>
-				<select name="status" aria-label="Filter by status" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-extrabold text-ink">
+				<select name="status" aria-label="Filter by status" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-2.5 text-xs font-extrabold text-ink">
 					<option value="" selected?={ data.Status == "" }>All Statuses</option>
 					<option value="monitored" selected?={ data.Status == "monitored" }>Monitored</option>
 					<option value="missing" selected?={ data.Status == "missing" }>Missing Chapters</option>
@@ -52,17 +55,18 @@ templ SeriesIndexPage(meta view.PageMeta, data view.SeriesIndexView) {
 					<option value="finished" selected?={ data.Status == "finished" }>Ended</option>
 					<option value="hiatus" selected?={ data.Status == "hiatus" }>Hiatus</option>
 				</select>
-				<select name="sort" aria-label="Sort series" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-extrabold text-ink">
+				<select name="sort" aria-label="Sort series" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-2.5 text-xs font-extrabold text-ink">
 					<option value="title" selected?={ data.Sort == "" || data.Sort == "title" }>Title A–Z</option>
 					<option value="missing" selected?={ data.Sort == "missing" }>Most Missing</option>
 					<option value="added" selected?={ data.Sort == "added" }>Recently Added</option>
 				</select>
-				<select name="view" aria-label="View layout" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-extrabold text-ink">
-					<option value="grid" selected?={ data.ViewMode != "table" }>Poster Grid</option>
-					<option value="table" selected?={ data.ViewMode == "table" }>Dense Table</option>
+				<select name="view" aria-label="View layout" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-2.5 text-xs font-extrabold text-ink">
+					<option value="grid" selected?={ data.ViewMode != "table" }>Posters</option>
+					<option value="table" selected?={ data.ViewMode == "table" }>Table</option>
 				</select>
-				<button type="submit" class="cap min-h-10 bg-paper px-3.5 text-xs text-ink">Apply</button>
 			</form>
+		</div>
+		<section class="flex w-full flex-1 flex-col gap-4 p-4 md:p-6">
 			<div id="series-results">
 				@SeriesResultsFragment(data)
 			</div>
@@ -70,16 +74,17 @@ templ SeriesIndexPage(meta view.PageMeta, data view.SeriesIndexView) {
 	}
 }
 
-// SeriesResultsFragment renders the poster grid or dense table for full-page and HTMX partial swaps.
+// SeriesResultsFragment renders the auto-fill poster grid or full-width dense table.
 templ SeriesResultsFragment(data view.SeriesIndexView) {
 	if len(data.Series) == 0 {
 		<div class="surface rounded-[22px] border-2 border-dashed border-line bg-paper-soft p-10 text-center">
 			<p class="font-display text-xl font-black text-ink">No series in your library yet</p>
 			<p class="mt-1 text-sm font-semibold text-muted">
-				Create a Library in Settings, then search AniList, MangaDex, and MangaUpdates to add your first series.
+				Create a Library in Settings, then search AniList, MangaDex, and MangaUpdates or import existing folders from disk.
 			</p>
 			<div class="mt-5 flex flex-wrap justify-center gap-3">
 				<a href="/settings/libraries" class="cap min-h-10 bg-paper px-4 text-sm text-ink">Settings → Libraries</a>
+				<a href="/add/import" class="cap min-h-10 bg-powder px-4 text-sm text-ink">Library Import</a>
 				<a href="/add" class="cap min-h-10 bg-candy px-4 text-sm text-ink">Add New Series</a>
 			</div>
 		</div>
@@ -92,19 +97,27 @@ templ SeriesResultsFragment(data view.SeriesIndexView) {
 						<th class="px-4 py-3">Library</th>
 						<th class="px-4 py-3">Format</th>
 						<th class="px-4 py-3">Status</th>
+						<th class="px-4 py-3">Monitored</th>
 						<th class="px-4 py-3 text-right">Chapters</th>
 					</tr>
 				</thead>
 				<tbody class="divide-y divide-line">
 					for _, s := range data.Series {
 						<tr class="hover:bg-paper">
-							<td class="px-4 py-3 font-bold">
+							<td class="px-4 py-2.5 font-bold">
 								<a href={ templ.SafeURL("/series/" + s.ID) } class="text-ink no-underline hover:underline">{ s.TitleCanonical }</a>
 							</td>
-							<td class="px-4 py-3 text-xs font-semibold text-ink-soft">{ s.LibraryName }</td>
-							<td class="px-4 py-3"><span class="chip uppercase">{ s.MediaType }</span></td>
-							<td class="px-4 py-3"><span class="chip uppercase">{ s.PublicationStatus }</span></td>
-							<td class="px-4 py-3 text-right font-mono text-xs font-black tabular-nums">
+							<td class="px-4 py-2.5 text-xs font-semibold text-ink-soft">{ s.LibraryName }</td>
+							<td class="px-4 py-2.5"><span class="chip uppercase">{ s.MediaType }</span></td>
+							<td class="px-4 py-2.5"><span class="chip uppercase">{ s.PublicationStatus }</span></td>
+							<td class="px-4 py-2.5">
+								if s.Monitored {
+									<span class="rounded-full border border-ink bg-leaf-soft px-2 py-0.5 font-display text-[11px] font-extrabold text-ink">Yes</span>
+								} else {
+									<span class="chip">No</span>
+								}
+							</td>
+							<td class="px-4 py-2.5 text-right font-mono text-xs font-black tabular-nums">
 								{ fmt.Sprintf("%d / %d", s.OwnedChapters, s.TotalChapters) }
 							</td>
 						</tr>
@@ -113,7 +126,7 @@ templ SeriesResultsFragment(data view.SeriesIndexView) {
 			</table>
 		</div>
 	} else {
-		<div class="grid gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+		<div class="grid grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))] gap-4">
 			for _, s := range data.Series {
 				<a href={ templ.SafeURL("/series/" + s.ID) } class="cap-card surface flex flex-col overflow-hidden bg-paper-soft no-underline">
 					<div class="relative aspect-[2/3] w-full overflow-hidden border-b-2 border-ink bg-paper-deep">

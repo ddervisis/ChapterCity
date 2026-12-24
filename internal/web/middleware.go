@@ -45,6 +45,8 @@ type HealthChecker interface {
 type LibraryService interface {
 	GetNSFWEnabled(ctx context.Context) (bool, error)
 	SetNSFWEnabled(ctx context.Context, enabled bool) error
+	GetMediaManagementSettings(ctx context.Context) (library.MediaManagementSettings, error)
+	UpdateMediaManagementSettings(ctx context.Context, in library.MediaManagementSettings) error
 	ListQualityProfiles(ctx context.Context) ([]*ent.QualityProfile, error)
 	CreateQualityProfile(ctx context.Context, in library.QualityProfileInput) (*ent.QualityProfile, error)
 	UpdateQualityProfile(ctx context.Context, id uuid.UUID, in library.QualityProfileInput) (*ent.QualityProfile, error)
@@ -63,10 +65,19 @@ type LibraryService interface {
 	ListSeries(ctx context.Context, filter library.SeriesListFilter) ([]library.SeriesListItem, error)
 	GetSeriesDetail(ctx context.Context, id uuid.UUID) (*library.SeriesDetail, error)
 	ToggleSeriesMonitored(ctx context.Context, id uuid.UUID) (bool, error)
+	ApplySeriesMonitoring(ctx context.Context, seriesID uuid.UUID, preset domain.BulkMonitorPreset) (int, error)
 	ToggleVolumeMonitored(ctx context.Context, volumeID uuid.UUID) (bool, error)
 	ToggleChapterMonitored(ctx context.Context, chapterID uuid.UUID) (bool, error)
 	SetDisplayTitle(ctx context.Context, seriesID uuid.UUID, title string) error
 	DeleteSeries(ctx context.Context, seriesID uuid.UUID, deleteFiles bool) error
+	RescanSeriesDisk(ctx context.Context, seriesID uuid.UUID) (*library.ScanResult, error)
+	MapSeriesFiles(ctx context.Context, seriesID uuid.UUID, mappings []library.FileMapping) (int, error)
+	UpdateMediaFilesBulk(ctx context.Context, seriesID uuid.UUID, fileIDs []uuid.UUID, upd library.BulkFileUpdate) (int, error)
+	DeleteMediaFiles(ctx context.Context, seriesID uuid.UUID, fileIDs []uuid.UUID) (int, error)
+	RefreshSeries(ctx context.Context, seriesID uuid.UUID) (*library.RefreshResult, error)
+	DeleteChapterFile(ctx context.Context, chapterID uuid.UUID) error
+	ScanUnmappedFolders(ctx context.Context, libraryID uuid.UUID) ([]library.UnmappedFolder, error)
+	ImportExistingFolder(ctx context.Context, in library.ImportExistingInput) (*ent.Series, *library.ScanResult, error)
 	CountMissingMonitored(ctx context.Context) (int, error)
 }
 

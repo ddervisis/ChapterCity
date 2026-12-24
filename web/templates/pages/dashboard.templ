@@ -25,7 +25,7 @@ templ WorkspacePage(meta view.PageMeta, section view.WorkspaceSection) {
 
 // WorkspaceFragment renders the inner workspace card for dual-mode HTMX partial swaps.
 templ WorkspaceFragment(section view.WorkspaceSection) {
-	<section class="mx-auto flex max-w-5xl flex-col gap-6">
+	<section class="flex w-full flex-col gap-6 p-4 md:p-6">
 		<div class="surface rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
 			<p class="eyebrow text-ink">{ section.Eyebrow }</p>
 			<div class="mt-2 flex flex-wrap items-center justify-between gap-3">

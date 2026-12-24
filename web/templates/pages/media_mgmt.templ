@@ -1,0 +1,124 @@
+package pages
+
+import (
+	"fmt"
+
+	"github.com/ddervisis/ChapterCity/web/templates/layouts"
+	"github.com/ddervisis/ChapterCity/web/templates/view"
+)
+
+// MediaManagementPage renders Settings -> Media Management with persistent hardlink, Recycle Bin,
+// and default naming template settings plus live HTMX naming preview.
+templ MediaManagementPage(meta view.PageMeta, data view.MediaManagementView) {
+	@layouts.AppShell(meta) {
+		<section class="flex w-full flex-col gap-6 p-4 md:p-6">
+			<div class="surface rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
+				<p class="eyebrow text-ink">Settings</p>
+				<h1 class="mt-1 font-display text-3xl font-black text-ink">Media Management</h1>
+				<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
+					Configure hardlink-first torrent imports, safe Recycle Bin retention, and default naming templates used by new Libraries (with live preview).
+				</p>
+			</div>
+			<form method="post" action="/settings/media" class="flex flex-col gap-6">
+				<section class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-6 shadow-key-sm">
+					<h2 class="font-display text-xl font-black text-ink">Importing &amp; Recycle Bin</h2>
+					<div class="mt-4 grid gap-4 md:grid-cols-2">
+						<div class="md:col-span-2">
+							<label class="inline-flex cursor-pointer items-center gap-3 text-sm font-extrabold text-ink">
+								<input type="checkbox" name="use_hardlinks" value="true" checked?={ data.UseHardlinks } class="toggle"/>
+								<span>Use Hardlinks instead of Copy when importing torrents (preserves seeding with zero extra disk space)</span>
+							</label>
+						</div>
+						<div class="flex flex-col gap-1.5">
+							<label class="font-display text-xs font-extrabold text-ink uppercase" for="recycle-bin-path">Recycle Bin Path (Optional, Absolute)</label>
+							<input
+								id="recycle-bin-path"
+								name="recycle_bin_path"
+								type="text"
+								value={ data.RecycleBinPath }
+								placeholder="/config/recycle"
+								class="h-11 rounded-xl border-2 border-ink bg-paper px-3.5 font-mono text-sm font-semibold text-ink"
+							/>
+							<p class="text-xs font-semibold text-muted">Leave blank to permanently delete upgraded or removed files.</p>
+						</div>
+						<div class="flex flex-col gap-1.5">
+							<label class="font-display text-xs font-extrabold text-ink uppercase" for="recycle-cleanup-days">Recycle Bin Cleanup (Days)</label>
+							<input
+								id="recycle-cleanup-days"
+								name="recycle_bin_cleanup_days"
+								type="number"
+								min="0"
+								max="3650"
+								value={ fmt.Sprintf("%d", data.RecycleBinCleanupDays) }
+								class="h-11 rounded-xl border-2 border-ink bg-paper px-3.5 font-mono text-sm font-semibold text-ink"
+							/>
+							<p class="text-xs font-semibold text-muted">Files older than this are pruned during Housekeeping (0 = keep forever).</p>
+						</div>
+					</div>
+				</section>
+				<section class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-6 shadow-key-sm">
+					<h2 class="font-display text-xl font-black text-ink">Default Naming Templates &amp; Live Preview</h2>
+					<p class="mt-1 text-xs font-semibold text-muted">
+						Pre-filled for new Libraries (individual Libraries can override in Settings &rarr; Libraries).
+						Supported tokens: <code class="rounded bg-paper px-1 font-mono">{ "{Series Title}" }</code>,
+						<code class="rounded bg-paper px-1 font-mono">{ "{Volume:00}" }</code>,
+						<code class="rounded bg-paper px-1 font-mono">{ "{Chapter:000}" }</code>,
+						<code class="rounded bg-paper px-1 font-mono">{ "{Chapter Title}" }</code>,
+						<code class="rounded bg-paper px-1 font-mono">{ "{Group}" }</code>,
+						<code class="rounded bg-paper px-1 font-mono">{ "{Language}" }</code>.
+					</p>
+					<div class="mt-4 grid gap-4">
+						<div class="flex flex-col gap-1.5">
+							<label class="font-display text-xs font-extrabold text-ink uppercase" for="preview-ch-tmpl">Default Chapter Naming Template</label>
+							<input
+								id="preview-ch-tmpl"
+								name="chapter_template"
+								type="text"
+								value={ data.ChapterTemplate }
+								hx-get="/settings/media/preview"
+								hx-include="#preview-ch-tmpl, #preview-vol-tmpl"
+								hx-target="#naming-preview"
+								hx-trigger="input changed delay:200ms"
+								class="h-10 rounded-xl border-2 border-ink bg-paper px-3.5 font-mono text-xs font-semibold text-ink"
+							/>
+						</div>
+						<div class="flex flex-col gap-1.5">
+							<label class="font-display text-xs font-extrabold text-ink uppercase" for="preview-vol-tmpl">Default Volume Naming Template</label>
+							<input
+								id="preview-vol-tmpl"
+								name="volume_template"
+								type="text"
+								value={ data.VolumeTemplate }
+								hx-get="/settings/media/preview"
+								hx-include="#preview-ch-tmpl, #preview-vol-tmpl"
+								hx-target="#naming-preview"
+								hx-trigger="input changed delay:200ms"
+								class="h-10 rounded-xl border-2 border-ink bg-paper px-3.5 font-mono text-xs font-semibold text-ink"
+							/>
+						</div>
+					</div>
+					<div id="naming-preview" class="mt-4">
+						@NamingPreviewFragment(data.Preview)
+					</div>
+					<div class="mt-5 flex items-center justify-end border-t-2 border-line pt-4">
+						<button type="submit" class="cap min-h-11 bg-leaf px-6 text-sm text-ink">Save Media Management Settings</button>
+					</div>
+				</section>
+			</form>
+		</section>
+	}
+}
+
+// NamingPreviewFragment renders the live HTMX naming template output card.
+templ NamingPreviewFragment(p view.NamingPreviewView) {
+	<dl class="grid gap-3 rounded-2xl border-2 border-ink bg-butter-soft p-4 text-xs">
+		<div>
+			<dt class="font-display font-extrabold text-ink uppercase">Chapter Output</dt>
+			<dd class="mt-1 font-mono font-bold break-all text-ink">{ p.ChapterExample }</dd>
+		</div>
+		<div class="border-t border-line pt-2.5">
+			<dt class="font-display font-extrabold text-ink uppercase">Volume Output</dt>
+			<dd class="mt-1 font-mono font-bold break-all text-ink">{ p.VolumeExample }</dd>
+		</div>
+	</dl>
+}

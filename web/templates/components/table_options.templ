@@ -1,0 +1,100 @@
+package components
+
+import "github.com/ddervisis/ChapterCity/web/templates/view"
+
+// TableOptionsDialog renders a reusable Servarr-style Table Options popover with show/hide checkboxes
+// and zero-JS HTMX Up/Down column reordering.
+templ TableOptionsDialog(prefs view.TablePrefsView) {
+	<div
+		id={ prefs.DialogID }
+		popover="auto"
+		class="site-dialog surface w-full max-w-md rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg"
+		role="dialog"
+		aria-label="Table column options"
+	>
+		<div class="border-b-2 border-line pb-3">
+			<h2 class="font-display text-xl font-black text-ink">Table Options</h2>
+			<p class="mt-1 text-xs font-semibold text-muted">
+				Choose which columns are visible and the order they appear in.
+			</p>
+		</div>
+		<form method="post" action="/preferences/table" class="mt-4 flex flex-col gap-4">
+			<input type="hidden" name="table_key" value={ prefs.TableKey }/>
+			<input type="hidden" name="dialog_id" value={ prefs.DialogID }/>
+			<input type="hidden" name="return_to" value={ prefs.ReturnTo }/>
+			<div class="flex flex-col gap-1.5">
+				<div class="flex items-center justify-between rounded-xl border border-line bg-paper-deep/60 px-3 py-2 text-xs font-bold text-muted">
+					<label class="inline-flex items-center gap-2">
+						<input type="checkbox" checked disabled/>
+						<span>Monitored</span>
+					</label>
+					<span class="text-[10px] font-extrabold uppercase">Pinned</span>
+				</div>
+				@TableOptionsList(prefs)
+				<div class="flex items-center justify-between rounded-xl border border-line bg-paper-deep/60 px-3 py-2 text-xs font-bold text-muted">
+					<label class="inline-flex items-center gap-2">
+						<input type="checkbox" checked disabled/>
+						<span>Actions</span>
+					</label>
+					<span class="text-[10px] font-extrabold uppercase">Pinned</span>
+				</div>
+			</div>
+			<div class="flex items-center justify-between gap-2 border-t-2 border-line pt-4">
+				<button type="submit" name="action" value="reset" class="cap min-h-9 bg-paper px-3 text-xs text-ink">
+					Reset
+				</button>
+				<div class="flex items-center gap-2">
+					<button type="button" popovertarget={ prefs.DialogID } popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">
+						Cancel
+					</button>
+					<button type="submit" name="action" value="save" class="cap min-h-9 bg-leaf px-5 text-xs text-ink">
+						Save
+					</button>
+				</div>
+			</div>
+		</form>
+	</div>
+}
+
+// TableOptionsList renders the reorderable column checkboxes swapped in-place by Up/Down HTMX clicks.
+templ TableOptionsList(prefs view.TablePrefsView) {
+	<div id={ "table-options-list-" + prefs.TableKey } class="flex flex-col gap-1.5">
+		for _, col := range prefs.Columns {
+			<div class="flex items-center justify-between gap-2 rounded-xl border-2 border-line bg-paper px-3 py-2 text-xs font-bold text-ink">
+				<input type="hidden" name="col_order" value={ col.Key }/>
+				<label class="inline-flex flex-1 cursor-pointer items-center gap-2">
+					<input type="checkbox" name="visible_cols" value={ col.Key } checked?={ col.Visible }/>
+					<span>{ col.Label }</span>
+				</label>
+				<span class="flex items-center gap-1">
+					<button
+						type="submit"
+						name="move"
+						value={ "up:" + col.Key }
+						hx-post="/preferences/table"
+						hx-target={ "#table-options-list-" + prefs.TableKey }
+						hx-swap="outerHTML"
+						disabled?={ col.IsFirstMovable }
+						class="cap min-h-7 bg-paper-soft px-2 text-[10px] text-ink disabled:opacity-40"
+						aria-label={ "Move " + col.Label + " up" }
+					>
+						Up
+					</button>
+					<button
+						type="submit"
+						name="move"
+						value={ "down:" + col.Key }
+						hx-post="/preferences/table"
+						hx-target={ "#table-options-list-" + prefs.TableKey }
+						hx-swap="outerHTML"
+						disabled?={ col.IsLastMovable }
+						class="cap min-h-7 bg-paper-soft px-2 text-[10px] text-ink disabled:opacity-40"
+						aria-label={ "Move " + col.Label + " down" }
+					>
+						Down
+					</button>
+				</span>
+			</div>
+		}
+	</div>
+}

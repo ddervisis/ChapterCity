@@ -81,6 +81,7 @@ func NewServer(cfg *config.Config, logger *slog.Logger, authSvc AuthService, hea
 	// Public Web UI routes (CSRF-protected; theme + auth forms).
 	publicWeb := e.Group("", csrfMiddleware(cfg))
 	publicWeb.POST("/preferences/theme", handleSetTheme(cfg))
+	publicWeb.POST("/preferences/table", handleTablePrefsPost(cfg))
 	publicWeb.GET("/login", handleLoginGet(authSvc))
 	publicWeb.POST("/login", handleLoginPost(cfg, authSvc))
 	publicWeb.POST("/logout", handleLogoutPost(cfg, authSvc))
@@ -89,6 +90,9 @@ func NewServer(cfg *config.Config, logger *slog.Logger, authSvc AuthService, hea
 
 	// Protected Web UI routes (Servarr .app-shell console).
 	ui := e.Group("", csrfMiddleware(cfg), webAuthMiddleware(authSvc))
+	ui.GET("/ui/toast/clear", func(c echo.Context) error {
+		return c.HTML(http.StatusOK, "")
+	})
 	ui.GET("/media/covers/:key", handleCoverServe(covers))
 	registerShellRoutes(ui, cfg, authSvc, libSvc)
 
@@ -167,12 +171,22 @@ func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibrarySer
 	g.GET("/", handleSeriesIndex(authSvc, libSvc))
 	g.GET("/add", handleAddSeriesGet(authSvc, libSvc))
 	g.POST("/add", handleAddSeriesPost(libSvc))
+	g.GET("/add/import", handleImportExistingGet(authSvc, libSvc))
+	g.GET("/add/import/search", handleImportExistingSearch(libSvc))
+	g.POST("/add/import", handleImportExistingPost(libSvc))
 	g.GET("/series/:id", handleSeriesDetail(authSvc, libSvc))
 	g.POST("/series/:id/monitor", handleSeriesToggleMonitor(libSvc))
+	g.POST("/series/:id/monitoring", handleSeriesBulkMonitor(libSvc))
+	g.POST("/series/:id/refresh", handleSeriesRefresh(libSvc))
+	g.POST("/series/:id/rescan", handleSeriesRescan(libSvc))
+	g.POST("/series/:id/files/map", handleSeriesManageFiles(libSvc))
+	g.POST("/series/:id/files/manage", handleSeriesManageFiles(libSvc))
+	g.POST("/series/:id/files/bulk", handleSeriesFilesBulkUpdate(libSvc))
 	g.POST("/series/:id/display-title", handleSeriesSetDisplayTitle(libSvc))
 	g.POST("/series/:id/delete", handleSeriesDelete(libSvc))
 	g.POST("/volumes/:id/monitor", handleVolumeToggleMonitor(libSvc))
 	g.POST("/chapters/:id/monitor", handleChapterToggleMonitor(libSvc))
+	g.POST("/chapters/:id/delete-file", handleChapterDeleteFile(libSvc))
 
 	registerWorkspaceRoute(g, authSvc, libSvc, "/wanted/missing", "Wanted — Missing", "wanted", "missing", view.WorkspaceSection{
 		Eyebrow:     "Wanted",
@@ -235,6 +249,10 @@ func registerSettingsRoutes(g *echo.Group, cfg *config.Config, authSvc AuthServi
 	g.POST("/settings/profiles/release/:id", handleReleaseProfileUpdate(libSvc))
 	g.POST("/settings/profiles/release/:id/delete", handleReleaseProfileDelete(libSvc))
 
+	g.GET("/settings/media", handleMediaManagementGet(authSvc, libSvc))
+	g.POST("/settings/media", handleMediaManagementPost(libSvc))
+	g.GET("/settings/media/preview", handleMediaNamingPreview())
+
 	g.GET("/settings/general", handleGeneralSettingsGet(cfg, authSvc, libSvc))
 	g.POST("/settings/general/nsfw", handleGeneralNSFWPost(libSvc))
 
@@ -243,7 +261,6 @@ func registerSettingsRoutes(g *echo.Group, cfg *config.Config, authSvc AuthServi
 	}{
 		{"/settings/indexers", "Settings — Indexers", "indexers", "Indexers & Sources", "Configure Torznab/Newznab indexers, direct scanlators, and optional FlareSolverr.", "M3"},
 		{"/settings/downloaders", "Settings — Download Clients", "downloaders", "Download Clients", "Configure built-in CBZ downloader, qBittorrent, and SABnzbd.", "M4"},
-		{"/settings/media", "Settings — Media Management", "media", "Media Management", "Configure hardlink behavior, ComicInfo.xml metadata, and Recycle Bin settings.", "M2"},
 		{"/settings/connections", "Settings — Connections", "connections", "Connections", "Configure Komga/Kavita scan triggers and Discord/Ntfy/Webhook notifications.", "M5"},
 	}
 	for _, r := range settingsRoutes {
@@ -315,6 +332,8 @@ func buildPageMeta(c echo.Context, authSvc AuthService, libSvc LibraryService, t
 		}
 	}
 
+	notice, flashErr := popFlash(c)
+
 	return view.PageMeta{
 		Title:                 title,
 		Description:           "Chapter City — self-hosted manga, manhwa, and manhua automation manager.",
@@ -325,8 +344,8 @@ func buildPageMeta(c echo.Context, authSvc AuthService, libSvc LibraryService, t
 		Username:              currentUsername(c),
 		AuthMethod:            authSvc.Method(),
 		PublicExposureWarning: exposed,
-		FlashNotice:           c.QueryParam("notice"),
-		FlashError:            c.QueryParam("error"),
+		FlashNotice:           notice,
+		FlashError:            flashErr,
 		Badges: view.NavBadges{
 			WantedCount:  wantedCount,
 			HealthIssues: healthIssues,

@@ -422,6 +422,15 @@
     display: grid;
   }
 
+  .htmx-indicator--flex {
+    display: none;
+  }
+
+  .htmx-request.htmx-indicator--flex,
+  .htmx-request .htmx-indicator--flex {
+    display: flex;
+  }
+
   /* Collapsible Browse Sidebar Explorer (pure CSS :has(), zero JS) */
   .browse-explorer summary::-webkit-details-marker {
     display: none;
@@ -1216,5 +1225,17 @@
     font-family: var(--font-display);
     font-weight: 900;
     color: var(--color-ink);
+  }
+
+  /* Zero-JS conditional disable for Manage Files bulk actions + selected row highlight */
+  .manage-files-form:not(:has(input[name="delete_ids"]:checked)) .manage-files-bulk-action {
+    opacity: 0.45;
+    pointer-events: none;
+    cursor: not-allowed;
+    box-shadow: none;
+  }
+
+  .manage-files-row:has(input[name="delete_ids"]:checked) {
+    background-color: var(--color-candy-soft);
   }
 }

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -128,11 +127,13 @@ func uniqueNonEmpty(in []string) []string {
 }
 
 func redirectWithNotice(c echo.Context, target, notice string) error {
-	return c.Redirect(http.StatusSeeOther, target+"?notice="+url.QueryEscape(notice))
+	setFlashCookie(c, flashPrefixNotice, notice)
+	return c.Redirect(http.StatusSeeOther, target)
 }
 
 func redirectWithError(c echo.Context, target, errMsg string) error {
-	return c.Redirect(http.StatusSeeOther, target+"?error="+url.QueryEscape(errMsg))
+	setFlashCookie(c, flashPrefixError, errMsg)
+	return c.Redirect(http.StatusSeeOther, target)
 }
 
 func seriesReturnPath(seriesID string) string {

@@ -1,0 +1,174 @@
+package pages
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/ddervisis/ChapterCity/web/templates/layouts"
+	"github.com/ddervisis/ChapterCity/web/templates/view"
+)
+
+// ImportExistingPage renders Add New -> Import Existing Library (/add/import).
+templ ImportExistingPage(meta view.PageMeta, data view.ImportExistingPageView) {
+	@layouts.AppShell(meta) {
+		<section class="flex w-full flex-col gap-6 p-4 md:p-6">
+			<div class="surface rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
+				<div class="flex flex-wrap items-center justify-between gap-3">
+					<div>
+						<p class="eyebrow text-ink">Acquisition</p>
+						<h1 class="mt-1 font-display text-3xl font-black text-ink">Import Existing Library</h1>
+					</div>
+					<nav class="flex items-center gap-2" aria-label="Add series tabs">
+						<a href="/add" class="cap min-h-9 bg-paper-soft px-3.5 text-xs text-ink">Search New</a>
+						<a href="/add/import" aria-current="page" class="cap min-h-9 bg-ink px-3.5 text-xs text-paper-soft">Import Existing</a>
+					</nav>
+				</div>
+				<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
+					Scan unmapped folders (inspecting ComicInfo.xml when present), confirm or search for the right AniList/MangaDex/MangaUpdates match, and index all existing .cbz/.cbr/.epub/.pdf files on disk.
+				</p>
+				if len(data.Libraries) > 0 {
+					<form method="get" action="/add/import" class="mt-4 flex flex-wrap items-center gap-3">
+						<label class="sr-only" for="import-lib-select">Select Library to scan</label>
+						<select id="import-lib-select" name="library_id" class="select-chevron h-11 min-w-56 rounded-xl border-2 border-ink bg-paper-soft px-3.5 text-sm font-bold text-ink">
+							for _, opt := range data.Libraries {
+								<option value={ opt.ID } selected?={ opt.ID == data.SelectedLibraryID }>{ opt.Label }</option>
+							}
+						</select>
+						<button type="submit" class="cap min-h-11 bg-candy px-5 text-sm text-ink">Scan Unmapped Folders</button>
+					</form>
+				}
+			</div>
+			if len(data.Libraries) == 0 {
+				<div class="surface flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-ink bg-butter-soft p-4 text-sm font-bold text-ink shadow-key-sm">
+					<span>Create a Library pointing to your existing manga folder first.</span>
+					<a href="/settings/libraries" class="cap min-h-9 bg-paper-soft px-4 text-xs text-ink">Configure Libraries</a>
+				</div>
+			}
+			if data.ScanError != "" {
+				<div class="surface rounded-2xl border-2 border-ink bg-candy-soft px-4 py-3 text-sm font-bold text-danger shadow-key-sm" role="alert">
+					{ data.ScanError }
+				</div>
+			}
+			if data.SelectedLibraryID != "" && len(data.UnmappedFolders) == 0 && data.ScanError == "" {
+				<div class="surface rounded-2xl border-2 border-dashed border-line bg-paper-soft p-8 text-center">
+					<p class="font-display text-lg font-black text-ink">All folders in this library are mapped</p>
+					<p class="mt-1 text-sm font-semibold text-muted">No unmapped subdirectories were found inside the selected library root.</p>
+				</div>
+			}
+			if len(data.UnmappedFolders) > 0 {
+				<div class="flex flex-col gap-4">
+					for _, folder := range data.UnmappedFolders {
+						<article class="surface flex flex-col gap-4 rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
+							<div class="flex flex-wrap items-start justify-between gap-3">
+								<div>
+									<div class="flex flex-wrap items-center gap-2">
+										<h2 class="font-display text-xl font-black text-ink">{ folder.FolderName }</h2>
+										if folder.ComicInfoSeries != "" {
+											<span class="rounded-full border border-ink bg-leaf-soft px-2.5 py-0.5 font-display text-[10px] font-extrabold text-ink">
+												ComicInfo: { folder.ComicInfoSeries }
+											</span>
+										}
+									</div>
+									<p class="mt-0.5 text-xs font-bold text-muted">
+										{ fmt.Sprintf("%d comic archive(s) detected", folder.ArchiveCount) }
+										if len(folder.SampleFiles) > 0 {
+											· { strings.Join(folder.SampleFiles, ", ") }
+										}
+									</p>
+								</div>
+								<span class="chip tabular-nums">{ fmt.Sprintf("%d files", folder.ArchiveCount) }</span>
+							</div>
+							<form
+								method="get"
+								action="/add/import/search"
+								hx-get="/add/import/search"
+								hx-target={ fmt.Sprintf("#import-candidates-%d", folder.Index) }
+								hx-swap="outerHTML"
+								class="flex flex-wrap items-center gap-2"
+							>
+								<input type="hidden" name="index" value={ fmt.Sprintf("%d", folder.Index) }/>
+								<input type="hidden" name="library_id" value={ data.SelectedLibraryID }/>
+								<input type="hidden" name="folder_name" value={ folder.FolderName }/>
+								<label class="sr-only" for={ fmt.Sprintf("import-search-%d", folder.Index) }>Search metadata for { folder.FolderName }</label>
+								<input
+									id={ fmt.Sprintf("import-search-%d", folder.Index) }
+									name="q"
+									type="search"
+									value={ folder.SearchQuery }
+									placeholder="Search a different title..."
+									class="h-9 min-w-60 flex-1 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"
+								/>
+								<button type="submit" class="cap min-h-9 bg-paper px-3.5 text-xs text-ink hover:bg-powder-soft">Search Match</button>
+							</form>
+							@ImportFolderCandidates(view.ImportFolderCandidatesView{
+								Index:           folder.Index,
+								LibraryID:       data.SelectedLibraryID,
+								FolderName:      folder.FolderName,
+								SearchQuery:     folder.SearchQuery,
+								Matches:         folder.SuggestedMatches,
+								QualityProfiles: data.QualityProfiles,
+								ReleaseProfiles: data.ReleaseProfiles,
+							})
+						</article>
+					}
+				</div>
+			}
+		</section>
+	}
+}
+
+// ImportFolderCandidates renders the selectable metadata match rows for one unmapped folder (swapped via HTMX search).
+templ ImportFolderCandidates(c view.ImportFolderCandidatesView) {
+	<div id={ fmt.Sprintf("import-candidates-%d", c.Index) } class="flex flex-col gap-2.5">
+		if len(c.Matches) > 0 {
+			for _, match := range c.Matches {
+				<form method="post" action="/add/import" class="grid gap-3 rounded-xl border-2 border-line bg-paper p-3.5 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+					<input type="hidden" name="library_id" value={ c.LibraryID }/>
+					<input type="hidden" name="folder_name" value={ c.FolderName }/>
+					<input type="hidden" name="anilist_id" value={ match.AniListID }/>
+					<input type="hidden" name="mangadex_id" value={ match.MangaDexID }/>
+					<input type="hidden" name="mangaupdates_id" value={ match.MangaUpdatesID }/>
+					<input type="hidden" name="title_hint" value={ match.TitleCanonical }/>
+					<div>
+						<div class="flex flex-wrap items-center gap-1.5">
+							<span class="font-display text-base font-black text-ink">{ match.TitleCanonical }</span>
+							if match.StartYear != "" {
+								<span class="chip tabular-nums">{ match.StartYear }</span>
+							}
+							<span class="chip uppercase">{ match.MediaType }</span>
+							for _, src := range match.Sources {
+								<span class="rounded-full border border-ink bg-powder-soft px-2 py-0.5 font-display text-[10px] font-extrabold text-ink">{ src }</span>
+							}
+						</div>
+						if match.TitleRomaji != "" && !strings.EqualFold(match.TitleRomaji, match.TitleCanonical) {
+							<p class="mt-0.5 text-xs font-semibold text-muted">{ match.TitleRomaji }</p>
+						}
+					</div>
+					<div class="flex flex-wrap items-center gap-2">
+						<select name="quality_profile_id" aria-label="Quality profile" class="select-chevron h-9 rounded-lg border-2 border-ink bg-paper-soft px-2.5 text-xs font-bold text-ink">
+							for _, opt := range c.QualityProfiles {
+								<option value={ opt.ID }>{ opt.Label }</option>
+							}
+						</select>
+						<select name="release_profile_id" aria-label="Release profile" class="select-chevron h-9 rounded-lg border-2 border-ink bg-paper-soft px-2.5 text-xs font-bold text-ink">
+							<option value="">Release Profile: Library Default</option>
+							for _, opt := range c.ReleaseProfiles {
+								<option value={ opt.ID }>{ opt.Label }</option>
+							}
+						</select>
+						<select name="monitoring_mode" aria-label="Monitoring mode" class="select-chevron h-9 rounded-lg border-2 border-ink bg-paper-soft px-2.5 text-xs font-bold text-ink">
+							<option value="all">All Chapters</option>
+							<option value="future">Future Only</option>
+							<option value="none">None</option>
+						</select>
+						<button type="submit" class="cap min-h-9 bg-leaf px-4 text-xs text-ink">Import &amp; Map</button>
+					</div>
+				</form>
+			}
+		} else {
+			<p class="rounded-xl border border-dashed border-line bg-paper p-3 text-xs font-semibold text-muted">
+				No metadata match found for "{ c.SearchQuery }". Try searching a different title above.
+			</p>
+		}
+	</div>
+}

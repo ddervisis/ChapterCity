@@ -59,12 +59,19 @@ func handleLibrariesGet(authSvc AuthService, libSvc LibraryService) echo.Handler
 			})
 		}
 
+		defaultNaming := domain.DefaultChapterNamingTemplate
+		defaultVolName := domain.DefaultVolumeNamingTemplate
+		if mediaCfg, mErr := libSvc.GetMediaManagementSettings(ctx); mErr == nil {
+			defaultNaming = mediaCfg.DefaultChapterTemplate
+			defaultVolName = mediaCfg.DefaultVolumeTemplate
+		}
+
 		data := view.LibrariesPageView{
 			Libraries:       items,
 			QualityProfiles: toQPOptions(qps),
 			ReleaseProfiles: toRPOptions(rps),
-			DefaultNaming:   domain.DefaultChapterNamingTemplate,
-			DefaultVolName:  domain.DefaultVolumeNamingTemplate,
+			DefaultNaming:   defaultNaming,
+			DefaultVolName:  defaultVolName,
 		}
 
 		meta := buildPageMeta(c, authSvc, libSvc, "Settings — Libraries", "settings", "libraries")
@@ -442,5 +449,85 @@ func handleGeneralNSFWPost(libSvc LibraryService) echo.HandlerFunc {
 		}
 
 		return redirectWithNotice(c, "/settings/general", "Content policy saved.")
+	}
+}
+
+func handleMediaManagementGet(authSvc AuthService, libSvc LibraryService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		settings, err := libSvc.GetMediaManagementSettings(c.Request().Context())
+		if err != nil {
+			return err
+		}
+
+		data := view.MediaManagementView{
+			UseHardlinks:          settings.UseHardlinks,
+			RecycleBinPath:        settings.RecycleBinPath,
+			RecycleBinCleanupDays: settings.RecycleBinCleanupDays,
+			ChapterTemplate:       settings.DefaultChapterTemplate,
+			VolumeTemplate:        settings.DefaultVolumeTemplate,
+			Preview:               buildNamingPreview(settings.DefaultChapterTemplate, settings.DefaultVolumeTemplate),
+		}
+
+		meta := buildPageMeta(c, authSvc, libSvc, "Settings — Media Management", "settings", "media")
+		return Render(c, http.StatusOK, pages.MediaManagementPage(meta, data))
+	}
+}
+
+func handleMediaManagementPost(libSvc LibraryService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		days, err := strconv.Atoi(strings.TrimSpace(c.FormValue("recycle_bin_cleanup_days")))
+		if err != nil {
+			days = 7
+		}
+
+		err = libSvc.UpdateMediaManagementSettings(c.Request().Context(), library.MediaManagementSettings{
+			UseHardlinks:           c.FormValue("use_hardlinks") == boolTrue,
+			RecycleBinPath:         c.FormValue("recycle_bin_path"),
+			RecycleBinCleanupDays:  days,
+			DefaultChapterTemplate: c.FormValue("chapter_template"),
+			DefaultVolumeTemplate:  c.FormValue("volume_template"),
+		})
+		if err != nil {
+			if errors.Is(err, domain.ErrInvalidInput) {
+				return redirectWithError(c, "/settings/media", err.Error())
+			}
+
+			return err
+		}
+
+		return redirectWithNotice(c, "/settings/media", "Media management settings saved.")
+	}
+}
+
+func handleMediaNamingPreview() echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		preview := buildNamingPreview(c.QueryParam("chapter_template"), c.QueryParam("volume_template"))
+		return Render(c, http.StatusOK, pages.NamingPreviewFragment(preview))
+	}
+}
+
+func buildNamingPreview(chTmpl, volTmpl string) view.NamingPreviewView {
+	vol := 4.0
+	ch := 124.5
+
+	return view.NamingPreviewView{
+		ChapterExample: domain.RenderNamingTemplate(chTmpl, domain.NamingContext{
+			SeriesTitle:   "Starlight Almanac: Paper Moon",
+			VolumeNumber:  &vol,
+			ChapterNumber: &ch,
+			ChapterTitle:  "The Harbor Bell",
+			Group:         "SampleGroup",
+			Language:      "en",
+			Extension:     "cbz",
+		}),
+		VolumeExample: domain.RenderNamingTemplate(volTmpl, domain.NamingContext{
+			SeriesTitle:  "Starlight Almanac: Paper Moon",
+			VolumeNumber: &vol,
+			Group:        "DigitalGroup",
+			Language:     "en",
+			Extension:    "cbz",
+		}),
 	}
 }

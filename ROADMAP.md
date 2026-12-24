@@ -40,15 +40,15 @@ Single source of truth for Chapter City's self-hosted Servarr-style implementati
 ### M2 — Disk Scanner, Existing Library Import & Media Management
 **Dependencies:** M1
 
-- [ ] Implement `internal/media` archive inspector & packager:
+- [x] Implement `internal/media` archive inspector & packager:
   - Read existing `.cbz`, `.cbr` (pure-Go `github.com/nwaples/rardecode/v2`, zero `unrar` binary), `.epub`, and `.pdf` files and embedded `ComicInfo.xml` metadata.
   - Enforce strict `os.Root` path containment + Zip-Slip rejection (disallowing `..`, absolute paths, and symlinks) and `io.LimitReader` Zip-Bomb caps (per-entry byte cap, total uncompressed byte cap, max entry count) on every archive inspection and extraction.
   - Generate `ComicInfo.xml` (Series, Number, Volume, Title, Writer, Penciller, Genre, Tags, LanguageISO, Web, ScanInformation) and package `.cbz` archives cleanly with optional pure-Go WebP image transcoding (`gen2brain/webp`).
   - Optional `cover.webp` / `series.json` sidecar writer inside series folders.
-- [ ] Implement `internal/library` Disk Scanner & File Organizer:
+- [x] Implement `internal/library` Disk Scanner & File Organizer:
   - Rescan any series folder on disk, parse filenames & `ComicInfo.xml`, reconcile `MediaFile` rows with `Chapter` / `Volume` coverage (marking chapters as Owned individually or via Volume pack).
   - Hardlink-first import (falling back to copy/move), configurable naming templates with live preview in `Settings -> Media Management`, and optional Recycle Bin for safe upgrades & deletions.
-- [ ] Build **Import Existing Library** wizard (`Add New -> Import Existing`): scan unmapped folders inside a Library root, suggest AniList/MangaDex/MU matches, let user confirm/adjust mapping and import existing files cleanly.
+- [x] Build **Import Existing Library** wizard (`Add New -> Import Existing`): scan unmapped folders inside a Library root, suggest AniList/MangaDex/MU matches, let user confirm/adjust mapping and import existing files cleanly.
 
 **Done when:** Pointing a Library at a folder with existing `.cbz`/`.cbr` manga imports series, maps existing chapters & volumes accurately, writes/reads `ComicInfo.xml`, and safely moves upgraded/deleted files to the Recycle Bin when configured.
 

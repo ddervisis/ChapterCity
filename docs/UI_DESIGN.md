@@ -41,29 +41,27 @@ Chapter City pairs Servarr's proven operational clarity with **[Toonkit](../toon
 └──────────────────┴──────────────────────────────────────────────────────┘
 ```
 
-- **Live OOB Sidebar Badges**: `Activity` shows active queue count (`#nav-badge-queue`), `Wanted` shows missing monitored count (`#nav-badge-wanted`), and `System` shows a warning badge (`#nav-badge-health`) when health checks detect an issue — updated via HTMX OOB swaps.
+- **Live OOB Sidebar Badges & Bottom-Left Task/Toast Tray**: `Activity` shows active queue count (`#nav-badge-queue`), `Wanted` shows missing monitored count (`#nav-badge-wanted`), and `System` shows a warning badge (`#nav-badge-health`) when health checks detect an issue — updated via HTMX OOB swaps. Action notices, scan completions, errors, and running tasks render compactly in the pinned bottom-left sidebar tray (`#sidebar-tasks` + `#toast-region`) like Sonarr/Radarr, never pushing the top action toolbar down.
 - **Mobile Drawer**: Native `popover="auto"` `.site-drawer` mirroring the exact sidebar sections.
 
 ## 3. Page-by-Page Blueprint
 
 ### 3.1 Series Index (`/`)
-- Filter bar: Library pills (`All Libraries`, `Manga`, `Manhwa`, ...), Status filter (`All`, `Monitored`, `Missing`, `Continuing`, `Ended`), Sort (`Title`, `Latest Release`, `Missing Count`, `Added`, `Disk Size`), and View toggle (**Poster Grid** using flush-cover `.cap-card` with owned/total progress bar `43 / 54` vs **Dense Table**).
-- Instant FTS5 search box filtering tracked series via HTMX (`hx-get="/"`, `hx-trigger="input changed delay:200ms"`).
+- Full-width workspace (zero centered max-width dead space) with a flush Toonkit icon-over-text Servarr action toolbar (`Add New`, `Import`) plus inline FTS5 search (`hx-get="/"`, `hx-trigger="input changed delay:200ms"`), Library/Status/Sort selectors, and **Poster Grid** (`grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))]` `.cap-card` with owned/total progress bar) vs **Dense Table** toggle.
 
 ### 3.2 Add New Series (`/add` & `/add/import`)
-- **Search Tab**: Multi-metadata search bar querying AniList + MangaDex + MangaUpdates (with an opt-in NSFW badge/toggle when enabled in Settings). Full unclipped result cards showing cover, full English/Romaji/Native titles, release date (`YYYY-MM-DD`), format/status, and `Already in Library` link OR inline **Add Form** (Library `<select>`, Quality Profile, Release Profile, Monitoring preset, Display Title selector, **Add Series** / **Add + Search Missing**).
-- **Import Existing Library Tab**: Select a Library root -> scans unmapped folders on disk -> shows folder name + detected CBZ count + suggested AniList/MangaDex/MU match -> 1-click **Import & Map**.
+- **Search Tab**: Multi-metadata search bar querying AniList + MangaDex + MangaUpdates (with an opt-in NSFW badge/toggle when enabled in Settings). Full unclipped result cards showing cover, full English/Romaji/Native titles, Authors/Artists, release date (`YYYY-MM-DD`), format/status, and `Already in Library` link OR inline **Add Form** (Library `<select>`, Quality Profile, Release Profile, Monitoring preset, Display Title selector, **Add Series**).
+- **Library Import Tab** (directly linked under `Library` in the sidebar): Select a Library root -> scans unmapped folders on disk (inspecting `ComicInfo.xml` when present, falling back to folder name) -> shows folder name, detected archive count, inline HTMX title search (`GET /add/import/search`) when auto-guesses miss, Quality/Release Profile + Monitoring selectors, and 1-click **Import & Map**.
 
 ### 3.3 Series Detail (`/series/{id}`)
-- **Compact Hero Band (`bg-powder-soft border-b-2 border-ink`)**:
-  - Framed WebP cover, Title + Romaji + Author/Artist byline, Monitored toggle button, format/status/year/owned-chapters chips, and action keycaps: **Refresh Metadata**, **Rescan Disk**, **Search Monitored**, **Interactive Pack Search**, **Edit Settings**, **Delete** (opens native `popover` confirm dialog with `Delete files on disk` checkbox defaulted OFF).
-  - Synopsis right below.
-- **2-Column MangaDex-Style Body (`lg:grid-cols-[17.5rem_minmax(0,1fr)]`)**:
-  - **Left Metadata Sidebar**: Authors, Artists, Genres, Themes, Format, Track links (AniList/MAL/MangaDex/MU), Disk Path & Size, Linked Direct Sources (with per-provider search/link!), and Alternative Titles (with 1-click **Use as Display Title**).
-  - **Right Volume & Chapter Tree (`#series-chapters`)**:
-    - Collapsible `<details open class="chapter-tree">` per Volume (with volume-level Monitored toggle + **Auto Search Vol** + **Interactive Vol Search**) and flat/tree rows per Chapter:
-      - Monitored bookmark toggle (`hx-post`), Chapter number & title, status pill (`Missing`, `Downloading 65%` live-polled, `CBZ · Official Digital`, `Via Vol. 01`, `Cutoff Unmet`), file size/language/group, and compact **Auto Search** + **Interactive Search** + **Delete File** buttons.
-    - Clicking **Interactive Search** opens a Toonkit `popover` / inline scored release panel listing every Torznab/Newznab + Direct Scanlator result with Quality Tier, Language, Group, Size/Pages, Batch Range, Seeders, Rejection badges, and **Grab** button.
+- **Flush Top Action Toolbar (`surface border-b-2 border-ink bg-paper-soft`)**:
+  - Stacked icon-over-label Toonkit `.cap` buttons grouped by vertical dividers: **Refresh & Scan** (HTMX `hx-post` showing a live `#sidebar-tasks` spinner card while running and updating the active tab + bottom-left toast in place), **Manage Files** (badged in `bg-butter` with unmatched count when `> 0`; opens wide native `popover="auto"` `#manage-files-dialog` matching Sonarr's Manage Episodes modal to edit chapter/volume mappings, release group, quality, language, or delete selected files), **Monitoring** (opens native `popover="auto"` `#monitoring-dialog` with 8 one-off Servarr bulk presets, pure-CSS `i` `.hover-card` legend, and `POST /series/:id/monitoring`), **Metadata** | **Delete** (opens native `popover="auto"` confirm dialog with `Delete files on disk` checkbox defaulted OFF).
+- **Full-Width Hero Band (`surface border-b-2 border-ink bg-powder-soft`)**:
+  - Framed WebP cover, inline HTMX bookmark **Monitored** toggle beside `<h1>` title, Romaji + Author/Artist byline, compact metadata strip (disk path, total disk size, Library, format, publication status, start date, `#series-owned-summary` owned/total chip, native `popover="auto"` **Links** & **Tags** buttons), and full-width synopsis.
+- **Full-Width Connected Toonkit Tabs (`?tab=chapters|files|details`, HTMX-switched into `#series-tab-panel` with OOB sync of active-tab toolbar/dialog inputs)**:
+  - **Chapters & Volumes**: Collapsible `<details open>` per Volume containing a semantic `<table>` driven by reusable cookie-backed **Table Options** (`POST /preferences/table`, `chaptercity_table_chapters` `HttpOnly` cookie, gear button in the `Actions` header opening `#table-options-chapters` with show/hide checkboxes + zero-JS HTMX Up/Down reordering; pinned `Mon.` left and `Actions` right, zero Delete buttons in the table).
+  - **Files (`N`)**: Shares the full **Manage Files** table form (`POST /series/{id}/files/manage`) listing every scanned `MediaFile` on disk with selection checkboxes, relative path, format/pages, Chapter/Volume mapper, editable release group, quality tier, language, size, color-coded confidence `%` pill + pure-CSS `data-tooltip`, **Delete Selected**, and **Save Changes** (locking `100% · Manual` across future rescans).
+  - **Metadata & Aliases**: Full-width Storage/Profiles grid + Alternative Titles with 1-click **Use as Title**.
 
 ### 3.4 Activity (`/activity/queue`, `/activity/history`, `/activity/blocklist`)
 - **Queue**: Auto-polling (`hx-trigger="every 2s"` while active downloads exist, slowing/stopping when empty) showing series, chapter/volume range, source/client, live progress bar (`24/48 pages` or `68% · 4.2 MB/s`), status, **Cancel**, **Remove & Blocklist**, and **Manual Import** modal for `import_pending` items.

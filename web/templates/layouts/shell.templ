@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/ddervisis/ChapterCity/internal/domain"
+	"github.com/ddervisis/ChapterCity/web/templates/components"
 	"github.com/ddervisis/ChapterCity/web/templates/view"
 )
 
@@ -126,26 +127,16 @@ templ AppShell(meta view.PageMeta) {
 				</div>
 			</header>
 			<div class="app-shell flex-1">
-				<aside class="surface hidden border-r-2 border-ink bg-paper-soft lg:flex lg:flex-col" aria-label="Console navigation">
+				<aside class="surface hidden border-r-2 border-ink bg-paper-soft lg:sticky lg:top-16 lg:flex lg:h-[calc(100svh-4rem)] lg:flex-col lg:overflow-y-auto" aria-label="Console navigation">
 					@sidebarNav(meta, true)
 				</aside>
-				<main id="main-content" class="min-w-0 flex-1 p-4 md:p-6 lg:p-8">
+				<main id="main-content" class="flex min-w-0 flex-1 flex-col">
 					if meta.PublicExposureWarning {
-						<div class="alert-banner surface mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-ink bg-butter-soft px-4 py-3 text-sm font-bold text-ink shadow-key-sm" role="alert">
+						<div class="alert-banner surface flex flex-wrap items-center justify-between gap-3 border-b-2 border-ink bg-butter-soft px-4 py-2.5 text-xs font-bold text-ink md:px-6" role="alert">
 							<span>
 								Security notice: authentication is currently set to <code class="rounded bg-paper px-1.5 py-0.5 font-mono text-xs">{ string(meta.AuthMethod) }</code> on a host that appears publicly reachable. Enable <code class="rounded bg-paper px-1.5 py-0.5 font-mono text-xs">forms</code> auth or verify your reverse proxy.
 							</span>
-							<a class="cap min-h-9 bg-paper-soft px-3 text-xs" href="/settings/general">Review Auth</a>
-						</div>
-					}
-					if meta.FlashNotice != "" {
-						<div class="surface mx-auto mb-5 max-w-6xl rounded-2xl border-2 border-ink bg-leaf-soft px-4 py-3 text-sm font-bold text-ink shadow-key-sm" role="status">
-							{ meta.FlashNotice }
-						</div>
-					}
-					if meta.FlashError != "" {
-						<div class="surface mx-auto mb-5 max-w-6xl rounded-2xl border-2 border-ink bg-candy-soft px-4 py-3 text-sm font-bold text-danger shadow-key-sm" role="alert">
-							{ meta.FlashError }
+							<a class="cap min-h-8 bg-paper-soft px-3 text-xs" href="/settings/general">Review Auth</a>
 						</div>
 					}
 					{ children... }
@@ -176,7 +167,29 @@ templ AppShell(meta view.PageMeta) {
 					@ThemeSwitcherForm(domain.ParseThemeChoice(string(meta.ThemeChoice)), returnPathOrRoot(meta.CurrentPath), "flex w-full")
 				</div>
 			</div>
-			<div id="toast-region" class="fixed right-4 bottom-4 z-50 flex flex-col gap-2" aria-live="polite"></div>
+			<div class="pointer-events-none fixed bottom-3 left-3 z-50 flex w-[13rem] max-w-[calc(100vw-1.5rem)] flex-col gap-2">
+				<div id="sidebar-tasks" class="pointer-events-auto flex flex-col gap-2" aria-live="polite">
+					<div
+						id="sidebar-task-refresh"
+						class="htmx-indicator--flex surface items-center gap-2 rounded-xl border-2 border-ink bg-powder-soft px-3 py-2.5 text-xs font-extrabold text-ink shadow-key-sm"
+						role="status"
+					>
+						<svg class="spinner size-4 shrink-0 text-ink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true">
+							<circle cx="12" cy="12" r="9" opacity="0.25"></circle>
+							<path d="M12 3a9 9 0 0 1 9 9" stroke-linecap="round"></path>
+						</svg>
+						<span>Refreshing &amp; scanning...</span>
+					</div>
+				</div>
+				<div id="toast-region" class="pointer-events-auto flex flex-col gap-2" aria-live="polite">
+					if meta.FlashNotice != "" {
+						@components.ToastNoticeCard(meta.FlashNotice)
+					}
+					if meta.FlashError != "" {
+						@components.ToastErrorCard(meta.FlashError)
+					}
+				</div>
+			</div>
 		</body>
 	</html>
 }
@@ -212,29 +225,26 @@ func badgeIDAttrs(withIDs bool, id string) templ.Attributes {
 }
 
 templ sidebarNav(meta view.PageMeta, withIDs bool) {
-	<nav class="flex flex-1 flex-col gap-1 p-3" aria-label="Primary">
+	<nav class="flex flex-1 flex-col gap-1 p-3 pb-28" aria-label="Primary">
 		<p class="eyebrow px-3 pt-1 pb-1.5">Console</p>
-		<a href="/" class={ navLinkClass(meta.ActiveNav == "series") } if meta.ActiveNav == "series" { aria-current="page" }>
+		<details open>
+			<summary class={ navLinkClass(meta.ActiveNav == "series" || meta.ActiveNav == "add") + " cursor-pointer list-none select-none" }>
+				<span class="inline-flex items-center gap-2.5">
+					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#grid"></use></svg>
+					<span class="app-shell-label">Library</span>
+				</span>
+				<svg class="size-3 shrink-0" width="12" height="12" aria-hidden="true"><use href="/static/icons.svg#chevron-down"></use></svg>
+			</summary>
+			<div class="mt-1 ml-4 flex flex-col gap-0.5 border-l-2 border-line pl-2.5">
+				<a href="/" class={ subNavLinkClass(meta.ActiveNav == "series") } if meta.ActiveNav == "series" { aria-current="page" }>Series</a>
+				<a href="/add" class={ subNavLinkClass(meta.ActiveNav == "add" && meta.ActiveSubNav != "import") } if meta.ActiveNav == "add" && meta.ActiveSubNav != "import" { aria-current="page" }>Add New</a>
+				<a href="/add/import" class={ subNavLinkClass(meta.ActiveNav == "add" && meta.ActiveSubNav == "import") } if meta.ActiveNav == "add" && meta.ActiveSubNav == "import" { aria-current="page" }>Library Import</a>
+			</div>
+		</details>
+		<a href="/calendar" class={ navLinkClass(meta.ActiveNav == "calendar") } if meta.ActiveNav == "calendar" { aria-current="page" }>
 			<span class="inline-flex items-center gap-2.5">
-				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#grid"></use></svg>
-				<span class="app-shell-label">Series</span>
-			</span>
-		</a>
-		<a href="/add" class={ navLinkClass(meta.ActiveNav == "add") } if meta.ActiveNav == "add" { aria-current="page" }>
-			<span class="inline-flex items-center gap-2.5">
-				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#box-plus"></use></svg>
-				<span class="app-shell-label">Add New</span>
-			</span>
-		</a>
-		<a href="/wanted/missing" class={ navLinkClass(meta.ActiveNav == "wanted") } if meta.ActiveNav == "wanted" { aria-current="page" }>
-			<span class="inline-flex items-center gap-2.5">
-				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bolt"></use></svg>
-				<span class="app-shell-label">Wanted</span>
-			</span>
-			<span { badgeIDAttrs(withIDs, "nav-badge-wanted")... }>
-				if meta.Badges.WantedCount > 0 {
-					<span class="chip tabular-nums">{ fmt.Sprintf("%d", meta.Badges.WantedCount) }</span>
-				}
+				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#card"></use></svg>
+				<span class="app-shell-label">Calendar</span>
 			</span>
 		</a>
 		<a href="/activity/queue" class={ navLinkClass(meta.ActiveNav == "activity") } if meta.ActiveNav == "activity" { aria-current="page" }>
@@ -248,10 +258,15 @@ templ sidebarNav(meta view.PageMeta, withIDs bool) {
 				}
 			</span>
 		</a>
-		<a href="/calendar" class={ navLinkClass(meta.ActiveNav == "calendar") } if meta.ActiveNav == "calendar" { aria-current="page" }>
+		<a href="/wanted/missing" class={ navLinkClass(meta.ActiveNav == "wanted") } if meta.ActiveNav == "wanted" { aria-current="page" }>
 			<span class="inline-flex items-center gap-2.5">
-				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#card"></use></svg>
-				<span class="app-shell-label">Calendar</span>
+				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bolt"></use></svg>
+				<span class="app-shell-label">Wanted</span>
+			</span>
+			<span { badgeIDAttrs(withIDs, "nav-badge-wanted")... }>
+				if meta.Badges.WantedCount > 0 {
+					<span class="chip tabular-nums">{ fmt.Sprintf("%d", meta.Badges.WantedCount) }</span>
+				}
 			</span>
 		</a>
 		<hr class="my-2 border-t-2 border-line"/>

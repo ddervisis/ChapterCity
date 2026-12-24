@@ -1,0 +1,144 @@
+package web
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/labstack/echo/v4"
+
+	"github.com/ddervisis/ChapterCity/internal/domain"
+	"github.com/ddervisis/ChapterCity/internal/library"
+	"github.com/ddervisis/ChapterCity/web/templates/components"
+	"github.com/ddervisis/ChapterCity/web/templates/pages"
+	"github.com/ddervisis/ChapterCity/web/templates/view"
+)
+
+func handleSeriesToggleMonitor(libSvc LibraryService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		id, err := uuid.Parse(c.Param("id"))
+		if err != nil {
+			return domain.ErrNotFound
+		}
+		monitored, err := libSvc.ToggleSeriesMonitored(c.Request().Context(), id)
+		if err != nil {
+			return err
+		}
+
+		if IsHTMXPartial(c.Request()) {
+			return Render(c, http.StatusOK, pages.SeriesMonitorForm(id.String(), monitored))
+		}
+
+		return c.Redirect(http.StatusSeeOther, "/series/"+id.String())
+	}
+}
+
+func handleSeriesBulkMonitor(libSvc LibraryService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		ctx := c.Request().Context()
+		id, err := uuid.Parse(c.Param("id"))
+		if err != nil {
+			return domain.ErrNotFound
+		}
+
+		preset, err := domain.ParseBulkMonitorPreset(c.FormValue("preset"))
+		if err != nil {
+			if IsHTMXPartial(c.Request()) {
+				c.Response().Header().Set("HX-Reswap", "none")
+				return Render(c, http.StatusBadRequest, components.ToastErrorOOB(err.Error()))
+			}
+			return redirectWithError(c, "/series/"+id.String(), err.Error())
+		}
+
+		monitoredCount, err := libSvc.ApplySeriesMonitoring(ctx, id, preset)
+		if err != nil {
+			return err
+		}
+
+		msg := fmt.Sprintf("Monitoring updated (%d chapter(s) monitored).", monitoredCount)
+		if preset == domain.BulkMonitorNoChange {
+			msg = "Monitoring unchanged."
+		}
+
+		if IsHTMXPartial(c.Request()) {
+			return renderSeriesHTMXRefresh(c, libSvc, id, msg)
+		}
+
+		return redirectWithNotice(c, "/series/"+id.String(), msg)
+	}
+}
+
+func handleVolumeToggleMonitor(libSvc LibraryService) echo.HandlerFunc {
+	return handleChildMonitorToggle(libSvc, libSvc.ToggleVolumeMonitored, func(c echo.Context, detail *library.SeriesDetail, id string, wanted int) (bool, error) {
+		grp, found := findVolumeGroupView(mapVolumeGroupsToView(detail.VolumeGroups), id)
+		if !found {
+			return false, nil
+		}
+
+		tablePrefs := ReadTablePrefs(c.Request(), tableKeyChapters, chaptersTableDialogID, seriesReturnPath(c.FormValue("series_id")))
+		oob := view.ChapterSwapOOB{WantedCount: wanted, Owned: detail.OwnedChapters, Total: detail.TotalChapters}
+		return true, Render(c, http.StatusOK, pages.VolumeGroupSwapResponse(detail.Series.ID.String(), grp, tablePrefs, oob))
+	})
+}
+
+func handleChapterToggleMonitor(libSvc LibraryService) echo.HandlerFunc {
+	return handleChildMonitorToggle(libSvc, libSvc.ToggleChapterMonitored, func(c echo.Context, detail *library.SeriesDetail, id string, wanted int) (bool, error) {
+		row, found := findChapterRowView(mapVolumeGroupsToView(detail.VolumeGroups), id)
+		if !found {
+			return false, nil
+		}
+
+		tablePrefs := ReadTablePrefs(c.Request(), tableKeyChapters, chaptersTableDialogID, seriesReturnPath(c.FormValue("series_id")))
+		oob := view.ChapterSwapOOB{WantedCount: wanted, Owned: detail.OwnedChapters, Total: detail.TotalChapters}
+		return true, Render(c, http.StatusOK, pages.ChapterRowSwapResponse(detail.Series.ID.String(), row, tablePrefs.Columns, oob))
+	})
+}
+
+func handleChildMonitorToggle(
+	libSvc LibraryService,
+	toggleFn func(ctx context.Context, id uuid.UUID) (bool, error),
+	renderHTMX func(c echo.Context, detail *library.SeriesDetail, id string, wanted int) (bool, error),
+) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		id, err := uuid.Parse(c.Param("id"))
+		if err != nil {
+			return domain.ErrNotFound
+		}
+		if _, err := toggleFn(c.Request().Context(), id); err != nil {
+			return err
+		}
+
+		if detail, wanted, ok := loadDetailForHTMX(c, libSvc); ok {
+			if rendered, rErr := renderHTMX(c, detail, id.String(), wanted); rendered || rErr != nil {
+				return rErr
+			}
+		}
+
+		return c.Redirect(http.StatusSeeOther, seriesReturnPath(c.FormValue("series_id")))
+	}
+}
+
+func loadDetailForHTMX(c echo.Context, libSvc LibraryService) (*library.SeriesDetail, int, bool) {
+	if !IsHTMXPartial(c.Request()) {
+		return nil, 0, false
+	}
+
+	seriesID, err := uuid.Parse(strings.TrimSpace(c.FormValue("series_id")))
+	if err != nil {
+		return nil, 0, false
+	}
+
+	ctx := c.Request().Context()
+	detail, err := libSvc.GetSeriesDetail(ctx, seriesID)
+	if err != nil {
+		return nil, 0, false
+	}
+
+	wanted, _ := libSvc.CountMissingMonitored(ctx)
+	return detail, wanted, true
+}

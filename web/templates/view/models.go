@@ -202,18 +202,111 @@ type AliasView struct {
 	Source string
 }
 
-// ChapterRowView represents one chapter row in the Series Detail chapter tree.
+// TableColumnView describes one configurable column in a Servarr Table Options dialog.
+type TableColumnView struct {
+	Key            string
+	Label          string
+	Visible        bool
+	IsFirstMovable bool
+	IsLastMovable  bool
+}
+
+// TablePrefsView holds ordered column visibility state for a configurable table.
+type TablePrefsView struct {
+	TableKey string
+	DialogID string
+	ReturnTo string
+	Columns  []TableColumnView
+}
+
+// ChapterRowView represents one chapter row in the Series Detail chapter table.
 type ChapterRowView struct {
-	ID            string
-	Kind          string
-	NumberDisplay string
-	Title         string
-	Monitored     bool
-	Owned         bool
-	StatusLabel   string
-	Source        string
-	ReleasedAt    string
-	FileLabel     string
+	ID             string
+	Kind           string
+	NumberDisplay  string
+	Title          string
+	Monitored      bool
+	Owned          bool
+	StatusLabel    string
+	ViaVolumeLabel string
+	Source         string
+	ReleasedAt     string
+	PageCount      int
+	SizeLabel      string
+	Language       string
+	Group          string
+	FileLabel      string
+}
+
+// MediaManagementView backs Settings -> Media Management.
+type MediaManagementView struct {
+	UseHardlinks          bool
+	RecycleBinPath        string
+	RecycleBinCleanupDays int
+	ChapterTemplate       string
+	VolumeTemplate        string
+	Preview               NamingPreviewView
+}
+
+// NamingPreviewView holds rendered chapter and volume sample paths for live HTMX preview.
+type NamingPreviewView struct {
+	ChapterExample string
+	VolumeExample  string
+}
+
+// UnmappedFolderView displays one unmapped disk folder in the Import Existing Library wizard.
+type UnmappedFolderView struct {
+	Index            int
+	FolderName       string
+	SearchQuery      string
+	ComicInfoSeries  string
+	ArchiveCount     int
+	SampleFiles      []string
+	SuggestedMatches []SearchResultView
+}
+
+// ImportFolderCandidatesView holds candidate matches for one unmapped folder (used for SSR & HTMX custom search).
+type ImportFolderCandidatesView struct {
+	Index           int
+	LibraryID       string
+	FolderName      string
+	SearchQuery     string
+	Matches         []SearchResultView
+	QualityProfiles []SelectOption
+	ReleaseProfiles []SelectOption
+}
+
+// ImportExistingPageView backs Add New -> Import Existing Library (/add/import).
+type ImportExistingPageView struct {
+	SelectedLibraryID string
+	Libraries         []SelectOption
+	QualityProfiles   []SelectOption
+	ReleaseProfiles   []SelectOption
+	UnmappedFolders   []UnmappedFolderView
+	ScanError         string
+}
+
+// ChapterSwapOOB bundles out-of-band counter and toast updates for HTMX chapter/volume swaps.
+type ChapterSwapOOB struct {
+	WantedCount int
+	Owned       int
+	Total       int
+	UpdateOwned bool
+	ToastMsg    string
+}
+
+// ManageFilesBulkSwapView bundles OOB cell & nested-dialog updates after per-row or bulk Manage Files edits.
+type ManageFilesBulkSwapView struct {
+	SeriesID           string
+	InDialog           bool
+	SingleFileID       string // non-empty when triggered from a single row's Language pill dialog
+	Field              string // "language" | "quality" | "group"
+	FileIDs            []string
+	Value              string
+	Label              string
+	LanguageOptions    []SelectOption
+	QualityTierOptions []SelectOption
+	ToastMsg           string
 }
 
 // VolumeGroupView groups chapters under one collapsible Volume (or Unassigned).
@@ -227,14 +320,37 @@ type VolumeGroupView struct {
 	Chapters      []ChapterRowView
 }
 
-// SeriesDetailView backs the MangaDex-style Series Detail page (/series/{id}).
+// MediaFileRowView represents one physical archive file on disk in the Manage Files dialog & tab.
+type MediaFileRowView struct {
+	ID             string
+	Filename       string
+	RelativePath   string
+	SizeLabel      string
+	PageCount      int
+	Format         string
+	QualityTier    string
+	QualityLabel   string
+	ScanlatorGroup string
+	LanguageCode   string
+	LanguageLabel  string
+	CurrentTarget  string // "", "ch:<id>", "vol:<id>"
+	CurrentLabel   string
+	Matched        bool
+	Confidence     int
+	MatchSource    string
+	ConfidenceHint string
+}
+
+// SeriesDetailView backs the full-width Servarr-style Series Detail page (/series/{id}).
 type SeriesDetailView struct {
 	ID                 string
+	ActiveTab          string // "chapters" | "files" | "details"
 	TitleCanonical     string
 	TitleRomaji        string
 	TitleNative        string
 	LibraryName        string
 	DiskPath           string
+	DiskSizeLabel      string
 	QualityProfileName string
 	ReleaseProfileName string
 	MediaType          string
@@ -257,6 +373,13 @@ type SeriesDetailView struct {
 	AniListScore       string
 	Aliases            []AliasView
 	VolumeGroups       []VolumeGroupView
+	ChapterTablePrefs  TablePrefsView
+	MediaFiles         []MediaFileRowView
+	UnmatchedFiles     int
+	VolumeOptions      []SelectOption
+	ChapterOptions     []SelectOption
+	QualityTierOptions []SelectOption
+	LanguageOptions    []SelectOption
 	OwnedChapters      int
 	TotalChapters      int
 	MissingMonitored   int

@@ -1,12 +1,17 @@
 package web_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"image"
+	"image/color"
+	"image/png"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,6 +25,8 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/metadata"
 	"github.com/ddervisis/ChapterCity/internal/web"
 )
+
+const testSampleMDID = "md-sample"
 
 type stubHealth struct {
 	err error
@@ -422,7 +429,7 @@ func TestM1LibraryProfilesAddSeriesAndDetailFlow(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	srv, _, _, libSvc := newTestServerWithMeta(t, domain.AuthNone, nil, newFrierenStubMeta())
+	srv, _, _, libSvc := newTestServerWithMeta(t, domain.AuthNone, nil, newSampleStubMeta())
 
 	for _, path := range []string{"/settings/libraries", "/settings/profiles", "/settings/general"} {
 		rec := httptest.NewRecorder()
@@ -451,12 +458,12 @@ func TestM1LibraryProfilesAddSeriesAndDetailFlow(t *testing.T) {
 		t.Fatalf("ListLibraries = %d, %v; want 1", len(libs), err)
 	}
 
-	assertGETContains(t, srv, "/add?q=Frieren", "Frieren: Beyond Journey", "Kanehito Yamada")
+	assertGETContains(t, srv, "/add?q=Starlight", "Starlight Almanac", "A. Author")
 	assertSettingsUpdateRoutes(t, srv, libSvc, libs[0].Entity.ID.String(), libs[0].Entity.RootPath, qps[0].ID.String())
 
 	addRec := postSameOriginForm(t, srv, "/add", url.Values{
-		"anilist_id":         {"118586"},
-		"mangadex_id":        {"md-frieren"},
+		"anilist_id":         {"100001"},
+		"mangadex_id":        {testSampleMDID},
 		"library_id":         {libs[0].Entity.ID.String()},
 		"quality_profile_id": {qps[0].ID.String()},
 		"monitoring_mode":    {"all"},
@@ -467,7 +474,7 @@ func TestM1LibraryProfilesAddSeriesAndDetailFlow(t *testing.T) {
 	}
 
 	assertGETContains(t, srv, loc, "Volume 1", "Ch. 1")
-	assertGETContains(t, srv, "/?q=Funeral", "Frieren: Beyond Journey")
+	assertGETContains(t, srv, "/?q=Harbor", "Starlight Almanac")
 }
 
 func assertSettingsUpdateRoutes(t *testing.T, srv *web.Server, libSvc *library.Service, libID, rootPath, qpID string) {
@@ -496,18 +503,18 @@ func assertSettingsUpdateRoutes(t *testing.T, srv *web.Server, libSvc *library.S
 	}
 }
 
-func newFrierenStubMeta() *stubMetaService {
-	alID := 118586
+func newSampleStubMeta() *stubMetaService {
+	alID := 100001
 	vol1 := 1.0
 	return &stubMetaService{
 		hits: []metadata.SearchResult{
 			{
 				AniListID:      &alID,
-				MangaDexID:     "md-frieren",
-				TitleCanonical: "Frieren: Beyond Journey's End",
-				TitleRomaji:    "Sousou no Frieren",
-				Authors:        []string{"Kanehito Yamada"},
-				Artists:        []string{"Tsukasa Abe"},
+				MangaDexID:     testSampleMDID,
+				TitleCanonical: "Starlight Almanac: Paper Moon",
+				TitleRomaji:    "Hoshikage no Kiroku",
+				Authors:        []string{"A. Author"},
+				Artists:        []string{"B. Artist"},
 				MediaType:      domain.MediaTypeManga,
 				Status:         domain.PublicationStatusReleasing,
 				Sources:        []string{"anilist", "mangadex"},
@@ -515,17 +522,18 @@ func newFrierenStubMeta() *stubMetaService {
 		},
 		resolved: &metadata.ResolvedSeries{
 			AniListID:      &alID,
-			MangaDexID:     "md-frieren",
-			TitleCanonical: "Frieren: Beyond Journey's End",
-			TitleRomaji:    "Sousou no Frieren",
-			Aliases:        []metadata.AliasEntry{{Alias: "Frieren at the Funeral", Source: "anilist"}},
+			MangaDexID:     testSampleMDID,
+			TitleCanonical: "Starlight Almanac: Paper Moon",
+			TitleRomaji:    "Hoshikage no Kiroku",
+			Aliases:        []metadata.AliasEntry{{Alias: "Starlight Harbor Tales", Source: "anilist"}},
 			MediaType:      domain.MediaTypeManga,
 			ReadingMode:    domain.ReadingModeRTL,
 			Status:         domain.PublicationStatusReleasing,
 			Genres:         []string{"Adventure", "Fantasy"},
 			Volumes:        []metadata.CanonicalVolume{{VolumeNumber: 1, VolumeDisplay: "1"}},
 			Chapters: []metadata.CanonicalChapter{
-				{Kind: domain.ChapterKindMain, NumberNumeric: 1, NumberDisplay: "1", VolumeNumber: &vol1, VolumeDisplay: "1", Title: "The Journey's End", Source: domain.MetadataSourceMangaDex},
+				{Kind: domain.ChapterKindMain, NumberNumeric: 1, NumberDisplay: "1", VolumeNumber: &vol1, VolumeDisplay: "1", Title: "The First Bell", Source: domain.MetadataSourceMangaDex},
+				{Kind: domain.ChapterKindMain, NumberNumeric: 2, NumberDisplay: "2", VolumeNumber: &vol1, VolumeDisplay: "1", Title: "Lantern Light", Source: domain.MetadataSourceMangaDex},
 			},
 		},
 	}
@@ -553,5 +561,383 @@ func assertGETContains(t *testing.T, srv *web.Server, path string, needles ...st
 		if !strings.Contains(body, needle) {
 			t.Fatalf("GET %s missing expected %q", path, needle)
 		}
+	}
+}
+
+func TestM2MediaManagementImportExistingAndRescanFlow(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	srv, _, _, libSvc := newTestServerWithMeta(t, domain.AuthNone, nil, newSampleStubMeta())
+
+	// Settings -> Media Management + live HTMX naming preview + persistent default templates.
+	assertGETContains(t, srv, "/settings/media", "Media Management", "Default Naming Templates")
+	assertGETContains(t, srv, "/settings/media/preview?chapter_template={Series+Title}/Ch.{Chapter:000}.cbz", "Starlight Almanac Paper Moon", "/Ch.124.5.cbz")
+
+	binDir := t.TempDir()
+	saveMediaRec := postSameOriginForm(t, srv, "/settings/media", url.Values{
+		"use_hardlinks":            {"true"},
+		"recycle_bin_path":         {binDir},
+		"recycle_bin_cleanup_days": {"14"},
+		"chapter_template":         {"{Series Title}/Ch.{Chapter:000}.cbz"},
+		"volume_template":          {"{Series Title}/Vol.{Volume:00}.cbz"},
+	})
+	if saveMediaRec.Code != http.StatusSeeOther {
+		t.Fatalf("POST /settings/media = %d, want 303", saveMediaRec.Code)
+	}
+	assertGETContains(t, srv, "/settings/media", "{Series Title}/Ch.{Chapter:000}.cbz", "{Series Title}/Vol.{Volume:00}.cbz")
+
+	// Create library pointing to a temp dir with an existing unmapped manga folder containing a CBZ.
+	mangaRoot := t.TempDir()
+	libRoot, err := os.OpenRoot(mangaRoot)
+	if err != nil {
+		t.Fatalf("OpenRoot: %v", err)
+	}
+	t.Cleanup(func() { _ = libRoot.Close() })
+
+	var pngBuf bytes.Buffer
+	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
+	img.Set(0, 0, color.RGBA{R: 100, G: 150, B: 200, A: 255})
+	_ = png.Encode(&pngBuf, img)
+	if err := media.PackageCBZ(libRoot, "Starlight Almanac/Ch.001.cbz", []media.PageInput{{Extension: ".png", Data: pngBuf.Bytes()}}, media.PackageOptions{
+		ComicInfo: &media.ComicInfo{Series: "Starlight Almanac", Number: "1", Volume: "1"},
+	}); err != nil {
+		t.Fatalf("PackageCBZ: %v", err)
+	}
+
+	qps, _ := libSvc.ListQualityProfiles(ctx)
+	lib, err := libSvc.CreateLibrary(ctx, library.CreateInput{
+		Name:                  "ExistingManga",
+		RootPath:              mangaRoot,
+		DefaultQualityProfile: qps[0].ID,
+	})
+	if err != nil {
+		t.Fatalf("CreateLibrary: %v", err)
+	}
+
+	assertGETContains(t, srv, "/add/import?library_id="+lib.ID.String(), "Starlight Almanac", "1 comic archive(s) detected", "ComicInfo: Starlight Almanac")
+	assertGETContains(t, srv, "/add/import/search?library_id="+lib.ID.String()+"&folder_name=Starlight+Almanac&index=0&q=Starlight", "import-candidates-0", "release_profile_id")
+
+	impRec := postSameOriginForm(t, srv, "/add/import", url.Values{
+		"library_id":         {lib.ID.String()},
+		"folder_name":        {"Starlight Almanac"},
+		"anilist_id":         {"100001"},
+		"mangadex_id":        {testSampleMDID},
+		"quality_profile_id": {qps[0].ID.String()},
+		"monitoring_mode":    {"all"},
+	})
+	loc := impRec.Header().Get("Location")
+	if impRec.Code != http.StatusSeeOther || !strings.HasPrefix(loc, "/series/") {
+		t.Fatalf("POST /add/import = %d (%q), want 303 /series/...", impRec.Code, loc)
+	}
+
+	seriesPath := assertFlashCookieAndHTMXRefresh(t, srv, impRec)
+	assertHTMXMonitorSwaps(t, srv, libSvc, seriesPath)
+	assertTableOptionsFlow(t, srv, seriesPath)
+	assertManageFilesManualMapping(t, srv, libSvc, libRoot, seriesPath)
+}
+
+func assertFlashCookieAndHTMXRefresh(t *testing.T, srv *web.Server, impRec *httptest.ResponseRecorder) string {
+	t.Helper()
+
+	ctx := t.Context()
+	loc := impRec.Header().Get("Location")
+	if strings.Contains(loc, "notice=") {
+		t.Fatalf("expected clean redirect URL without ?notice=, got %q", loc)
+	}
+	flashCookies := impRec.Result().Cookies()
+	if len(flashCookies) == 0 {
+		t.Fatal("expected one-shot flash cookie on redirect")
+	}
+
+	firstReq := httptest.NewRequestWithContext(ctx, http.MethodGet, loc, nil)
+	firstReq.AddCookie(flashCookies[0])
+	firstRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(firstRec, firstReq)
+	if firstRec.Code != http.StatusOK || !strings.Contains(firstRec.Body.String(), "Imported existing folder") || !strings.Contains(firstRec.Body.String(), `hx-trigger="load delay:6s"`) {
+		t.Fatalf("first GET after redirect missing flash toast: status=%d", firstRec.Code)
+	}
+
+	clearRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(clearRec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/ui/toast/clear", nil))
+	if clearRec.Code != http.StatusOK || clearRec.Body.String() != "" {
+		t.Fatalf("GET /ui/toast/clear = %d (%q), want 200 empty", clearRec.Code, clearRec.Body.String())
+	}
+
+	seriesPath, _, _ := strings.Cut(loc, "?")
+	assertGETContains(t, srv, seriesPath, "1 / 2 Owned", "CBZ")
+
+	hxRefReq := httptest.NewRequestWithContext(ctx, http.MethodPost, seriesPath+"/refresh", nil)
+	hxRefReq.Header.Set("HX-Request", "true")
+	hxRefReq.Header.Set("Sec-Fetch-Site", "same-origin")
+	hxRefRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(hxRefRec, hxRefReq)
+	if hxRefRec.Code != http.StatusOK || !strings.Contains(hxRefRec.Body.String(), "Refresh &amp; Scan:") || !strings.Contains(hxRefRec.Body.String(), `id="toast-region" hx-swap-oob="innerHTML"`) {
+		t.Fatalf("HTMX POST refresh = %d, unexpected body", hxRefRec.Code)
+	}
+
+	return seriesPath
+}
+
+func assertManageFilesManualMapping(t *testing.T, srv *web.Server, libSvc *library.Service, libRoot *os.Root, seriesPath string) {
+	t.Helper()
+
+	ctx := t.Context()
+	var pngBuf bytes.Buffer
+	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
+	_ = png.Encode(&pngBuf, img)
+	if err := media.PackageCBZ(libRoot, "Starlight Almanac/UnparseableSpecial.cbz", []media.PageInput{{Extension: ".png", Data: pngBuf.Bytes()}}, media.PackageOptions{}); err != nil {
+		t.Fatalf("PackageCBZ unmatched: %v", err)
+	}
+
+	rescanRec := postSameOriginForm(t, srv, seriesPath+"/rescan", url.Values{})
+	if rescanRec.Code != http.StatusSeeOther {
+		t.Fatalf("rescan = %d, want 303", rescanRec.Code)
+	}
+	assertGETContains(t, srv, seriesPath+"?tab=files", "1 unmatched", "UnparseableSpecial.cbz")
+
+	allSeries, _ := libSvc.ListSeries(ctx, library.SeriesListFilter{})
+	detail, _ := libSvc.GetSeriesDetail(ctx, allSeries[0].ID)
+	var unmatchedMFID string
+	for _, mf := range detail.MediaFiles {
+		if strings.HasSuffix(mf.RelativePath, "UnparseableSpecial.cbz") {
+			unmatchedMFID = mf.ID.String()
+		}
+	}
+	var ch2ID string
+	for _, ch := range detail.VolumeGroups[0].Chapters {
+		if ch.NumberDisplay == "2" {
+			ch2ID = ch.ID.String()
+		}
+	}
+
+	mapRec := postSameOriginForm(t, srv, seriesPath+"/files/manage", url.Values{
+		testFormAction:             {"save"},
+		"map_" + unmatchedMFID:     {"ch:" + ch2ID},
+		"group_" + unmatchedMFID:   {"SampleGroup"},
+		"quality_" + unmatchedMFID: {string(domain.QualityTierOfficialDigitalChapter)},
+		"lang_" + unmatchedMFID:    {"en"},
+	})
+	if mapRec.Code != http.StatusSeeOther {
+		t.Fatalf("POST /files/manage save = %d, want 303", mapRec.Code)
+	}
+	assertGETContains(t, srv, seriesPath+"?tab=files", "Files on Disk (2)", "2 / 2 Owned", "100%", "Manual", "SampleGroup")
+
+	// Rescan Disk must preserve the user's manual mapping (still 2 / 2 Owned and 100% Manual).
+	rescanAgain := postSameOriginForm(t, srv, seriesPath+"/rescan", url.Values{})
+	if rescanAgain.Code != http.StatusSeeOther {
+		t.Fatalf("second rescan = %d, want 303", rescanAgain.Code)
+	}
+	assertGETContains(t, srv, seriesPath+"?tab=files", "Files on Disk (2)", "2 / 2 Owned", "100%", "Manual")
+
+	// HTMX tab switch syncs #series-refresh-tab and #series-monitoring-tab out-of-band.
+	tabReq := httptest.NewRequestWithContext(ctx, http.MethodGet, seriesPath+"?tab=files", nil)
+	tabReq.Header.Set("HX-Request", "true")
+	tabRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(tabRec, tabReq)
+	if tabRec.Code != http.StatusOK || !strings.Contains(tabRec.Body.String(), `id="series-refresh-tab" type="hidden" name="tab" value="files" hx-swap-oob="outerHTML"`) {
+		t.Fatalf("HTMX tab switch missing OOB tab input sync: status=%d", tabRec.Code)
+	}
+
+	// Per-row Select Language dialog HTMX POST OOB-updates pill and closes only the inner language dialog.
+	assertBulkFileHTMX(t, srv, seriesPath, url.Values{
+		"field":          {"language"},
+		"scope":          {"dlg"},
+		"single_file_id": {unmatchedMFID},
+		"file_ids":       {unmatchedMFID},
+		"language_code":  {"ja"},
+	}, `id="dlg-lang-pill-`+unmatchedMFID+`"`, "Japanese", `id="dlg-lang-dialog-`+unmatchedMFID+`"`)
+
+	// Bulk Select Group via checked delete_ids OOB-updates input and resets bulk menu.
+	assertBulkFileHTMX(t, srv, seriesPath, url.Values{
+		"field":           {"group"},
+		"scope":           {"dlg"},
+		"delete_ids":      {unmatchedMFID},
+		"scanlator_group": {"BulkGroup"},
+	}, `id="dlg-group-`+unmatchedMFID+`"`, `value="BulkGroup"`, `id="manage-files-bulk-menu-dlg"`)
+
+	// Manage Files bulk delete safely removes selected file.
+	delRec := postSameOriginForm(t, srv, seriesPath+"/files/manage", url.Values{
+		testFormAction: {"delete"},
+		"delete_ids":   {unmatchedMFID},
+	})
+	if delRec.Code != http.StatusSeeOther {
+		t.Fatalf("POST /files/manage delete = %d, want 303", delRec.Code)
+	}
+	assertGETContains(t, srv, seriesPath+"?tab=files", "Files on Disk (1)", "1 / 2 Owned")
+}
+
+func assertBulkFileHTMX(t *testing.T, srv *web.Server, seriesPath string, form url.Values, needles ...string) {
+	t.Helper()
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, seriesPath+"/files/bulk", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("HX-Request", "true")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST %s/files/bulk = %d, want 200", seriesPath, rec.Code)
+	}
+	body := rec.Body.String()
+	for _, needle := range needles {
+		if !strings.Contains(body, needle) {
+			t.Fatalf("POST %s/files/bulk missing %q in body", seriesPath, needle)
+		}
+	}
+}
+
+func assertHTMXMonitorSwaps(t *testing.T, srv *web.Server, libSvc *library.Service, seriesPath string) {
+	t.Helper()
+
+	ctx := t.Context()
+	seriesIDStr := strings.TrimPrefix(seriesPath, "/series/")
+
+	hxMonitorReq := httptest.NewRequestWithContext(ctx, http.MethodPost, seriesPath+"/monitor", nil)
+	hxMonitorReq.Header.Set("HX-Request", "true")
+	hxMonitorReq.Header.Set("Sec-Fetch-Site", "same-origin")
+	hxMonitorRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(hxMonitorRec, hxMonitorReq)
+	if hxMonitorRec.Code != http.StatusOK || !strings.Contains(hxMonitorRec.Body.String(), "Unmonitored") || strings.Contains(hxMonitorRec.Body.String(), "<!doctype html>") {
+		t.Fatalf("HTMX series monitor = %d (%q), want 200 partial Unmonitored", hxMonitorRec.Code, hxMonitorRec.Body.String())
+	}
+	if !strings.Contains(hxMonitorRec.Header().Get("Vary"), "HX-Request") {
+		t.Fatal("HTMX series monitor missing Vary: HX-Request")
+	}
+
+	allSeries, _ := libSvc.ListSeries(ctx, library.SeriesListFilter{})
+	detail, _ := libSvc.GetSeriesDetail(ctx, allSeries[0].ID)
+	chID := detail.VolumeGroups[0].Chapters[0].ID.String()
+
+	chForm := url.Values{"series_id": {seriesIDStr}}
+	hxChReq := httptest.NewRequestWithContext(ctx, http.MethodPost, "/chapters/"+chID+"/monitor", strings.NewReader(chForm.Encode()))
+	hxChReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	hxChReq.Header.Set("HX-Request", "true")
+	hxChReq.Header.Set("Sec-Fetch-Site", "same-origin")
+	hxChRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(hxChRec, hxChReq)
+	if hxChRec.Code != http.StatusOK || !strings.Contains(hxChRec.Body.String(), `id="chapter-row-`+chID+`"`) || !strings.Contains(hxChRec.Body.String(), `id="nav-badge-wanted" hx-swap-oob="outerHTML"`) {
+		t.Fatalf("HTMX chapter monitor = %d, unexpected body: %s", hxChRec.Code, hxChRec.Body.String())
+	}
+
+	// HTMX bulk monitoring preset swaps #series-tab-panel + OOB toast & badge.
+	bulkForm := url.Values{"preset": {"none"}, "tab": {testTableKeyChapters}}
+	hxBulkReq := httptest.NewRequestWithContext(ctx, http.MethodPost, seriesPath+"/monitoring", strings.NewReader(bulkForm.Encode()))
+	hxBulkReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	hxBulkReq.Header.Set("HX-Request", "true")
+	hxBulkReq.Header.Set("Sec-Fetch-Site", "same-origin")
+	hxBulkRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(hxBulkRec, hxBulkReq)
+	if hxBulkRec.Code != http.StatusOK || !strings.Contains(hxBulkRec.Body.String(), "Monitoring updated (0 chapter(s) monitored).") {
+		t.Fatalf("HTMX bulk monitor = %d, unexpected body", hxBulkRec.Code)
+	}
+}
+
+const (
+	testTableKeyChapters = "chapters"
+	testColChapter       = "chapter"
+	testColPages         = "pages"
+	testColStatus        = "status"
+	testFormReturnTo     = "return_to"
+	testFormAction       = "action"
+)
+
+func assertTableOptionsFlow(t *testing.T, srv *web.Server, seriesPath string) {
+	t.Helper()
+
+	assertTableOptionsDefaultAndMove(t, srv, seriesPath)
+	cookie := assertTableOptionsSave(t, srv, seriesPath)
+	assertTableOptionsCookieAndReset(t, srv, seriesPath, cookie)
+}
+
+func assertTableOptionsDefaultAndMove(t *testing.T, srv *web.Server, seriesPath string) {
+	t.Helper()
+	ctx := t.Context()
+
+	defaultRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(defaultRec, httptest.NewRequestWithContext(ctx, http.MethodGet, seriesPath, nil))
+	defaultBody := defaultRec.Body.String()
+	if !strings.Contains(defaultBody, `popovertarget="table-options-chapters"`) || !strings.Contains(defaultBody, `id="table-options-chapters"`) {
+		t.Fatal("series detail missing Table Options trigger or dialog")
+	}
+	if strings.Contains(defaultBody, ">Pages</th>") {
+		t.Fatal("Pages column should be hidden by default")
+	}
+
+	moveForm := url.Values{
+		"table_key":      {testTableKeyChapters},
+		"dialog_id":      {"table-options-chapters"},
+		testFormReturnTo: {seriesPath},
+		"col_order":      {testColChapter, "source", "released", testColPages, "size", "language", "group", testColStatus},
+		"visible_cols":   {testColChapter, testColPages, testColStatus},
+		"move":           {"up:source"},
+	}
+	moveReq := httptest.NewRequestWithContext(ctx, http.MethodPost, "/preferences/table", strings.NewReader(moveForm.Encode()))
+	moveReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	moveReq.Header.Set("HX-Request", "true")
+	moveReq.Header.Set("Sec-Fetch-Site", "same-origin")
+	moveRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(moveRec, moveReq)
+	moveBody := moveRec.Body.String()
+	if moveRec.Code != http.StatusOK || !strings.Contains(moveBody, `id="table-options-list-chapters"`) {
+		t.Fatalf("HTMX table move = %d, unexpected body", moveRec.Code)
+	}
+	if strings.Index(moveBody, `value="source"`) > strings.Index(moveBody, `value="chapter"`) {
+		t.Fatal("expected source to move before chapter in swapped list")
+	}
+	if len(moveRec.Result().Cookies()) != 0 {
+		t.Fatal("HTMX move inside dialog must not persist cookie before Save")
+	}
+}
+
+func assertTableOptionsSave(t *testing.T, srv *web.Server, seriesPath string) *http.Cookie {
+	t.Helper()
+
+	saveRec := postSameOriginForm(t, srv, "/preferences/table", url.Values{
+		"table_key":      {testTableKeyChapters},
+		"dialog_id":      {"table-options-chapters"},
+		testFormReturnTo: {seriesPath},
+		testFormAction:   {"save"},
+		"col_order":      {testColStatus, testColPages, testColChapter, "source", "released", "size", "language", "group"},
+		"visible_cols":   {testColStatus, testColPages, testColChapter},
+	})
+	if saveRec.Code != http.StatusSeeOther || saveRec.Header().Get("Location") != seriesPath {
+		t.Fatalf("POST /preferences/table save = %d (%q), want 303 %q", saveRec.Code, saveRec.Header().Get("Location"), seriesPath)
+	}
+	cookies := saveRec.Result().Cookies()
+	if len(cookies) == 0 || cookies[0].Name != "chaptercity_table_chapters" {
+		t.Fatalf("expected chaptercity_table_chapters cookie, got %+v", cookies)
+	}
+
+	return cookies[0]
+}
+
+func assertTableOptionsCookieAndReset(t *testing.T, srv *web.Server, seriesPath string, cookie *http.Cookie) {
+	t.Helper()
+	ctx := t.Context()
+
+	customReq := httptest.NewRequestWithContext(ctx, http.MethodGet, seriesPath, nil)
+	customReq.AddCookie(cookie)
+	customRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(customRec, customReq)
+	customBody := customRec.Body.String()
+	if !strings.Contains(customBody, ">Pages</th>") || strings.Contains(customBody, ">Source</th>") {
+		t.Fatal("custom table cookie did not toggle Pages/Source headers")
+	}
+	if strings.Index(customBody, ">Status</th>") > strings.Index(customBody, ">Chapter</th>") {
+		t.Fatal("custom table cookie did not reorder Status before Chapter")
+	}
+
+	resetRec := postSameOriginForm(t, srv, "/preferences/table", url.Values{
+		"table_key":      {testTableKeyChapters},
+		testFormReturnTo: {seriesPath},
+		testFormAction:   {"reset"},
+	})
+	if resetRec.Code != http.StatusSeeOther {
+		t.Fatalf("POST /preferences/table reset = %d, want 303", resetRec.Code)
+	}
+	resetCookies := resetRec.Result().Cookies()
+	if len(resetCookies) == 0 || !strings.Contains(resetCookies[0].Value, "pages:0") || !strings.Contains(resetCookies[0].Value, "source:1") {
+		t.Fatalf("reset cookie unexpected: %+v", resetCookies)
 	}
 }

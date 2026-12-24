@@ -10,7 +10,7 @@ import (
 // ProfilesPage renders Settings -> Profiles (Quality Profiles + Release Profiles).
 templ ProfilesPage(meta view.PageMeta, data view.ProfilesPageView) {
 	@layouts.AppShell(meta) {
-		<section class="mx-auto flex max-w-5xl flex-col gap-8">
+		<section class="flex w-full flex-col gap-8 p-4 md:p-6">
 			<div class="surface rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
 				<p class="eyebrow text-ink">Settings</p>
 				<h1 class="mt-1 font-display text-3xl font-black text-ink">Quality &amp; Release Profiles</h1>
@@ -237,7 +237,7 @@ templ ProfilesPage(meta view.PageMeta, data view.ProfilesPageView) {
 						</div>
 						<div class="flex flex-col gap-1.5">
 							<label class="font-display text-xs font-extrabold text-ink uppercase" for="rp-pref-groups">Preferred Scanlator Groups (comma-separated)</label>
-							<input id="rp-pref-groups" name="preferred_groups" type="text" placeholder="danke-Empire, Asura" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-sm font-semibold text-ink"/>
+							<input id="rp-pref-groups" name="preferred_groups" type="text" placeholder="GroupA, GroupB" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-sm font-semibold text-ink"/>
 						</div>
 						<div class="flex flex-col gap-1.5">
 							<label class="font-display text-xs font-extrabold text-ink uppercase" for="rp-ign-groups">Ignored Groups (comma-separated)</label>
