@@ -22,7 +22,7 @@ assets:
 	$(DEV_RUN) sh -c "$(ASSETS_CMD)"
 
 lint:
-	$(DEV_RUN) sh -c "$(GEN_CMD) && $(ASSETS_CMD) && test -z \"\$$(gofmt -l cmd ent internal migrations static web/templates/view)\" && go vet ./... && golangci-lint run ./... && govulncheck ./..."
+	$(DEV_RUN) sh -c "$(GEN_CMD) && $(ASSETS_CMD) && go mod tidy -diff && test -z \"\$$(gofmt -l cmd ent internal migrations static web/templates/view)\" && go vet ./... && golangci-lint run ./... && govulncheck ./..."
 
 test:
 	$(DEV_RUN) sh -c "$(GEN_CMD) && $(ASSETS_CMD) && go test -tags nodynamic -race -shuffle=on -count=1 ./..."
