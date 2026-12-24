@@ -33,7 +33,10 @@ use_flaresolverr: false
 # Optional overrides when upstream HTML changes:
 chapters:
   list_selector: "#chapterlist li"
-  number_attr: "data-num"
+  number:
+    attr: "data-num"
+    filters:
+      - name: parse_chapter_number
 pages:
   image_selector: "#readerarea img"
   image_attr: "data-src"

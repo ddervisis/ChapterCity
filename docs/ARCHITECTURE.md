@@ -46,6 +46,7 @@ ChapterCity/
 │   ├── generate.go           # //go:generate go run -mod=mod entgo.io/ent/cmd/ent generate ...
 │   └── schema/               # Ent entity definitions + shared mixins (UUIDv7, timestamps)
 ├── internal/
+│   ├── acquisition/          # Indexer CRUD (encrypted API keys), YAML store orchestration, Interactive Search & Grab
 │   ├── app/                  # samber/do/v2 DI composition root & ordered graceful shutdown
 │   ├── auth/                 # Auth modes (none/forms/external), Argon2id, login rate limit, sessions, X-Api-Key
 │   ├── config/               # Bootstrap config loader (Env vars > /config/config.toml > defaults)
