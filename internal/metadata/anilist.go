@@ -45,6 +45,8 @@ type AniListMedia struct {
 	FormatTags      []string
 	ExternalLinks   []domain.ExternalLink
 	AverageScore    *int
+	Chapters        *int
+	Volumes         *int
 }
 
 // CanonicalTitle picks English when present, falling back to Romaji then Native.
@@ -114,6 +116,8 @@ const aniListBaseFields = `
 	genres
 	averageScore
 	meanScore
+	chapters
+	volumes
 	staff(perPage: 10) {
 		edges {
 			role
@@ -175,6 +179,8 @@ type aniListRawMedia struct {
 	Genres       []string `json:"genres"`
 	AverageScore *int     `json:"averageScore"`
 	MeanScore    *int     `json:"meanScore"`
+	Chapters     *int     `json:"chapters"`
+	Volumes      *int     `json:"volumes"`
 	Staff        struct {
 		Edges []struct {
 			Role string `json:"role"`
@@ -370,6 +376,8 @@ func (r aniListRawMedia) toDomain(allowNSFW bool) AniListMedia {
 		FormatTags:      formatTags,
 		ExternalLinks:   links,
 		AverageScore:    score,
+		Chapters:        r.Chapters,
+		Volumes:         r.Volumes,
 	}
 }
 

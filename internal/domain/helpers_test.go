@@ -8,6 +8,8 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/domain"
 )
 
+const testSampleGroup = "SampleGroup"
+
 func TestNormalizeTitleAndSlugify(t *testing.T) {
 	t.Parallel()
 
@@ -19,20 +21,20 @@ func TestNormalizeTitleAndSlugify(t *testing.T) {
 	}{
 		{
 			name:     "strips bracketed tags and scans suffix",
-			raw:      "[Asura] Solo Leveling - Asura Scans",
-			wantNorm: "solo leveling",
-			wantSlug: "asura-solo-leveling-asura-scans",
+			raw:      "[NorthWind] Iron Lantern - NorthWind Scans",
+			wantNorm: "iron lantern",
+			wantSlug: "northwind-iron-lantern-northwind-scans",
 		},
 		{
 			name:     "folds accents and ligatures",
-			raw:      "Pokémon: Ægir & Weiß",
-			wantNorm: "pokemon aegir weiss",
-			wantSlug: "pokemon-aegir-weiss",
+			raw:      "Café: Ægir & Weiß",
+			wantNorm: "cafe aegir weiss",
+			wantSlug: "cafe-aegir-weiss",
 		},
 		{
 			name:     "preserves CJK characters in normalized title",
-			raw:      "葬送のフリーレン",
-			wantNorm: "葬送のフリーレン",
+			raw:      "星影の記録",
+			wantNorm: "星影の記録",
 			wantSlug: "series",
 		},
 	}
@@ -166,50 +168,50 @@ func TestParseReleaseTitle(t *testing.T) {
 	}{
 		{
 			name:         "official digital volume batch",
-			raw:          "Frieren: Beyond Journey's End v01-v12 (2021-2025) (Digital) (danke-Empire).cbz",
-			wantSeries:   "Frieren: Beyond Journey's End",
+			raw:          "Starlight Almanac: Paper Moon v01-v12 (2021-2025) (Digital) (SampleGroup).cbz",
+			wantSeries:   "Starlight Almanac: Paper Moon",
 			wantVolPack:  true,
 			wantVolStart: 1,
 			wantVolEnd:   12,
 			wantTier:     domain.QualityTierOfficialDigitalVolume,
 			wantLang:     "en",
-			wantGroup:    "danke-Empire",
+			wantGroup:    testSampleGroup,
 		},
 		{
 			name:         "scanlator volume range with language",
-			raw:          "[Asura] Omniscient Reader Vol. 01-05 [ES] [CBZ]",
-			wantSeries:   "Omniscient Reader",
+			raw:          "[NorthWind] Clockwork Courier Vol. 01-05 [ES] [CBZ]",
+			wantSeries:   "Clockwork Courier",
 			wantVolPack:  true,
 			wantVolStart: 1,
 			wantVolEnd:   5,
 			wantTier:     domain.QualityTierScanlatorVolume,
 			wantLang:     "es",
-			wantGroup:    "Asura",
+			wantGroup:    "NorthWind",
 		},
 		{
 			name:        "single decimal chapter",
-			raw:         "[Flame] Tower of God Ch. 124.5 [PT-BR].cbz",
-			wantSeries:  "Tower of God",
+			raw:         "[Ember] Skybridge Chronicles Ch. 124.5 [PT-BR].cbz",
+			wantSeries:  "Skybridge Chronicles",
 			wantChStart: 124.5,
 			wantChEnd:   124.5,
 			wantTier:    domain.QualityTierDirectWebChapter,
 			wantLang:    "pt-BR",
-			wantGroup:   "Flame",
+			wantGroup:   "Ember",
 		},
 		{
 			name:        "chapter range batch",
-			raw:         "Chainsaw Man Ch. 001-050 [VIZ] (Digital)",
-			wantSeries:  "Chainsaw Man",
+			raw:         "Silver Compass Ch. 001-050 [OfficialGroup] (Digital)",
+			wantSeries:  "Silver Compass",
 			wantChStart: 1,
 			wantChEnd:   50,
 			wantTier:    domain.QualityTierOfficialDigitalChapter,
 			wantLang:    "en",
-			wantGroup:   "VIZ",
+			wantGroup:   "OfficialGroup",
 		},
 		{
 			name:           "season complete raw",
-			raw:            "Solo Leveling Season 1 Complete (JP Raw) [JP]",
-			wantSeries:     "Solo Leveling",
+			raw:            "Iron Lantern Season 1 Complete (JP Raw) [JP]",
+			wantSeries:     "Iron Lantern",
 			wantTier:       domain.QualityTierRawVolume,
 			wantLang:       "ja",
 			wantComplete:   true,
@@ -262,14 +264,14 @@ func TestRenderNamingTemplate(t *testing.T) {
 	ch := 12.5
 
 	got := domain.RenderNamingTemplate(domain.DefaultChapterNamingTemplate, domain.NamingContext{
-		SeriesTitle:   "Frieren: Beyond Journey's End",
+		SeriesTitle:   "Starlight Almanac: Paper Moon",
 		VolumeNumber:  &vol,
 		ChapterNumber: &ch,
-		ChapterTitle:  "The Hero's Party",
-		Group:         "Kirei Cake",
+		ChapterTitle:  "The Harbor Bell",
+		Group:         testSampleGroup,
 		Extension:     "cbz",
 	})
-	want := "Frieren Beyond Journey's End/Vol.04 Ch.012.5 - The Hero's Party [Kirei Cake].cbz"
+	want := "Starlight Almanac Paper Moon/Vol.04 Ch.012.5 - The Harbor Bell [SampleGroup].cbz"
 	if got != want {
 		t.Fatalf("RenderNamingTemplate(full) = %q, want %q", got, want)
 	}
@@ -277,10 +279,10 @@ func TestRenderNamingTemplate(t *testing.T) {
 	// Missing volume, title, and group clean up cleanly with zero dangling brackets/dashes.
 	ch2 := 7.0
 	gotMinimal := domain.RenderNamingTemplate(domain.DefaultChapterNamingTemplate, domain.NamingContext{
-		SeriesTitle:   "Solo Leveling",
+		SeriesTitle:   "Iron Lantern",
 		ChapterNumber: &ch2,
 	})
-	wantMinimal := "Solo Leveling/Ch.007.cbz"
+	wantMinimal := "Iron Lantern/Ch.007.cbz"
 	if gotMinimal != wantMinimal {
 		t.Fatalf("RenderNamingTemplate(minimal) = %q, want %q", gotMinimal, wantMinimal)
 	}
@@ -297,7 +299,7 @@ func TestEvaluateCandidateScoringAndRejections(t *testing.T) {
 	}
 	rp := &domain.ReleaseProfileSpec{
 		PreferredLanguages: []string{"en", "ja"},
-		PreferredGroups:    []string{"danke-Empire"},
+		PreferredGroups:    []string{testSampleGroup},
 		IgnoredGroups:      []string{"BadScans"},
 		MustNotContain:     []string{"watermarked"},
 		PreferProtocol:     domain.ProtocolTorrent,
@@ -305,10 +307,10 @@ func TestEvaluateCandidateScoringAndRejections(t *testing.T) {
 
 	existing := domain.QualityTierDirectWebChapter
 	volUpgrade := domain.EvaluateCandidate(domain.ReleaseCandidate{
-		Title:           "Frieren v01-v05 (Digital) (danke-Empire)",
+		Title:           "Starlight Almanac v01-v05 (Digital) (SampleGroup)",
 		QualityTier:     domain.QualityTierOfficialDigitalVolume,
 		LanguageCode:    "en",
-		ScanlatorGroup:  "danke-Empire",
+		ScanlatorGroup:  testSampleGroup,
 		Protocol:        domain.ProtocolTorrent,
 		IndexerPriority: 5,
 		Seeders:         12,
@@ -321,7 +323,7 @@ func TestEvaluateCandidateScoringAndRejections(t *testing.T) {
 	}
 
 	singleDirect := domain.EvaluateCandidate(domain.ReleaseCandidate{
-		Title:           "Frieren Ch. 1",
+		Title:           "Starlight Almanac Ch. 1",
 		QualityTier:     domain.QualityTierDirectWebChapter,
 		LanguageCode:    "en",
 		Protocol:        domain.ProtocolDirect,
@@ -336,7 +338,7 @@ func TestEvaluateCandidateScoringAndRejections(t *testing.T) {
 	}
 
 	rejected := domain.EvaluateCandidate(domain.ReleaseCandidate{
-		Title:          "Frieren Ch. 1 Watermarked",
+		Title:          "Starlight Almanac Ch. 1 Watermarked",
 		QualityTier:    domain.QualityTierRawChapter,
 		LanguageCode:   "fr",
 		ScanlatorGroup: "BadScans",
@@ -365,7 +367,7 @@ func TestEvaluateCandidateScoringAndRejections(t *testing.T) {
 	}
 	existingCh := domain.QualityTierOfficialDigitalChapter
 	downgrade := domain.EvaluateCandidate(domain.ReleaseCandidate{
-		Title:        "Frieren Vol. 1 (JP Raw)",
+		Title:        "Starlight Almanac Vol. 1 (JP Raw)",
 		QualityTier:  domain.QualityTierRawVolume,
 		Protocol:     domain.ProtocolTorrent,
 		ExistingTier: &existingCh,
@@ -378,7 +380,7 @@ func TestEvaluateCandidateScoringAndRejections(t *testing.T) {
 func TestSanitizePathSegmentRuneSafeAndUnbracketedLanguage(t *testing.T) {
 	t.Parallel()
 
-	longCJK := strings.Repeat("葬送のフリーレン", 40)
+	longCJK := strings.Repeat("星影の記録日記", 40)
 	sanitized := domain.SanitizePathSegment(longCJK)
 	if !utf8.ValidString(sanitized) {
 		t.Fatal("SanitizePathSegment produced invalid UTF-8 on long CJK input")
@@ -387,11 +389,25 @@ func TestSanitizePathSegmentRuneSafeAndUnbracketedLanguage(t *testing.T) {
 		t.Fatalf("SanitizePathSegment rune length = %d, want <= 180", len([]rune(sanitized)))
 	}
 
-	parsed := domain.ParseReleaseTitle("Frieren Vol. 01-03 French")
+	parsed := domain.ParseReleaseTitle("Starlight Almanac Vol. 01-03 French")
 	if parsed.LanguageCode != "fr" {
 		t.Fatalf("unbracketed French LanguageCode = %q, want fr", parsed.LanguageCode)
 	}
-	if parsed.SeriesTitle != "Frieren" {
-		t.Fatalf("SeriesTitle = %q, want Frieren", parsed.SeriesTitle)
+	if parsed.SeriesTitle != "Starlight Almanac" {
+		t.Fatalf("SeriesTitle = %q, want Starlight Almanac", parsed.SeriesTitle)
+	}
+}
+
+func TestParseReleaseTitleDashSeparatedNumbers(t *testing.T) {
+	t.Parallel()
+
+	chronicle := domain.ParseReleaseTitle("Chronicle of the Paper Moon - 001 (2021) (Digital) (SampleGroup).cbz")
+	if chronicle.SeriesTitle != "Chronicle of the Paper Moon" || chronicle.ChapterStart == nil || *chronicle.ChapterStart != 1 || chronicle.ScanlatorGroup != testSampleGroup || chronicle.QualityTier != domain.QualityTierOfficialDigitalChapter {
+		t.Fatalf("ParseReleaseTitle(Paper Moon) = %+v", chronicle)
+	}
+
+	numberedTitle := domain.ParseReleaseTitle("Station 100 - 001-010 (Digital).cbz")
+	if numberedTitle.SeriesTitle != "Station 100" || numberedTitle.ChapterStart == nil || *numberedTitle.ChapterStart != 1 || numberedTitle.ChapterEnd == nil || *numberedTitle.ChapterEnd != 10 {
+		t.Fatalf("ParseReleaseTitle(Station 100) = %+v", numberedTitle)
 	}
 }

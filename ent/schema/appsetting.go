@@ -6,6 +6,7 @@ import (
 	"entgo.io/ent/schema/field"
 
 	"github.com/ddervisis/ChapterCity/ent/schema/mixin"
+	"github.com/ddervisis/ChapterCity/internal/domain"
 )
 
 // AppSetting stores singleton operational settings persisted in SQLite.
@@ -44,6 +45,10 @@ func (AppSetting) Fields() []ent.Field {
 			NonNegative(),
 		field.Bool("use_hardlinks").
 			Default(true),
+		field.String("default_chapter_template").
+			Default(domain.DefaultChapterNamingTemplate),
+		field.String("default_volume_template").
+			Default(domain.DefaultVolumeNamingTemplate),
 		field.Int("backup_interval_days").
 			Default(7).
 			Positive(),

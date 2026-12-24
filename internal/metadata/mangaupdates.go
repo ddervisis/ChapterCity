@@ -247,25 +247,7 @@ func (s MangaUpdatesSeries) SynthesizeChapters(releaseDates map[float64]time.Tim
 		return nil
 	}
 
-	count := min(s.LatestChapter, maxSynthesizedMUChapters)
-	out := make([]CanonicalChapter, 0, count)
-	for i := 1; i <= count; i++ {
-		num := float64(i)
-		var releasedAt *time.Time
-		if ts, ok := releaseDates[num]; ok {
-			t := ts
-			releasedAt = &t
-		}
-		out = append(out, CanonicalChapter{
-			Kind:          domain.ChapterKindMain,
-			NumberNumeric: num,
-			NumberDisplay: domain.FormatChapterNumber(num),
-			ReleasedAt:    releasedAt,
-			Source:        domain.MetadataSourceMangaUpdates,
-		})
-	}
-
-	return out
+	return synthesizeContiguousChapters(min(s.LatestChapter, maxSynthesizedMUChapters), releaseDates)
 }
 
 func (c *MangaUpdatesClient) doJSON(ctx context.Context, method, path string, reqBody, dst any) error {

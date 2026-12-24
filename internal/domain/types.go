@@ -277,6 +277,52 @@ func ParseMonitoringMode(raw string) MonitoringMode {
 	}
 }
 
+// BulkMonitorPreset represents a one-off Servarr bulk monitoring adjustment on a Series.
+type BulkMonitorPreset string
+
+const (
+	// BulkMonitorNoChange leaves existing volume and chapter monitoring unchanged.
+	BulkMonitorNoChange BulkMonitorPreset = "no_change"
+	// BulkMonitorAll monitors all existing volumes and chapters.
+	BulkMonitorAll BulkMonitorPreset = "all"
+	// BulkMonitorFuture unmonitors all existing volumes and chapters (leaving future drops unaffected).
+	BulkMonitorFuture BulkMonitorPreset = "future"
+	// BulkMonitorMissing monitors only chapters without a MediaFile on disk.
+	BulkMonitorMissing BulkMonitorPreset = "missing"
+	// BulkMonitorExisting monitors only chapters that already have a MediaFile on disk.
+	BulkMonitorExisting BulkMonitorPreset = "existing"
+	// BulkMonitorFirst monitors only the first volume (or first chapter when unassigned).
+	BulkMonitorFirst BulkMonitorPreset = "first"
+	// BulkMonitorLatest monitors only the latest volume (or latest chapter when unassigned).
+	BulkMonitorLatest BulkMonitorPreset = "latest"
+	// BulkMonitorNone unmonitors all volumes and chapters.
+	BulkMonitorNone BulkMonitorPreset = "none"
+)
+
+// ParseBulkMonitorPreset validates a raw bulk monitoring preset string.
+func ParseBulkMonitorPreset(raw string) (BulkMonitorPreset, error) {
+	switch BulkMonitorPreset(strings.ToLower(strings.TrimSpace(raw))) {
+	case "", BulkMonitorNoChange:
+		return BulkMonitorNoChange, nil
+	case BulkMonitorAll:
+		return BulkMonitorAll, nil
+	case BulkMonitorFuture:
+		return BulkMonitorFuture, nil
+	case BulkMonitorMissing:
+		return BulkMonitorMissing, nil
+	case BulkMonitorExisting:
+		return BulkMonitorExisting, nil
+	case BulkMonitorFirst:
+		return BulkMonitorFirst, nil
+	case BulkMonitorLatest:
+		return BulkMonitorLatest, nil
+	case BulkMonitorNone:
+		return BulkMonitorNone, nil
+	default:
+		return "", fmt.Errorf("%w: unsupported monitoring preset %q", ErrInvalidInput, raw)
+	}
+}
+
 // MetadataSource identifies where a canonical chapter row originated.
 type MetadataSource string
 

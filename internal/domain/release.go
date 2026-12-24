@@ -8,36 +8,39 @@ import (
 
 // ParsedRelease captures structured metadata extracted from a torrent/usenet release title or archive filename.
 type ParsedRelease struct {
-	RawTitle       string
-	SeriesTitle    string
-	IsVolumePack   bool
-	IsComplete     bool
-	SeasonNumber   *int
-	VolumeStart    *float64
-	VolumeEnd      *float64
-	ChapterKind    ChapterKind
-	ChapterStart   *float64
-	ChapterEnd     *float64
-	QualityTier    QualityTier
-	LanguageCode   string
-	ScanlatorGroup string
-	FileExtension  string
+	RawTitle         string
+	SeriesTitle      string
+	IsVolumePack     bool
+	IsComplete       bool
+	UsedDashFallback bool
+	SeasonNumber     *int
+	VolumeStart      *float64
+	VolumeEnd        *float64
+	ChapterKind      ChapterKind
+	ChapterStart     *float64
+	ChapterEnd       *float64
+	QualityTier      QualityTier
+	LanguageCode     string
+	ScanlatorGroup   string
+	FileExtension    string
 }
 
 var (
-	releaseExtRE      = regexp.MustCompile(`(?i)\.(cbz|cbr|epub|pdf|zip|rar)$`)
-	bracketTokenRE    = regexp.MustCompile(`\[([^\]]{1,64})\]|\(([^\)]{1,64})\)`)
-	volumeRangeRE     = regexp.MustCompile(`(?i)\b(?:vol(?:umes?|s)?\.?|v|tomes?\.?)\s*(\d+(?:\.\d+)?)\s*[-–—~]\s*(?:vol(?:ume)?\.?|v|tome\.?)?\s*(\d+(?:\.\d+)?)\b`)
-	singleVolumeRE    = regexp.MustCompile(`(?i)\b(?:vol(?:ume)?\.?|v|tome\.?)\s*(\d+(?:\.\d+)?)\b`)
-	chapterRangeRE    = regexp.MustCompile(`(?i)(?:\b(?:ch(?:apters?|s)?\.?|c\.?|ep(?:isodes?)?\.?)|#)\s*(\d+(?:\.\d+)?)\s*[-–—~]\s*(?:ch(?:apter)?\.?|c\.?|#)?\s*(\d+(?:\.\d+)?)\b`)
-	singleChapterRE   = regexp.MustCompile(`(?i)(?:\b(?:ch(?:apter)?\.?|c\.?|ep(?:isode)?\.?)|#)\s*(\d+(?:\.\d+)?)\b`)
-	seasonNumberRE    = regexp.MustCompile(`(?i)\b(?:season|s)\s*(\d+)\b`)
-	completeKeywordRE = regexp.MustCompile(`(?i)\b(?:complete|batch|omnibus|box\s*set)\b`)
-	officialMarkerRE  = regexp.MustCompile(`(?i)\b(?:digital|yen\s*press|seven\s*seas|viz(?:\s*media)?|kodansha|kobo|comixology|kindle|bookwalker|danke-?empire|1r0n|lucaz|azuki|j-novel|square\s*enix|official)\b`)
-	rawMarkerRE       = regexp.MustCompile(`(?i)\b(?:raws?|jp\s*raw|kr\s*raw|cn\s*raw)\b`)
-	formatNoiseRE     = regexp.MustCompile(`(?i)^(?:cbz|cbr|pdf|epub|zip|rar|digital|hq|web|webtoon|web-dl|manga|manhwa|manhua|ongoing|complete|completed|batch|fixed|v\d+|raw|raws|\d{4}|\d{4}-\d{4})$`)
-	trailingSepRE     = regexp.MustCompile(`[\s\-–—_|.]+$`)
-	unbracketedLangRE = regexp.MustCompile(`(?i)\b(spanish|french|german|portuguese|italian|russian|polish|turkish|indonesian|vietnamese|thai|arabic|japanese|korean|chinese|english)\b`)
+	releaseExtRE        = regexp.MustCompile(`(?i)\.(cbz|cbr|epub|pdf|zip|rar)$`)
+	bracketTokenRE      = regexp.MustCompile(`\[([^\]]{1,64})\]|\(([^\)]{1,64})\)`)
+	volumeRangeRE       = regexp.MustCompile(`(?i)\b(?:vol(?:umes?|s)?\.?|v|tomes?\.?)\s*(\d+(?:\.\d+)?)\s*[-–—~]\s*(?:vol(?:ume)?\.?|v|tome\.?)?\s*(\d+(?:\.\d+)?)\b`)
+	singleVolumeRE      = regexp.MustCompile(`(?i)\b(?:vol(?:ume)?\.?|v|tome\.?)\s*(\d+(?:\.\d+)?)\b`)
+	chapterRangeRE      = regexp.MustCompile(`(?i)(?:\b(?:ch(?:apters?|s)?\.?|c\.?|ep(?:isodes?)?\.?)|#)\s*(\d+(?:\.\d+)?)\s*[-–—~]\s*(?:ch(?:apter)?\.?|c\.?|#)?\s*(\d+(?:\.\d+)?)\b`)
+	singleChapterRE     = regexp.MustCompile(`(?i)(?:\b(?:ch(?:apter)?\.?|c\.?|ep(?:isode)?\.?)|#)\s*(\d+(?:\.\d+)?)\b`)
+	dashChapterRangeRE  = regexp.MustCompile(`(?:^|\s)[-–—]\s*(\d+(?:\.\d+)?)\s*[-–—~]\s*(\d+(?:\.\d+)?)(?:\s|$)`)
+	dashSingleChapterRE = regexp.MustCompile(`(?:^|\s)[-–—]\s*(\d+(?:\.\d+)?)(?:\s|$)`)
+	seasonNumberRE      = regexp.MustCompile(`(?i)\b(?:season|s)\s*(\d+)\b`)
+	completeKeywordRE   = regexp.MustCompile(`(?i)\b(?:complete|batch|omnibus|box\s*set)\b`)
+	officialMarkerRE    = regexp.MustCompile(`(?i)\b(?:digital|yen\s*press|seven\s*seas|viz(?:\s*media)?|kodansha|kobo|comixology|kindle|bookwalker|danke-?empire|1r0n|lucaz|azuki|j-novel|square\s*enix|official)\b`)
+	rawMarkerRE         = regexp.MustCompile(`(?i)\b(?:raws?|jp\s*raw|kr\s*raw|cn\s*raw)\b`)
+	formatNoiseRE       = regexp.MustCompile(`(?i)^(?:cbz|cbr|pdf|epub|zip|rar|digital|hq|web|webtoon|web-dl|manga|manhwa|manhua|ongoing|complete|completed|batch|fixed|v\d+|raw|raws|\d{4}|\d{4}-\d{4})$`)
+	trailingSepRE       = regexp.MustCompile(`[\s\-–—_|.]+$`)
+	unbracketedLangRE   = regexp.MustCompile(`(?i)\b(spanish|french|german|portuguese|italian|russian|polish|turkish|indonesian|vietnamese|thai|arabic|japanese|korean|chinese|english)\b`)
 )
 
 // ParseReleaseTitle deterministically extracts series title, volume/chapter ranges, quality tier,
@@ -66,6 +69,12 @@ func ParseReleaseTitle(raw string) ParsedRelease {
 	firstCut = minCut(firstCut, parseVolumeRange(cleaned, &res))
 	firstCut = minCut(firstCut, parseChapterRange(cleaned, &res))
 	firstCut = minCut(firstCut, parseSeasonAndComplete(cleaned, &res))
+	if res.VolumeStart == nil && res.ChapterStart == nil {
+		if dashCut := parseDashChapterFallback(cleaned, &res); dashCut >= 0 {
+			res.UsedDashFallback = true
+			firstCut = minCut(firstCut, dashCut)
+		}
+	}
 	if lang == "" {
 		firstCut = minCut(firstCut, parseUnbracketedLanguage(cleaned, &res))
 	}
@@ -114,7 +123,15 @@ func parseVolumeRange(cleaned string, res *ParsedRelease) int {
 }
 
 func parseChapterRange(cleaned string, res *ParsedRelease) int {
-	if loc := chapterRangeRE.FindStringSubmatchIndex(cleaned); loc != nil {
+	return parseChapterPatterns(cleaned, res, chapterRangeRE, singleChapterRE)
+}
+
+func parseDashChapterFallback(cleaned string, res *ParsedRelease) int {
+	return parseChapterPatterns(cleaned, res, dashChapterRangeRE, dashSingleChapterRE)
+}
+
+func parseChapterPatterns(cleaned string, res *ParsedRelease, rangeRE, singleRE *regexp.Regexp) int {
+	if loc := rangeRE.FindStringSubmatchIndex(cleaned); loc != nil {
 		cStart, err1 := strconv.ParseFloat(cleaned[loc[2]:loc[3]], 64)
 		cEnd, err2 := strconv.ParseFloat(cleaned[loc[4]:loc[5]], 64)
 		if err1 == nil && err2 == nil {
@@ -124,7 +141,7 @@ func parseChapterRange(cleaned string, res *ParsedRelease) int {
 		}
 	}
 
-	if loc := singleChapterRE.FindStringSubmatchIndex(cleaned); loc != nil {
+	if loc := singleRE.FindStringSubmatchIndex(cleaned); loc != nil {
 		if cNum, err := strconv.ParseFloat(cleaned[loc[2]:loc[3]], 64); err == nil {
 			res.ChapterStart = &cNum
 			res.ChapterEnd = &cNum

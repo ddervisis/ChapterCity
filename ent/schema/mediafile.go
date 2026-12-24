@@ -74,6 +74,13 @@ func (MediaFile) Fields() []ent.Field {
 			Nillable(),
 		field.String("release_title").
 			Default(""),
+		field.Int("match_confidence").
+			Default(0).
+			Min(0).
+			Max(100),
+		field.Enum("match_source").
+			Values("unmatched", "filename", "comicinfo", "manual").
+			Default("unmatched"),
 		field.Time("imported_at").
 			Default(time.Now),
 	}

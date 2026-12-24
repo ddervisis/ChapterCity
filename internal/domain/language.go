@@ -2,6 +2,8 @@ package domain
 
 import "strings"
 
+const langCodeUnknown = "und"
+
 var languageAliases = map[string]string{
 	"en":         "en",
 	"eng":        "en",
@@ -41,6 +43,12 @@ var languageAliases = map[string]string{
 	"thai":       "th",
 	"ar":         "ar",
 	"arabic":     "ar",
+	"nl":         "nl",
+	"nld":        "nl",
+	"dut":        "nl",
+	"dutch":      "nl",
+	"und":        langCodeUnknown,
+	"unknown":    langCodeUnknown,
 	"ja":         "ja",
 	"jp":         "ja",
 	"jpn":        "ja",
@@ -84,4 +92,53 @@ func LookupLanguageAlias(token string) (string, bool) {
 	mapped, ok := languageAliases[key]
 
 	return mapped, ok
+}
+
+// LanguageOption pairs a canonical BCP-47 language code with its human-readable label.
+type LanguageOption struct {
+	Code  string
+	Label string
+}
+
+// SupportedLanguages returns the curated 18-language catalog for the Select Language dialog
+// (Unknown first, followed alphabetically by 17 common comic/manga languages).
+func SupportedLanguages() []LanguageOption {
+	return []LanguageOption{
+		{Code: langCodeUnknown, Label: "Unknown"},
+		{Code: "ar", Label: "Arabic"},
+		{Code: "zh", Label: "Chinese"},
+		{Code: "nl", Label: "Dutch"},
+		{Code: "en", Label: "English"},
+		{Code: "fr", Label: "French"},
+		{Code: "de", Label: "German"},
+		{Code: "id", Label: "Indonesian"},
+		{Code: "it", Label: "Italian"},
+		{Code: "ja", Label: "Japanese"},
+		{Code: "ko", Label: "Korean"},
+		{Code: "pl", Label: "Polish"},
+		{Code: "pt", Label: "Portuguese"},
+		{Code: "ru", Label: "Russian"},
+		{Code: "es", Label: "Spanish"},
+		{Code: "th", Label: "Thai"},
+		{Code: "tr", Label: "Turkish"},
+		{Code: "vi", Label: "Vietnamese"},
+	}
+}
+
+// LanguageLabel converts a stored BCP-47 tag (e.g. "en", "zh-Hans", "und") into a display label.
+func LanguageLabel(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "Unknown"
+	}
+
+	norm := strings.ToLower(NormalizeLanguage(trimmed))
+	base, _, _ := strings.Cut(norm, "-")
+	for _, opt := range SupportedLanguages() {
+		if opt.Code == norm || opt.Code == base {
+			return opt.Label
+		}
+	}
+
+	return strings.ToUpper(trimmed)
 }

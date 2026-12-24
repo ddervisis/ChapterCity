@@ -77,7 +77,7 @@ A named top-level collection mapped to a folder on disk (e.g., `Manga -> /manga`
   - Represents an actual archive file on disk inside a Library root.
   - `series_id` (FK -> `Series`), `relative_path` (unique per series, relative to `Library.root_path`), `file_format` (`cbz | cbr | epub | pdf`), `size_bytes` (`int64`), `page_count` (`int`).
   - `quality_tier` (`official_digital_volume | scanlator_volume | official_digital_chapter | direct_web_chapter | raw_volume | raw_chapter`), `language_code` (BCP-47), `scanlator_group` (`string`), `is_volume_pack` (`bool`), `volume_number` (`nullable float64`), `chapter_start` (`nullable float64`), `chapter_end` (`nullable float64`).
-  - `release_title` (original grabbed release name), `imported_at` (`time`).
+  - `release_title` (original grabbed release name), `match_confidence` (`0..100`), `match_source` (`unmatched | filename | comicinfo | manual`), `imported_at` (`time`).
 
 ### 2.5 Indexers, Download Clients, Activity & System
 - **`Indexer`**:

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -108,10 +109,10 @@ func (a *Aggregator) ResolveSeries(ctx context.Context, req ResolveRequest) (*Re
 	}
 
 	mdChapters := a.fetchMangaDexChapters(ctx, mdManga, req.AllowNSFW)
-	muChapters := a.fetchMangaUpdatesChapters(ctx, muSeries)
+	muDates := a.fetchMangaUpdatesReleaseDates(ctx, muSeries)
 
-	mergedChapters := MergeCanonicalChapters(mdChapters, muChapters)
-	volumes := buildCanonicalVolumes(mergedChapters, muSeries)
+	mergedChapters := BuildCanonicalChapterList(alMedia, mdManga, muSeries, muDates, mdChapters)
+	volumes := buildCanonicalVolumes(alMedia, mdManga, muSeries, mergedChapters)
 
 	return buildResolvedSeries(alMedia, mdManga, muSeries, volumes, mergedChapters), nil
 }
@@ -193,19 +194,90 @@ func (a *Aggregator) fetchMangaDexChapters(ctx context.Context, mdManga *MangaDe
 	return chapters
 }
 
-func (a *Aggregator) fetchMangaUpdatesChapters(ctx context.Context, muSeries *MangaUpdatesSeries) []CanonicalChapter {
-	if muSeries == nil {
+func (a *Aggregator) fetchMangaUpdatesReleaseDates(ctx context.Context, muSeries *MangaUpdatesSeries) map[float64]time.Time {
+	if muSeries == nil || a.mu == nil {
 		return nil
 	}
 
-	var dates map[float64]time.Time
-	if a.mu != nil {
-		var err error
-		dates, err = a.mu.FetchReleaseDates(ctx, muSeries.Title, muSeries.ID)
-		a.logSearchErr("mangaupdates-releases", err)
+	dates, err := a.mu.FetchReleaseDates(ctx, muSeries.Title, muSeries.ID)
+	a.logSearchErr("mangaupdates-releases", err)
+
+	return dates
+}
+
+// BuildCanonicalChapterList constructs a contiguous 1..N main chapter skeleton from authoritative
+// counts (AniList.Chapters, MangaUpdates.LatestChapter, MangaDex.LastChapter, and max feed chapter)
+// enriched with MangaUpdates scanlator dates and MangaDex titles/volume assignments/decimal specials.
+func BuildCanonicalChapterList(
+	al *AniListMedia,
+	md *MangaDexManga,
+	mu *MangaUpdatesSeries,
+	muDates map[float64]time.Time,
+	mdChapters []CanonicalChapter,
+) []CanonicalChapter {
+	maxCh := computeAuthoritativeChapterCount(al, md, mu, mdChapters)
+	base := synthesizeContiguousChapters(maxCh, muDates)
+
+	// Merge MangaDex enrichment first so titles/volumes/release dates and .5/specials enrich 1..N without leaving holes.
+	return MergeCanonicalChapters(mdChapters, base)
+}
+
+func computeAuthoritativeChapterCount(al *AniListMedia, md *MangaDexManga, mu *MangaUpdatesSeries, mdChapters []CanonicalChapter) int {
+	n := 0
+	if al != nil && al.Chapters != nil && *al.Chapters > n {
+		n = *al.Chapters
+	}
+	if mu != nil && mu.LatestChapter > n {
+		n = mu.LatestChapter
+	}
+	if md != nil {
+		if parsed := parseFloorPositiveInt(md.LastChapter); parsed > n {
+			n = parsed
+		}
+	}
+	for _, ch := range mdChapters {
+		if ch.Kind == domain.ChapterKindMain {
+			if floored := int(math.Floor(ch.NumberNumeric)); floored > n {
+				n = floored
+			}
+		}
 	}
 
-	return muSeries.SynthesizeChapters(dates)
+	return min(n, maxSynthesizedMUChapters)
+}
+
+func synthesizeContiguousChapters(count int, releaseDates map[float64]time.Time) []CanonicalChapter {
+	if count <= 0 {
+		return nil
+	}
+
+	out := make([]CanonicalChapter, 0, count)
+	for i := 1; i <= count; i++ {
+		num := float64(i)
+		var releasedAt *time.Time
+		if ts, ok := releaseDates[num]; ok {
+			t := ts
+			releasedAt = &t
+		}
+		out = append(out, CanonicalChapter{
+			Kind:          domain.ChapterKindMain,
+			NumberNumeric: num,
+			NumberDisplay: domain.FormatChapterNumber(num),
+			ReleasedAt:    releasedAt,
+			Source:        domain.MetadataSourceMangaUpdates,
+		})
+	}
+
+	return out
+}
+
+func parseFloorPositiveInt(raw string) int {
+	v, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v < 1 {
+		return 0
+	}
+
+	return int(math.Floor(v))
 }
 
 // MergeCanonicalChapters merges chapter lists in strict authority order (earlier slices take precedence)
@@ -382,6 +454,10 @@ func (m *searchMerger) findByTitles(titles ...string) int {
 
 func (m *searchMerger) addAniList(item AniListMedia) {
 	id := item.ID
+	latest := ""
+	if item.Chapters != nil && *item.Chapters > 0 {
+		latest = strconv.Itoa(*item.Chapters)
+	}
 	res := SearchResult{
 		AniListID:       &id,
 		MALID:           item.IDMal,
@@ -401,6 +477,7 @@ func (m *searchMerger) addAniList(item AniListMedia) {
 		Authors:         item.Authors,
 		Artists:         item.Artists,
 		AniListScore:    item.AverageScore,
+		LatestChapter:   latest,
 		Sources:         []string{"anilist"},
 	}
 
@@ -525,31 +602,23 @@ func appendUnique(slice []string, val string) []string {
 	return append(slice, val)
 }
 
-func buildCanonicalVolumes(chapters []CanonicalChapter, mu *MangaUpdatesSeries) []CanonicalVolume {
+func buildCanonicalVolumes(al *AniListMedia, md *MangaDexManga, mu *MangaUpdatesSeries, chapters []CanonicalChapter) []CanonicalVolume {
 	volMap := make(map[float64]CanonicalVolume)
+	maxVol := computeAuthoritativeVolumeCount(al, md, mu)
 
 	for _, ch := range chapters {
 		if ch.VolumeNumber == nil {
 			continue
 		}
 		v := *ch.VolumeNumber
-		if _, ok := volMap[v]; !ok {
-			volMap[v] = CanonicalVolume{
-				VolumeNumber:  v,
-				VolumeDisplay: domain.FormatChapterNumber(v),
-			}
-		}
+		maxVol = max(maxVol, int(math.Floor(v)))
+		volMap[v] = CanonicalVolume{VolumeNumber: v, VolumeDisplay: domain.FormatChapterNumber(v)}
 	}
 
-	if mu != nil && mu.TotalVolumes > 0 {
-		for i := 1; i <= min(mu.TotalVolumes, 200); i++ {
-			v := float64(i)
-			if _, ok := volMap[v]; !ok {
-				volMap[v] = CanonicalVolume{
-					VolumeNumber:  v,
-					VolumeDisplay: domain.FormatChapterNumber(v),
-				}
-			}
+	for i := 1; i <= min(maxVol, 200); i++ {
+		v := float64(i)
+		if _, ok := volMap[v]; !ok {
+			volMap[v] = CanonicalVolume{VolumeNumber: v, VolumeDisplay: domain.FormatChapterNumber(v)}
 		}
 	}
 
@@ -562,6 +631,21 @@ func buildCanonicalVolumes(chapters []CanonicalChapter, mu *MangaUpdatesSeries) 
 	})
 
 	return out
+}
+
+func computeAuthoritativeVolumeCount(al *AniListMedia, md *MangaDexManga, mu *MangaUpdatesSeries) int {
+	n := 0
+	if al != nil && al.Volumes != nil {
+		n = max(n, *al.Volumes)
+	}
+	if mu != nil {
+		n = max(n, mu.TotalVolumes)
+	}
+	if md != nil {
+		n = max(n, parseFloorPositiveInt(md.LastVolume))
+	}
+
+	return n
 }
 
 func buildResolvedSeries(al *AniListMedia, md *MangaDexManga, mu *MangaUpdatesSeries, volumes []CanonicalVolume, chapters []CanonicalChapter) *ResolvedSeries {

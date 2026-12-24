@@ -15,7 +15,7 @@ import (
 const (
 	keyTitle        = "title"
 	keyStatus       = "status"
-	ch1EnglishTitle = "The Journey's End"
+	ch1EnglishTitle = "The First Bell"
 )
 
 func newMockMetadataServers(t *testing.T) (alSrv, mdSrv, muSrv *httptest.Server) {
@@ -30,13 +30,13 @@ func newMockMetadataServers(t *testing.T) (alSrv, mdSrv, muSrv *httptest.Server)
 
 		media := []map[string]any{
 			{
-				"id":              118586,
-				"idMal":           126287,
-				keyTitle:          map[string]string{"english": "Frieren: Beyond Journey's End", "romaji": "Sousou no Frieren", "native": "葬送のフリーレン"},
+				"id":              100001,
+				"idMal":           200001,
+				keyTitle:          map[string]string{"english": "Starlight Almanac: Paper Moon", "romaji": "Hoshikage no Kiroku", "native": "星影の記録"},
 				"countryOfOrigin": "JP",
 				keyStatus:         "RELEASING",
-				"description":     "After defeating the Demon King.<br>A new journey begins.",
-				"coverImage":      map[string]string{"extraLarge": "https://cdn.example.com/frieren.jpg"},
+				"description":     "Across the harbor.<br>A new journey begins.",
+				"coverImage":      map[string]string{"extraLarge": "https://cdn.example.com/starlight.jpg"},
 				"startDate":       map[string]int{"year": 2020, "month": 4, "day": 28},
 				"isAdult":         false,
 				"genres":          []string{"Adventure", "Fantasy"},
@@ -46,7 +46,7 @@ func newMockMetadataServers(t *testing.T) (alSrv, mdSrv, muSrv *httptest.Server)
 		if includeAdult {
 			media = append(media, map[string]any{
 				"id":              999999,
-				keyTitle:          map[string]string{"english": "Adult Title"},
+				keyTitle:          map[string]string{"english": "Adult Sample Title"},
 				"countryOfOrigin": "JP",
 				keyStatus:         "FINISHED",
 				"isAdult":         true,
@@ -63,10 +63,10 @@ func newMockMetadataServers(t *testing.T) (alSrv, mdSrv, muSrv *httptest.Server)
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"data": []map[string]any{
 				{
-					"id": "md-frieren-uuid",
+					"id": "md-sample-uuid",
 					"attributes": map[string]any{
-						keyTitle:           map[string]string{"en": "Frieren: Beyond Journey's End"},
-						"links":            map[string]string{"al": "118586"},
+						keyTitle:           map[string]string{"en": "Starlight Almanac: Paper Moon"},
+						"links":            map[string]string{"al": "100001"},
 						"originalLanguage": "ja",
 						"lastChapter":      "130",
 						keyStatus:          "ongoing",
@@ -84,15 +84,15 @@ func newMockMetadataServers(t *testing.T) (alSrv, mdSrv, muSrv *httptest.Server)
 				"results": []map[string]any{
 					{
 						"record":   map[string]any{"chapter": "3", "release_date": "2024-06-15"},
-						"metadata": map[string]any{"series": map[string]any{"series_id": 165944}},
+						"metadata": map[string]any{"series": map[string]any{"series_id": 300001}},
 					},
 				},
 			})
 			return
 		}
 		record := map[string]any{
-			"series_id":      165944,
-			keyTitle:         "Sousou no Frieren",
+			"series_id":      300001,
+			keyTitle:         "Hoshikage no Kiroku",
 			"type":           "Manga",
 			"year":           "2020",
 			keyStatus:        "13 Volumes (Ongoing)",
@@ -120,7 +120,7 @@ func TestAggregatorSearchMergesSourcesAndRespectsNSFW(t *testing.T) {
 		nil,
 	)
 
-	sfwResults, err := agg.Search(t.Context(), "Frieren", metadata.SearchOptions{AllowNSFW: false, Limit: 10})
+	sfwResults, err := agg.Search(t.Context(), "Starlight", metadata.SearchOptions{AllowNSFW: false, Limit: 10})
 	if err != nil {
 		t.Fatalf("Search(SFW): %v", err)
 	}
@@ -128,11 +128,11 @@ func TestAggregatorSearchMergesSourcesAndRespectsNSFW(t *testing.T) {
 		t.Fatalf("len(sfwResults) = %d, want 1 merged result", len(sfwResults))
 	}
 	r := sfwResults[0]
-	if r.AniListID == nil || *r.AniListID != 118586 || r.MangaDexID != "md-frieren-uuid" || r.MangaUpdatesID == nil || *r.MangaUpdatesID != 165944 {
+	if r.AniListID == nil || *r.AniListID != 100001 || r.MangaDexID != "md-sample-uuid" || r.MangaUpdatesID == nil || *r.MangaUpdatesID != 300001 {
 		t.Fatalf("unexpected merged IDs: %+v", r)
 	}
 
-	nsfwResults, err := agg.Search(t.Context(), "Frieren", metadata.SearchOptions{AllowNSFW: true, Limit: 10})
+	nsfwResults, err := agg.Search(t.Context(), "Starlight", metadata.SearchOptions{AllowNSFW: true, Limit: 10})
 	if err != nil {
 		t.Fatalf("Search(NSFW): %v", err)
 	}
@@ -216,7 +216,7 @@ func TestMangaUpdatesFetchReleaseDates(t *testing.T) {
 	_, _, muSrv := newMockMetadataServers(t)
 	client := metadata.NewMangaUpdatesClient(muSrv.URL, muSrv.Client())
 
-	dates, err := client.FetchReleaseDates(t.Context(), "Sousou no Frieren", 165944)
+	dates, err := client.FetchReleaseDates(t.Context(), "Hoshikage no Kiroku", 300001)
 	if err != nil {
 		t.Fatalf("FetchReleaseDates: %v", err)
 	}
@@ -225,9 +225,55 @@ func TestMangaUpdatesFetchReleaseDates(t *testing.T) {
 		t.Fatalf("chapter 3 release date = %v (ok=%v), want 2024-06-15", got, ok)
 	}
 
-	muSeries := metadata.MangaUpdatesSeries{ID: 165944, Title: "Sousou no Frieren", LatestChapter: 3}
+	muSeries := metadata.MangaUpdatesSeries{ID: 300001, Title: "Hoshikage no Kiroku", LatestChapter: 3}
 	chs := muSeries.SynthesizeChapters(dates)
 	if len(chs) != 3 || chs[2].ReleasedAt == nil || chs[2].ReleasedAt.Format("2006-01-02") != "2024-06-15" {
 		t.Fatalf("SynthesizeChapters(dates) ch3 = %+v", chs)
+	}
+}
+
+func TestBuildCanonicalChapterListContiguousWithSparseMangaDexEnrichment(t *testing.T) {
+	t.Parallel()
+
+	alChapters := 10
+	alVolumes := 2
+	vol1 := 1.0
+	vol2 := 2.0
+	d1 := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+
+	al := &metadata.AniListMedia{ID: 1, Chapters: &alChapters, Volumes: &alVolumes}
+	md := &metadata.MangaDexManga{ID: "md-1", LastChapter: "8"}
+	mu := &metadata.MangaUpdatesSeries{ID: 100, LatestChapter: 9, TotalVolumes: 2}
+
+	// Sparse MangaDex feed missing chapters 2..7, plus decimal 8.5 and Prologue.
+	mdFeed := []metadata.CanonicalChapter{
+		{Kind: domain.ChapterKindPrologue, NumberNumeric: 0, NumberDisplay: "Prologue", Title: "Intro", Language: "en", Source: domain.MetadataSourceMangaDex},
+		{Kind: domain.ChapterKindMain, NumberNumeric: 1, NumberDisplay: "1", VolumeNumber: &vol1, VolumeDisplay: "1", Title: ch1EnglishTitle, Language: "en", ReleasedAt: &d1, Source: domain.MetadataSourceMangaDex},
+		{Kind: domain.ChapterKindMain, NumberNumeric: 8, NumberDisplay: "8", VolumeNumber: &vol2, VolumeDisplay: "2", Title: "Midpoint", Language: "en", Source: domain.MetadataSourceMangaDex},
+		{Kind: domain.ChapterKindMain, NumberNumeric: 8.5, NumberDisplay: "8.5", VolumeNumber: &vol2, VolumeDisplay: "2", Title: "Bonus", Language: "en", Source: domain.MetadataSourceMangaDex},
+	}
+
+	got := metadata.BuildCanonicalChapterList(al, md, mu, nil, mdFeed)
+	// Expect Prologue + contiguous 1..10 + 8.5 = 12 total chapters with zero gaps.
+	if len(got) != 12 {
+		t.Fatalf("len(BuildCanonicalChapterList) = %d, want 12 (Prologue + 1..10 + 8.5)", len(got))
+	}
+
+	byNum := make(map[float64]metadata.CanonicalChapter, len(got))
+	for _, ch := range got {
+		if ch.Kind == domain.ChapterKindMain {
+			byNum[ch.NumberNumeric] = ch
+		}
+	}
+	for i := 1; i <= 10; i++ {
+		if _, ok := byNum[float64(i)]; !ok {
+			t.Fatalf("missing contiguous chapter %d in canonical list", i)
+		}
+	}
+	if byNum[1].Title != ch1EnglishTitle || byNum[1].VolumeDisplay != "1" {
+		t.Fatalf("chapter 1 lost MangaDex enrichment: %+v", byNum[1])
+	}
+	if byNum[8.5].Title != "Bonus" {
+		t.Fatalf("chapter 8.5 missing: %+v", byNum[8.5])
 	}
 }

@@ -31,7 +31,7 @@ func TestPreMigrationBackupCreatedOnUpgrade(t *testing.T) {
 		"20261223220109_init_auth_settings.sql": {
 			Data: []byte("-- +goose Up\nSELECT 1;\n-- +goose Down\nSELECT 1;\n"),
 		},
-		"20261224000001_test_upgrade.sql": {
+		"20990101000001_test_upgrade.sql": {
 			Data: []byte("-- +goose Up\nCREATE TABLE test_upgrade (id INTEGER PRIMARY KEY);\n-- +goose Down\nDROP TABLE test_upgrade;\n"),
 		},
 	}
