@@ -1,0 +1,13 @@
+# Example Next.js __NEXT_DATA__ YAML definition (ADR 0009).
+# Copy or edit in Settings -> Indexers to target a Next.js scanlator site.
+schema_version: 1
+id: example-nextjs
+name: Example Next.js JSON Template
+base_url: https://nextjs.example
+preset: nextjs_json
+language: en
+rate_limit_ms: 800
+use_flaresolverr: false
+pages:
+  image_headers:
+    Referer: "{{chapter_url}}"

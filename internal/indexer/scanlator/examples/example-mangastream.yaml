@@ -1,0 +1,13 @@
+# Example MangaStream / Themesia YAML definition (ADR 0009).
+# Copy or edit in Settings -> Indexers to target any MangaStream-based site.
+schema_version: 1
+id: example-mangastream
+name: Example MangaStream Template
+base_url: https://mangastream.example
+preset: mangastream
+language: en
+rate_limit_ms: 800
+use_flaresolverr: false
+pages:
+  image_headers:
+    Referer: "{{chapter_url}}"

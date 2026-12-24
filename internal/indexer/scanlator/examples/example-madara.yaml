@@ -1,0 +1,13 @@
+# Example Madara / WP-Manga YAML definition (ADR 0009).
+# Copy or edit in Settings -> Indexers to target any Madara-based site.
+schema_version: 1
+id: example-madara
+name: Example Madara Template
+base_url: https://madara.example
+preset: madara
+language: en
+rate_limit_ms: 800
+use_flaresolverr: false
+pages:
+  image_headers:
+    Referer: "{{chapter_url}}"
