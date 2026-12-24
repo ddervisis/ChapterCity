@@ -1,0 +1,145 @@
+package pages
+
+import (
+	"github.com/ddervisis/ChapterCity/web/templates/components"
+	"github.com/ddervisis/ChapterCity/web/templates/layouts"
+	"github.com/ddervisis/ChapterCity/web/templates/view"
+)
+
+// TasksPage renders System -> Tasks (/system/tasks) with Scheduled Tasks and live-polled Command Queue.
+templ TasksPage(meta view.PageMeta, data view.TasksPageView) {
+	@layouts.AppShell(meta) {
+		<section class="flex w-full flex-col gap-6 p-4 md:p-6">
+			<div class="surface rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
+				<p class="eyebrow text-ink">System</p>
+				<h1 class="mt-1 font-display text-3xl font-black text-ink">Tasks &amp; Command Queue</h1>
+				<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
+					Durable SQLite background workers across metadata, indexer, and library lanes. Trigger any scheduled job on demand.
+				</p>
+			</div>
+			@TasksContentFragment(data)
+		</section>
+	}
+}
+
+// TasksContentFragment renders the live-polling tasks + recent command history panel.
+templ TasksContentFragment(data view.TasksPageView) {
+	<div
+		id="tasks-panel"
+		if data.HasActive {
+			hx-get="/system/tasks"
+			hx-trigger="every 3s"
+			hx-swap="outerHTML"
+		}
+		class="flex flex-col gap-6"
+	>
+		<section class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
+			<div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-line pb-3">
+				<h2 class="font-display text-xl font-black text-ink">Scheduled Tasks</h2>
+				if data.HasActive {
+					<span class="inline-flex items-center gap-1.5 rounded-full border border-ink bg-butter px-2.5 py-0.5 font-display text-[11px] font-black text-ink">
+						<span class="size-2 animate-pulse rounded-full bg-ink" aria-hidden="true"></span>
+						<span>Running…</span>
+					</span>
+				} else {
+					<span class="chip">Idle</span>
+				}
+			</div>
+			<div class="mt-4 overflow-x-auto rounded-xl border-2 border-ink bg-paper">
+				<table class="w-full border-collapse text-left text-xs">
+					<thead>
+						<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
+							<th class="px-3.5 py-2.5">Task</th>
+							<th class="px-3 py-2.5">Interval</th>
+							<th class="px-3 py-2.5">Last Execution</th>
+							<th class="px-3 py-2.5">Duration</th>
+							<th class="px-3 py-2.5">Next Execution</th>
+							<th class="w-28 px-3.5 py-2.5 text-right">Action</th>
+						</tr>
+					</thead>
+					<tbody class="divide-y divide-line">
+						for _, t := range data.ScheduledTasks {
+							<tr class="hover:bg-paper-soft">
+								<td class="px-3.5 py-2.5 font-display font-black text-ink">{ t.Name }</td>
+								<td class="px-3 py-2.5 font-bold text-ink-soft">{ t.IntervalLabel }</td>
+								<td class="px-3 py-2.5 font-mono text-[11px] font-semibold text-muted">{ t.LastExecutionAt }</td>
+								<td class="px-3 py-2.5 font-mono text-[11px] font-bold tabular-nums text-ink-soft">{ t.LastDuration }</td>
+								<td class="px-3 py-2.5 font-mono text-[11px] font-semibold text-muted">{ t.NextExecutionAt }</td>
+								<td class="px-3.5 py-2 text-right">
+									<form method="post" action="/system/tasks/run" hx-post="/system/tasks/run" hx-target="#tasks-panel" hx-swap="outerHTML" class="inline-block">
+										<input type="hidden" name="task" value={ t.Name }/>
+										<button type="submit" class="cap min-h-8 bg-paper-soft px-3 text-[11px] text-ink hover:bg-powder-soft">
+											Run Now
+										</button>
+									</form>
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		</section>
+		<section class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
+			<h2 class="border-b-2 border-line pb-3 font-display text-xl font-black text-ink">Command Queue History</h2>
+			if len(data.RecentCommands) == 0 {
+				<p class="mt-4 text-xs font-semibold text-muted">No commands have executed yet.</p>
+			} else {
+				<div class="mt-4 overflow-x-auto rounded-xl border-2 border-ink bg-paper">
+					<table class="w-full border-collapse text-left text-xs">
+						<thead>
+							<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
+								<th class="px-3.5 py-2.5">Command</th>
+								<th class="px-3 py-2.5">Lane</th>
+								<th class="px-3 py-2.5">Status</th>
+								<th class="px-3 py-2.5">Message</th>
+								<th class="px-3 py-2.5 whitespace-nowrap">Queued</th>
+								<th class="px-3.5 py-2.5 whitespace-nowrap">Ended</th>
+							</tr>
+						</thead>
+						<tbody class="divide-y divide-line">
+							for _, cmd := range data.RecentCommands {
+								<tr class="hover:bg-paper-soft">
+									<td class="px-3.5 py-2.5 font-display font-black text-ink">{ cmd.Name }</td>
+									<td class="px-3 py-2.5"><span class="chip uppercase">{ cmd.Lane }</span></td>
+									<td class="px-3 py-2.5 whitespace-nowrap">
+										<span class={ commandStatusClass(cmd.Status) }>{ cmd.Status }</span>
+									</td>
+									<td class="max-w-md px-3 py-2.5 font-semibold break-words text-ink-soft">
+										if cmd.Message != "" {
+											{ cmd.Message }
+										} else {
+											—
+										}
+									</td>
+									<td class="px-3 py-2.5 font-mono text-[11px] whitespace-nowrap text-muted">{ cmd.CreatedAt }</td>
+									<td class="px-3.5 py-2.5 font-mono text-[11px] whitespace-nowrap text-muted">{ cmd.EndedAt }</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+		</section>
+	</div>
+}
+
+// TasksSwapResponse swaps #tasks-panel and emits a bottom-left toast when triggering Run Now via HTMX.
+templ TasksSwapResponse(data view.TasksPageView, toastMsg string) {
+	@TasksContentFragment(data)
+	if toastMsg != "" {
+		@components.ToastOOB(toastMsg)
+	}
+}
+
+func commandStatusClass(status string) string {
+	switch status {
+	case "completed":
+		return "rounded-full border border-ink bg-leaf-soft px-2.5 py-0.5 font-display text-[10px] font-black text-ink uppercase"
+	case "started", "queued":
+		return "rounded-full border border-ink bg-butter px-2.5 py-0.5 font-display text-[10px] font-black text-ink uppercase"
+	case "failed", "aborted":
+		return "rounded-full border border-ink bg-candy-soft px-2.5 py-0.5 font-display text-[10px] font-black text-danger uppercase"
+	default:
+		return "chip uppercase"
+	}
+}

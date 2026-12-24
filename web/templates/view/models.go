@@ -119,6 +119,8 @@ type ReleaseProfileView struct {
 	MustContain        []string
 	MustNotContain     []string
 	PreferProtocol     string
+	MinSizeMB          int
+	MaxSizeMB          int
 }
 
 // ProfilesPageView backs Settings -> Profiles.
@@ -383,4 +385,119 @@ type SeriesDetailView struct {
 	OwnedChapters      int
 	TotalChapters      int
 	MissingMonitored   int
+}
+
+// ScheduledTaskView represents one periodic task row on System -> Tasks.
+type ScheduledTaskView struct {
+	Name            string
+	IntervalLabel   string
+	LastExecutionAt string
+	LastDuration    string
+	NextExecutionAt string
+}
+
+// CommandRowView represents one durable SQLite Command Queue entry on System -> Tasks.
+type CommandRowView struct {
+	ID        string
+	Name      string
+	Lane      string
+	Status    string
+	Message   string
+	CreatedAt string
+	EndedAt   string
+}
+
+// TasksPageView backs System -> Tasks (/system/tasks).
+type TasksPageView struct {
+	HasActive      bool
+	ScheduledTasks []ScheduledTaskView
+	RecentCommands []CommandRowView
+}
+
+// IndexerRowView represents one configured Indexer on Settings -> Indexers.
+type IndexerRowView struct {
+	ID                      string
+	Name                    string
+	Kind                    string
+	KindLabel               string
+	DefinitionID            string
+	BaseURL                 string
+	HasAPIKey               bool
+	CategoriesCSV           string
+	Enabled                 bool
+	EnableRSS               bool
+	EnableInteractiveSearch bool
+	EnableAutoSearch        bool
+	RateLimitRPM            int
+	Priority                int
+	UseFlareSolverr         bool
+	LastError               string
+	LastCheckedAt           string
+}
+
+// YAMLDefinitionView represents one loaded scanlator YAML definition (custom > synced > embedded).
+type YAMLDefinitionView struct {
+	ID              string
+	Name            string
+	BaseURL         string
+	Preset          string
+	Language        string
+	Tier            string // "custom" | "synced" | "embedded"
+	RateLimitMS     int
+	UseFlareSolverr bool
+	HasIndexer      bool
+	RawYAML         string
+}
+
+// ScraperTestView holds the live Test Scraper output for a YAML definition.
+type ScraperTestView struct {
+	DefinitionID   string
+	DefinitionName string
+	Query          string
+	SeriesHits     []string
+	SampleChapters []string
+	SamplePages    int
+	Error          string
+}
+
+// IndexersPageView backs Settings -> Indexers (/settings/indexers).
+type IndexersPageView struct {
+	FlareSolverrURL   string
+	SourceManifestURL string
+	Indexers          []IndexerRowView
+	Definitions       []YAMLDefinitionView
+	NewYAMLTemplate   string
+}
+
+// SearchCandidateView displays one Decision-Engine-scored release inside the Interactive Search dialog.
+type SearchCandidateView struct {
+	GUID           string
+	Title          string
+	IndexerName    string
+	Protocol       string
+	DownloadURL    string
+	InfoURL        string
+	Coverage       string
+	QualityTier    string
+	QualityLabel   string
+	LanguageLabel  string
+	LanguageCode   string
+	ScanlatorGroup string
+	SizeLabel      string
+	Seeders        int
+	PageCount      int
+	Score          int
+	Accepted       bool
+	Rejections     []string
+}
+
+// InteractiveSearchView backs the Interactive Search modal table for Series, Volume, or Chapter.
+type InteractiveSearchView struct {
+	SeriesID        string
+	ChapterID       string
+	SeriesTitle     string
+	TargetLabel     string
+	EnabledIndexers int
+	Candidates      []SearchCandidateView
+	Warnings        []string
 }

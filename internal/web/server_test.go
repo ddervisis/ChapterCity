@@ -16,10 +16,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ddervisis/ChapterCity/internal/acquisition"
 	"github.com/ddervisis/ChapterCity/internal/auth"
 	"github.com/ddervisis/ChapterCity/internal/config"
+	ccrypto "github.com/ddervisis/ChapterCity/internal/crypto"
 	"github.com/ddervisis/ChapterCity/internal/db"
 	"github.com/ddervisis/ChapterCity/internal/domain"
+	"github.com/ddervisis/ChapterCity/internal/jobs"
 	"github.com/ddervisis/ChapterCity/internal/library"
 	"github.com/ddervisis/ChapterCity/internal/media"
 	"github.com/ddervisis/ChapterCity/internal/metadata"
@@ -98,8 +101,35 @@ func newTestServerWithMeta(t *testing.T, method domain.AuthMethod, healthErr err
 		t.Fatalf("library.NewService: %v", err)
 	}
 
+	key, err := ccrypto.LoadOrGenerateKey(dir, "")
+	if err != nil {
+		t.Fatalf("LoadOrGenerateKey: %v", err)
+	}
+	cipher, err := ccrypto.NewCipher(key)
+	if err != nil {
+		t.Fatalf("NewCipher: %v", err)
+	}
+
+	taskQueue, err := jobs.NewQueue(t.Context(), store, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("jobs.NewQueue: %v", err)
+	}
+	acqSvc, err := acquisition.NewService(store, cipher, dir, &http.Client{}, &http.Client{}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("acquisition.NewService: %v", err)
+	}
+
 	logger := slog.New(slog.DiscardHandler)
-	srv := web.NewServer(cfg, logger, authSvc, stubHealth{err: healthErr}, libSvc, covers)
+	srv := web.NewServer(web.ServerDeps{
+		Config:      cfg,
+		Logger:      logger,
+		Auth:        authSvc,
+		Health:      stubHealth{err: healthErr},
+		Library:     libSvc,
+		Covers:      covers,
+		Tasks:       taskQueue,
+		Acquisition: acqSvc,
+	})
 
 	return srv, cfg, authSvc, libSvc
 }
@@ -840,6 +870,8 @@ const (
 	testColStatus        = "status"
 	testFormReturnTo     = "return_to"
 	testFormAction       = "action"
+	testFormName         = "name"
+	testBoolTrue         = "true"
 )
 
 func assertTableOptionsFlow(t *testing.T, srv *web.Server, seriesPath string) {
@@ -939,5 +971,121 @@ func assertTableOptionsCookieAndReset(t *testing.T, srv *web.Server, seriesPath 
 	resetCookies := resetRec.Result().Cookies()
 	if len(resetCookies) == 0 || !strings.Contains(resetCookies[0].Value, "pages:0") || !strings.Contains(resetCookies[0].Value, "source:1") {
 		t.Fatalf("reset cookie unexpected: %+v", resetCookies)
+	}
+}
+
+func TestM3TasksIndexersYAMLAndInteractiveSearch(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	srv, _, _, libSvc := newTestServerWithMeta(t, domain.AuthNone, nil, newSampleStubMeta())
+
+	// System -> Tasks renders seeded scheduled tasks and allows HTMX Run Now.
+	assertGETContains(t, srv, "/system/tasks", "Tasks &amp; Command Queue", "RssSync", "SyncDefinitions")
+	runForm := url.Values{"task": {"CheckHealth"}}
+	runReq := httptest.NewRequestWithContext(ctx, http.MethodPost, "/system/tasks/run", strings.NewReader(runForm.Encode()))
+	runReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	runReq.Header.Set("HX-Request", "true")
+	runReq.Header.Set("Sec-Fetch-Site", "same-origin")
+	runRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(runRec, runReq)
+	if runRec.Code != http.StatusOK || !strings.Contains(runRec.Body.String(), "Task CheckHealth queued.") {
+		t.Fatalf("POST /system/tasks/run = %d, unexpected body", runRec.Code)
+	}
+
+	// Mock direct scanlator site for live YAML Test Scraper & Interactive Search.
+	scanSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			_, _ = w.Write([]byte(`<div class="listupd"><div class="bs"><div class="bsx"><a href="/s/starlight" title="Starlight Almanac"></a></div></div></div>`))
+		case "/s/starlight":
+			_, _ = w.Write([]byte(`<ul id="chapterlist"><li data-num="1"><a href="/c/1"><span class="chapternum">Chapter 1</span></a></li></ul>`))
+		case "/c/1":
+			_, _ = w.Write([]byte(`<div id="readerarea"><img data-src="/p1.webp"/><img data-src="/p2.webp"/></div>`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(scanSrv.Close)
+
+	// Settings -> Indexers: save custom YAML definition, run live Test Scraper, and register as Direct YAML indexer.
+	assertGETContains(t, srv, "/settings/indexers", "Indexers &amp; YAML Scanlator Sources", "example-mangastream")
+	customYAML := "schema_version: 1\nid: test-direct\nname: Test Direct\nbase_url: " + scanSrv.URL + "\npreset: mangastream\nrate_limit_ms: 1\n"
+	saveDefRec := postSameOriginForm(t, srv, "/settings/indexers/definitions", url.Values{"yaml_body": {customYAML}})
+	if saveDefRec.Code != http.StatusSeeOther {
+		t.Fatalf("POST /settings/indexers/definitions = %d, want 303", saveDefRec.Code)
+	}
+
+	testDefForm := url.Values{"sample_query": {"Starlight"}}
+	testDefReq := httptest.NewRequestWithContext(ctx, http.MethodPost, "/settings/indexers/definitions/test-direct/test", strings.NewReader(testDefForm.Encode()))
+	testDefReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	testDefReq.Header.Set("HX-Request", "true")
+	testDefReq.Header.Set("Sec-Fetch-Site", "same-origin")
+	testDefRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(testDefRec, testDefReq)
+	if testDefRec.Code != http.StatusOK || !strings.Contains(testDefRec.Body.String(), "2 page(s) extracted") {
+		t.Fatalf("POST /definitions/test-direct/test = %d, body=%s", testDefRec.Code, testDefRec.Body.String())
+	}
+
+	addIdxRec := postSameOriginForm(t, srv, "/settings/indexers", url.Values{
+		testFormName:                {"Test Direct"},
+		"kind":                      {"direct_yaml"},
+		"definition_id":             {"test-direct"},
+		"enabled":                   {testBoolTrue},
+		"enable_interactive_search": {testBoolTrue},
+		"enable_auto_search":        {testBoolTrue},
+		"priority":                  {"15"},
+	})
+	if addIdxRec.Code != http.StatusSeeOther {
+		t.Fatalf("POST /settings/indexers = %d, want 303", addIdxRec.Code)
+	}
+
+	// Add Series and verify Interactive Search, Auto Search, and Grab endpoints.
+	assertM3SearchAndGrab(t, srv, libSvc, scanSrv.URL)
+}
+
+func assertM3SearchAndGrab(t *testing.T, srv *web.Server, libSvc *library.Service, scanBaseURL string) {
+	t.Helper()
+	ctx := t.Context()
+
+	qps, _ := libSvc.ListQualityProfiles(ctx)
+	lib, _ := libSvc.CreateLibrary(ctx, library.CreateInput{Name: "M3Lib", RootPath: t.TempDir(), DefaultQualityProfile: qps[0].ID})
+	alID := 100001
+	ser, err := libSvc.AddSeries(ctx, library.AddSeriesInput{
+		AniListID:        &alID,
+		LibraryID:        lib.ID,
+		QualityProfileID: qps[0].ID,
+		MonitoringMode:   domain.MonitoringAll,
+	})
+	if err != nil {
+		t.Fatalf("AddSeries: %v", err)
+	}
+
+	seriesPath := "/series/" + ser.ID.String()
+	assertGETContains(t, srv, seriesPath+"/search", "Starlight Almanac", "Test Direct", "Grab")
+
+	autoReq := httptest.NewRequestWithContext(ctx, http.MethodPost, seriesPath+"/search/auto", nil)
+	autoReq.Header.Set("HX-Request", "true")
+	autoReq.Header.Set("Sec-Fetch-Site", "same-origin")
+	autoRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(autoRec, autoReq)
+	if autoRec.Code != http.StatusOK || !strings.Contains(autoRec.Body.String(), "Queued automatic series search.") {
+		t.Fatalf("POST /search/auto = %d, body=%s", autoRec.Code, autoRec.Body.String())
+	}
+
+	grabForm := url.Values{
+		"release_title": {"Starlight Almanac Ch.1 [Test Direct]"},
+		"indexer_name":  {"Test Direct"},
+		"protocol":      {"direct"},
+		"download_url":  {scanBaseURL + "/c/1"},
+	}
+	grabReq := httptest.NewRequestWithContext(ctx, http.MethodPost, seriesPath+"/grab", strings.NewReader(grabForm.Encode()))
+	grabReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	grabReq.Header.Set("HX-Request", "true")
+	grabReq.Header.Set("Sec-Fetch-Site", "same-origin")
+	grabRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(grabRec, grabReq)
+	if grabRec.Code != http.StatusOK || !strings.Contains(grabRec.Body.String(), "Grabbed") {
+		t.Fatalf("POST /grab = %d, body=%s", grabRec.Code, grabRec.Body.String())
 	}
 }

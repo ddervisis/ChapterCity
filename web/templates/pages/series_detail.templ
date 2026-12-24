@@ -28,6 +28,23 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 					<span>Refresh &amp; Scan</span>
 				</button>
 			</form>
+			<form method="post" action={ templ.SafeURL("/series/" + data.ID + "/search/auto") } hx-post={ "/series/" + data.ID + "/search/auto" } hx-swap="none">
+				<button type="submit" class="cap flex min-h-12 min-w-28 flex-col items-center justify-center gap-1 bg-paper px-3 py-1.5 text-[11px] leading-none text-ink hover:bg-powder-soft">
+					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
+					<span>Search Monitored</span>
+				</button>
+			</form>
+			<button
+				type="button"
+				popovertarget="interactive-search-dialog"
+				hx-get={ "/series/" + data.ID + "/search" }
+				hx-target="#interactive-search-body"
+				hx-indicator="#interactive-search-dialog"
+				class="cap flex min-h-12 min-w-28 flex-col items-center justify-center gap-1 bg-paper px-3 py-1.5 text-[11px] leading-none text-ink hover:bg-powder-soft"
+			>
+				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
+				<span>Interactive Search</span>
+			</button>
 			<span class="mx-1 hidden h-9 w-0.5 bg-line sm:block" aria-hidden="true"></span>
 			<button
 				type="button"
@@ -195,6 +212,7 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 		</div>
 		@SeriesMonitoringDialog(data, false)
 		@SeriesManageFilesDialog(data, false)
+		@SeriesInteractiveSearchDialog(data)
 		@components.TableOptionsDialog(data.ChapterTablePrefs)
 		<div
 			id="delete-series-dialog"
@@ -896,20 +914,39 @@ templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view
 				</span>
 			</span>
 			if grp.VolumeID != "" {
-				<form
-					method="post"
-					action={ templ.SafeURL("/volumes/" + grp.VolumeID + "/monitor") }
-					hx-post={ "/volumes/" + grp.VolumeID + "/monitor" }
-					hx-target={ "#volume-group-" + grp.VolumeID }
-					hx-swap="outerHTML"
-				>
-					<input type="hidden" name="series_id" value={ seriesID }/>
-					if grp.Monitored {
-						<button type="submit" class="cap min-h-8 bg-leaf px-3 text-xs text-ink">Monitored</button>
-					} else {
-						<button type="submit" class="cap min-h-8 bg-paper-soft px-3 text-xs text-ink">Unmonitored</button>
-					}
-				</form>
+				<div class="flex items-center gap-1.5">
+					<button
+						type="button"
+						popovertarget="interactive-search-dialog"
+						hx-get={ "/series/" + seriesID + "/search?volume_id=" + grp.VolumeID }
+						hx-target="#interactive-search-body"
+						hx-indicator="#interactive-search-dialog"
+						class="cap min-h-8 bg-paper-soft px-2.5 text-xs text-ink hover:bg-powder-soft"
+						title={ "Interactive search for " + grp.Heading }
+					>
+						<svg class="size-3.5 shrink-0" width="14" height="14" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
+					</button>
+					<form method="post" action={ templ.SafeURL("/series/" + seriesID + "/search/auto") } hx-post={ "/series/" + seriesID + "/search/auto" } hx-swap="none">
+						<input type="hidden" name="volume_id" value={ grp.VolumeID }/>
+						<button type="submit" class="cap min-h-8 bg-paper-soft px-2.5 text-[11px] text-ink hover:bg-powder-soft" title={ "Automatic search for " + grp.Heading }>
+							Auto
+						</button>
+					</form>
+					<form
+						method="post"
+						action={ templ.SafeURL("/volumes/" + grp.VolumeID + "/monitor") }
+						hx-post={ "/volumes/" + grp.VolumeID + "/monitor" }
+						hx-target={ "#volume-group-" + grp.VolumeID }
+						hx-swap="outerHTML"
+					>
+						<input type="hidden" name="series_id" value={ seriesID }/>
+						if grp.Monitored {
+							<button type="submit" class="cap min-h-8 bg-leaf px-3 text-xs text-ink">Monitored</button>
+						} else {
+							<button type="submit" class="cap min-h-8 bg-paper-soft px-3 text-xs text-ink">Unmonitored</button>
+						}
+					</form>
+				</div>
 			}
 		</summary>
 		<div class="overflow-x-auto">
@@ -978,8 +1015,32 @@ templ ChapterRow(seriesID string, ch view.ChapterRowView, cols []view.TableColum
 				@chapterColumnCell(col.Key, ch)
 			}
 		}
-		<td class="w-24 px-4 py-2 text-right whitespace-nowrap">
-			<span class="text-xs font-bold text-muted">—</span>
+		<td class="w-28 px-4 py-2 text-right whitespace-nowrap">
+			<div class="inline-flex items-center justify-end gap-1">
+				<form method="post" action={ templ.SafeURL("/series/" + seriesID + "/search/auto") } hx-post={ "/series/" + seriesID + "/search/auto" } hx-swap="none" class="inline-block">
+					<input type="hidden" name="chapter_id" value={ ch.ID }/>
+					<button
+						type="submit"
+						class="cap min-h-7 bg-paper-soft px-2 text-[10px] text-ink hover:bg-powder-soft"
+						title={ "Automatic search for Ch. " + ch.NumberDisplay }
+						aria-label={ "Automatic search for chapter " + ch.NumberDisplay }
+					>
+						Auto
+					</button>
+				</form>
+				<button
+					type="button"
+					popovertarget="interactive-search-dialog"
+					hx-get={ "/series/" + seriesID + "/search?chapter_id=" + ch.ID }
+					hx-target="#interactive-search-body"
+					hx-indicator="#interactive-search-dialog"
+					class="cap min-h-7 bg-paper-soft px-2 text-ink hover:bg-powder-soft"
+					title={ "Interactive search for Ch. " + ch.NumberDisplay }
+					aria-label={ "Interactive search for chapter " + ch.NumberDisplay }
+				>
+					<svg class="size-3.5 shrink-0" width="14" height="14" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
+				</button>
+			</div>
 		</td>
 	</tr>
 }
@@ -1175,6 +1236,140 @@ templ SeriesMonitoringDialog(data view.SeriesDetailView, oob bool) {
 				</button>
 			</div>
 		</form>
+	</div>
+}
+
+// SeriesInteractiveSearchDialog renders the native popover hosting HTMX Interactive Search results.
+templ SeriesInteractiveSearchDialog(data view.SeriesDetailView) {
+	<div
+		id="interactive-search-dialog"
+		popover="auto"
+		class="site-dialog surface w-[min(76rem,calc(100vw-2rem))] max-w-none rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg"
+		role="dialog"
+		aria-label={ "Interactive Search — " + data.TitleCanonical }
+	>
+		<div class="flex items-center justify-between gap-3 border-b-2 border-line pb-3">
+			<div>
+				<h2 class="font-display text-xl font-black text-ink">Interactive Search — { data.TitleCanonical }</h2>
+				<p class="mt-0.5 text-xs font-semibold text-muted">
+					Candidates ranked by Quality Profile, Release Profile, and Blocklist rules. Rejected hits remain manually grabbable.
+				</p>
+			</div>
+			<button type="button" popovertarget="interactive-search-dialog" popovertargetaction="hide" class="cap min-h-8 bg-paper px-3 text-xs text-ink">
+				Close
+			</button>
+		</div>
+		<div class="search-loading-state mt-4 flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-line bg-paper py-10 text-center">
+			<span class="inline-block size-6 animate-spin rounded-full border-2 border-ink border-t-transparent" aria-hidden="true"></span>
+			<p class="font-display text-sm font-black text-ink">Searching enabled indexers…</p>
+			<p class="text-xs font-semibold text-muted">Querying trackers and direct scanlator sources (FlareSolverr may take a few seconds).</p>
+		</div>
+		<div id="interactive-search-body" class="mt-4"></div>
+	</div>
+}
+
+// InteractiveSearchResults renders the Decision-Engine-ranked release table inside #interactive-search-body.
+templ InteractiveSearchResults(v view.InteractiveSearchView) {
+	<div class="flex flex-col gap-3">
+		<div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+			<span class="font-display font-black text-ink">Target: { v.TargetLabel }</span>
+			<span class="chip tabular-nums">{ fmt.Sprintf("%d candidate(s)", len(v.Candidates)) }</span>
+		</div>
+		if len(v.Warnings) > 0 {
+			<div class="rounded-xl border-2 border-ink bg-butter-soft px-3.5 py-2 text-xs font-bold text-ink">
+				for _, w := range v.Warnings {
+					<p>{ w }</p>
+				}
+			</div>
+		}
+		if len(v.Candidates) == 0 {
+			<div class="rounded-xl border-2 border-dashed border-line bg-paper p-8 text-center">
+				if v.EnabledIndexers == 0 {
+					<p class="font-display text-base font-black text-ink">No enabled indexers configured</p>
+					<p class="mt-1 text-xs font-semibold text-muted">
+						Go to <a href="/settings/indexers" class="underline">Settings &rarr; Indexers</a> and click <strong>Enable as Indexer</strong> (or <strong>Add Indexer</strong>) to activate a source for Interactive Search.
+					</p>
+				} else {
+					<p class="font-display text-base font-black text-ink">No releases returned across { fmt.Sprintf("%d", v.EnabledIndexers) } enabled indexer(s)</p>
+					<p class="mt-1 text-xs font-semibold text-muted">Check that the target chapter/volume exists on your configured indexers or try Series-level Interactive Search.</p>
+				}
+			</div>
+		} else {
+			<div class="max-h-[55dvh] overflow-auto rounded-xl border-2 border-ink bg-paper">
+				<table class="w-full border-collapse text-left text-xs">
+					<thead class="sticky top-0 z-10">
+						<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
+							<th class="px-3 py-2">Source</th>
+							<th class="px-3 py-2">Release Title</th>
+							<th class="px-3 py-2">Coverage</th>
+							<th class="px-3 py-2">Quality</th>
+							<th class="px-3 py-2">Lang</th>
+							<th class="px-3 py-2">Size / Peers</th>
+							<th class="px-3 py-2">Score</th>
+							<th class="w-24 px-3 py-2 text-right">Grab</th>
+						</tr>
+					</thead>
+					<tbody class="divide-y divide-line">
+						for _, c := range v.Candidates {
+							<tr class="hover:bg-paper-soft">
+								<td class="px-3 py-2 whitespace-nowrap">
+									<span class="chip uppercase">{ c.Protocol }</span>
+									<p class="mt-0.5 text-[10px] font-bold text-muted">{ c.IndexerName }</p>
+								</td>
+								<td class="max-w-sm px-3 py-2">
+									<p class="font-bold break-words text-ink">{ c.Title }</p>
+									if c.ScanlatorGroup != "" {
+										<p class="mt-0.5 text-[10px] font-bold text-muted">Group: { c.ScanlatorGroup }</p>
+									}
+									if len(c.Rejections) > 0 {
+										<ul class="mt-1 list-disc pl-4 text-[11px] font-bold text-danger">
+											for _, rej := range c.Rejections {
+												<li>{ rej }</li>
+											}
+										</ul>
+									}
+								</td>
+								<td class="px-3 py-2 whitespace-nowrap font-bold text-ink">{ c.Coverage }</td>
+								<td class="px-3 py-2 whitespace-nowrap"><span class="chip">{ c.QualityLabel }</span></td>
+								<td class="px-3 py-2 whitespace-nowrap font-bold text-ink-soft">{ c.LanguageLabel }</td>
+								<td class="px-3 py-2 whitespace-nowrap font-bold tabular-nums text-ink-soft">
+									{ c.SizeLabel }
+									if c.Protocol == "torrent" {
+										<span class="block text-[10px] text-muted">{ fmt.Sprintf("%d seeders", c.Seeders) }</span>
+									} else if c.PageCount > 0 {
+										<span class="block text-[10px] text-muted">{ fmt.Sprintf("%d pages", c.PageCount) }</span>
+									}
+								</td>
+								<td class="px-3 py-2 whitespace-nowrap font-display font-black tabular-nums">
+									if c.Accepted {
+										<span class="rounded-full border border-ink bg-leaf-soft px-2 py-0.5 text-ink">{ fmt.Sprintf("%d", c.Score) }</span>
+									} else {
+										<span class="rounded-full border border-ink bg-candy-soft px-2 py-0.5 text-danger">{ fmt.Sprintf("%d", c.Score) }</span>
+									}
+								</td>
+								<td class="px-3 py-2 text-right whitespace-nowrap">
+									<form method="post" action={ templ.SafeURL("/series/" + v.SeriesID + "/grab") } hx-post={ "/series/" + v.SeriesID + "/grab" } hx-swap="none" class="inline-block">
+										<input type="hidden" name="chapter_id" value={ v.ChapterID }/>
+										<input type="hidden" name="release_title" value={ c.Title }/>
+										<input type="hidden" name="indexer_name" value={ c.IndexerName }/>
+										<input type="hidden" name="protocol" value={ c.Protocol }/>
+										<input type="hidden" name="download_url" value={ c.DownloadURL }/>
+										<input type="hidden" name="quality_tier" value={ c.QualityTier }/>
+										<input type="hidden" name="language_code" value={ c.LanguageCode }/>
+										<input type="hidden" name="scanlator_group" value={ c.ScanlatorGroup }/>
+										if c.Accepted {
+											<button type="submit" class="cap min-h-8 bg-leaf px-3 text-xs text-ink">Grab</button>
+										} else {
+											<button type="submit" class="cap min-h-8 bg-butter-soft px-3 text-xs text-ink" title="Manual override grab">Grab</button>
+										}
+									</form>
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
 	</div>
 }
 

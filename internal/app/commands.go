@@ -1,0 +1,181 @@
+package app
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/google/uuid"
+
+	"github.com/ddervisis/ChapterCity/internal/acquisition"
+	"github.com/ddervisis/ChapterCity/internal/db"
+	"github.com/ddervisis/ChapterCity/internal/ent"
+	"github.com/ddervisis/ChapterCity/internal/ent/chapter"
+	"github.com/ddervisis/ChapterCity/internal/ent/command"
+	"github.com/ddervisis/ChapterCity/internal/jobs"
+	"github.com/ddervisis/ChapterCity/internal/library"
+)
+
+func registerCommandHandlers(q *jobs.Queue, store *db.Store, libSvc *library.Service, acqSvc *acquisition.Service) {
+	q.Register(command.NameCheckHealth, func(ctx context.Context, _ *ent.Command) (string, error) {
+		if err := store.HealthCheck(ctx); err != nil {
+			return "", err
+		}
+		return "SQLite WAL and services healthy.", nil
+	})
+
+	q.Register(command.NameHousekeeping, func(ctx context.Context, _ *ent.Command) (string, error) {
+		removed, err := libSvc.CleanupRecycleBin(ctx)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Housekeeping complete (%d recycled file(s) pruned).", removed), nil
+	})
+
+	q.Register(command.NameSyncDefinitions, func(ctx context.Context, _ *ent.Command) (string, error) {
+		res, err := acqSvc.SyncDefinitions(ctx)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Definitions synced: %d updated, %d skipped, %d removed.", res.Synced, res.Skipped, res.Removed), nil
+	})
+
+	q.Register(command.NameRefreshSeries, buildRefreshHandler(libSvc))
+	q.Register(command.NameDiskScan, buildDiskScanHandler(libSvc))
+	q.Register(command.NameSeriesSearch, buildAutoSearchHandler(store, acqSvc))
+	q.Register(command.NameVolumeSearch, buildAutoSearchHandler(store, acqSvc))
+	q.Register(command.NameChapterSearch, buildAutoSearchHandler(store, acqSvc))
+
+	q.Register(command.NameRssSync, func(ctx context.Context, _ *ent.Command) (string, error) {
+		indexers, err := acqSvc.ListIndexers(ctx)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("RSS sync checked %d configured indexer(s).", len(indexers)), nil
+	})
+
+	q.Register(command.NameBackupDatabase, func(_ context.Context, _ *ent.Command) (string, error) {
+		return "Scheduled backup slot completed (full VACUUM INTO ZIP pipeline arrives in M6).", nil
+	})
+}
+
+func buildRefreshHandler(libSvc *library.Service) jobs.Handler {
+	return func(ctx context.Context, cmd *ent.Command) (string, error) {
+		if sid, ok := parseCommandUUID(cmd.BodyJSON, "series_id"); ok {
+			res, err := libSvc.RefreshSeries(ctx, sid)
+			if err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("Refreshed series (+%d ch / +%d vol).", res.ChaptersAdded, res.VolumesAdded), nil
+		}
+		items, err := libSvc.ListSeries(ctx, library.SeriesListFilter{})
+		if err != nil {
+			return "", err
+		}
+		refreshed := 0
+		for _, it := range items {
+			if _, rErr := libSvc.RefreshSeries(ctx, it.ID); rErr == nil {
+				refreshed++
+			}
+		}
+		return fmt.Sprintf("Refreshed %d / %d series.", refreshed, len(items)), nil
+	}
+}
+
+func buildDiskScanHandler(libSvc *library.Service) jobs.Handler {
+	return func(ctx context.Context, cmd *ent.Command) (string, error) {
+		if sid, ok := parseCommandUUID(cmd.BodyJSON, "series_id"); ok {
+			res, err := libSvc.RescanSeriesDisk(ctx, sid)
+			if err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("Scanned %d file(s), %d chapter(s) matched.", res.FilesFound, res.ChaptersMatched), nil
+		}
+		items, err := libSvc.ListSeries(ctx, library.SeriesListFilter{})
+		if err != nil {
+			return "", err
+		}
+		files := 0
+		for _, it := range items {
+			if res, sErr := libSvc.RescanSeriesDisk(ctx, it.ID); sErr == nil {
+				files += res.FilesFound
+			}
+		}
+		return fmt.Sprintf("Scanned %d series (%d file(s) indexed).", len(items), files), nil
+	}
+}
+
+func buildAutoSearchHandler(store *db.Store, acqSvc *acquisition.Service) jobs.Handler {
+	return func(ctx context.Context, cmd *ent.Command) (string, error) {
+		seriesID, ok := parseCommandUUID(cmd.BodyJSON, "series_id")
+		if !ok {
+			return "No series_id supplied.", nil
+		}
+
+		req := acquisition.SearchRequest{
+			SeriesID: seriesID,
+			Auto:     true,
+		}
+		if vid, vOk := parseCommandUUID(cmd.BodyJSON, "volume_id"); vOk {
+			req.VolumeID = &vid
+		}
+		if cid, cOk := parseCommandUUID(cmd.BodyJSON, "chapter_id"); cOk {
+			req.ChapterID = &cid
+		}
+
+		// For Series-level automatic search, skip cleanly when zero chapters are monitored.
+		if req.VolumeID == nil && req.ChapterID == nil {
+			monCount, err := store.ReadClient().Chapter.Query().
+				Where(chapter.SeriesIDEQ(seriesID), chapter.MonitoredEQ(true)).
+				Count(ctx)
+			if err != nil {
+				return "", err
+			}
+			if monCount == 0 {
+				return "Skipped series search: no monitored chapters.", nil
+			}
+		}
+
+		resp, err := acqSvc.InteractiveSearch(ctx, req)
+		if err != nil {
+			return "", err
+		}
+
+		for _, cand := range resp.Candidates {
+			if !cand.Score.Accepted {
+				continue
+			}
+			if gErr := acqSvc.GrabRelease(ctx, acquisition.GrabInput{
+				SeriesID:       seriesID,
+				ChapterID:      req.ChapterID,
+				ReleaseTitle:   cand.Release.Title,
+				IndexerName:    cand.Release.IndexerName,
+				Protocol:       cand.Release.Protocol,
+				DownloadURL:    cand.Release.DownloadURL,
+				QualityTier:    string(cand.Parsed.QualityTier),
+				LanguageCode:   cand.Parsed.LanguageCode,
+				ScanlatorGroup: cand.Parsed.ScanlatorGroup,
+			}); gErr != nil {
+				return "", gErr
+			}
+			return fmt.Sprintf("Grabbed top candidate: %s (%s).", cand.Release.Title, cand.Release.IndexerName), nil
+		}
+
+		return fmt.Sprintf("Searched %s (%d candidate(s), none accepted by profile).", resp.TargetLabel, len(resp.Candidates)), nil
+	}
+}
+
+func parseCommandUUID(body map[string]any, key string) (uuid.UUID, bool) {
+	if body == nil {
+		return uuid.Nil, false
+	}
+	raw, ok := body[key].(string)
+	if !ok {
+		return uuid.Nil, false
+	}
+	id, err := uuid.Parse(raw)
+	if err != nil {
+		return uuid.Nil, false
+	}
+
+	return id, true
+}

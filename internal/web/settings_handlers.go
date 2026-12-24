@@ -210,6 +210,8 @@ func handleProfilesGet(authSvc AuthService, libSvc LibraryService) echo.HandlerF
 				MustContain:        rp.MustContainJSON,
 				MustNotContain:     rp.MustNotContainJSON,
 				PreferProtocol:     string(rp.PreferProtocol),
+				MinSizeMB:          rp.MinSizeMB,
+				MaxSizeMB:          rp.MaxSizeMB,
 			})
 		}
 
@@ -387,6 +389,9 @@ func handleReleaseProfileUpdate(libSvc LibraryService) echo.HandlerFunc {
 }
 
 func parseReleaseProfileForm(c echo.Context) library.ReleaseProfileInput {
+	minMB, _ := strconv.Atoi(strings.TrimSpace(c.FormValue("min_size_mb")))
+	maxMB, _ := strconv.Atoi(strings.TrimSpace(c.FormValue("max_size_mb")))
+
 	return library.ReleaseProfileInput{
 		Name:               c.FormValue("name"),
 		PreferredLanguages: splitCSV(c.FormValue("preferred_languages")),
@@ -395,6 +400,8 @@ func parseReleaseProfileForm(c echo.Context) library.ReleaseProfileInput {
 		MustContain:        splitCSV(c.FormValue("must_contain")),
 		MustNotContain:     splitCSV(c.FormValue("must_not_contain")),
 		PreferProtocol:     domain.Protocol(strings.TrimSpace(c.FormValue("prefer_protocol"))),
+		MinSizeMB:          minMB,
+		MaxSizeMB:          maxMB,
 	}
 }
 

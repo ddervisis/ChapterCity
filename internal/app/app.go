@@ -13,10 +13,12 @@ import (
 
 	"github.com/samber/do/v2"
 
+	"github.com/ddervisis/ChapterCity/internal/acquisition"
 	"github.com/ddervisis/ChapterCity/internal/auth"
 	"github.com/ddervisis/ChapterCity/internal/config"
 	ccrypto "github.com/ddervisis/ChapterCity/internal/crypto"
 	"github.com/ddervisis/ChapterCity/internal/db"
+	"github.com/ddervisis/ChapterCity/internal/jobs"
 	"github.com/ddervisis/ChapterCity/internal/library"
 	"github.com/ddervisis/ChapterCity/internal/media"
 	"github.com/ddervisis/ChapterCity/internal/metadata"
@@ -38,6 +40,7 @@ var (
 	_ do.HealthcheckerWithContext      = (*db.Store)(nil)
 	_ do.ShutdownerWithContextAndError = (*db.Store)(nil)
 	_ do.ShutdownerWithContextAndError = (*media.CoverCache)(nil)
+	_ do.ShutdownerWithContextAndError = (*jobs.Queue)(nil)
 	_ do.ShutdownerWithContextAndError = (*web.Server)(nil)
 )
 
@@ -64,7 +67,34 @@ func New(ctx context.Context, getenv func(string) string) (*App, error) {
 	}
 
 	injector := do.New()
+	provideCoreServices(ctx, injector, getenv)
+	provideAppServices(ctx, injector)
 
+	cfg, err := do.Invoke[*config.Config](injector)
+	if err != nil {
+		return nil, fmt.Errorf("init config: %w", err)
+	}
+
+	logger, err := do.Invoke[*slog.Logger](injector)
+	if err != nil {
+		return nil, fmt.Errorf("init logger: %w", err)
+	}
+
+	server, err := do.Invoke[*web.Server](injector)
+	if err != nil {
+		_ = injector.ShutdownWithContext(ctx)
+		return nil, fmt.Errorf("init server: %w", err)
+	}
+
+	return &App{
+		injector: injector,
+		cfg:      cfg,
+		logger:   logger,
+		server:   server,
+	}, nil
+}
+
+func provideCoreServices(ctx context.Context, injector do.Injector, getenv func(string) string) {
 	do.Provide(injector, func(_ do.Injector) (*config.Config, error) {
 		return config.Load(getenv)
 	})
@@ -96,7 +126,9 @@ func New(ctx context.Context, getenv func(string) string) (*App, error) {
 		cfg := do.MustInvoke[*config.Config](i)
 		return db.Open(ctx, cfg.DBPath())
 	})
+}
 
+func provideAppServices(ctx context.Context, injector do.Injector) {
 	do.Provide(injector, func(i do.Injector) (*auth.Service, error) {
 		cfg := do.MustInvoke[*config.Config](i)
 		store := do.MustInvoke[*db.Store](i)
@@ -131,42 +163,47 @@ func New(ctx context.Context, getenv func(string) string) (*App, error) {
 		return library.NewService(ctx, store, metaSvc, covers, logger)
 	})
 
+	do.Provide(injector, func(i do.Injector) (*acquisition.Service, error) {
+		cfg := do.MustInvoke[*config.Config](i)
+		store := do.MustInvoke[*db.Store](i)
+		cipher := do.MustInvoke[*ccrypto.Cipher](i)
+		pubClient := do.MustInvokeNamed[*http.Client](i, "http-public")
+		localClient := do.MustInvokeNamed[*http.Client](i, "http-local")
+		logger := do.MustInvoke[*slog.Logger](i)
+
+		return acquisition.NewService(store, cipher, cfg.ConfigDir, pubClient, localClient, logger)
+	})
+
+	do.Provide(injector, func(i do.Injector) (*jobs.Queue, error) {
+		store := do.MustInvoke[*db.Store](i)
+		libSvc := do.MustInvoke[*library.Service](i)
+		acqSvc := do.MustInvoke[*acquisition.Service](i)
+		logger := do.MustInvoke[*slog.Logger](i)
+
+		q, err := jobs.NewQueue(ctx, store, logger)
+		if err != nil {
+			return nil, err
+		}
+		registerCommandHandlers(q, store, libSvc, acqSvc)
+		q.Start(context.Background()) //nolint:contextcheck // worker lifecycle is owned by q.Shutdown during graceful app shutdown.
+		return q, nil
+	})
+
 	do.ProvideValue(injector, &injectorHealthChecker{injector: injector})
 
 	do.Provide(injector, func(i do.Injector) (*web.Server, error) {
-		cfg := do.MustInvoke[*config.Config](i)
-		logger := do.MustInvoke[*slog.Logger](i)
 		_ = do.MustInvoke[*ccrypto.Cipher](i)
-		authSvc := do.MustInvokeAs[web.AuthService](i)
-		health := do.MustInvokeAs[web.HealthChecker](i)
-		libSvc := do.MustInvokeAs[web.LibraryService](i)
-		covers := do.MustInvokeAs[web.CoverReader](i)
-
-		return web.NewServer(cfg, logger, authSvc, health, libSvc, covers), nil
+		return web.NewServer(web.ServerDeps{
+			Config:      do.MustInvoke[*config.Config](i),
+			Logger:      do.MustInvoke[*slog.Logger](i),
+			Auth:        do.MustInvokeAs[web.AuthService](i),
+			Health:      do.MustInvokeAs[web.HealthChecker](i),
+			Library:     do.MustInvokeAs[web.LibraryService](i),
+			Covers:      do.MustInvokeAs[web.CoverReader](i),
+			Tasks:       do.MustInvokeAs[web.TaskQueueService](i),
+			Acquisition: do.MustInvokeAs[web.AcquisitionService](i),
+		}), nil
 	})
-
-	cfg, err := do.Invoke[*config.Config](injector)
-	if err != nil {
-		return nil, fmt.Errorf("init config: %w", err)
-	}
-
-	logger, err := do.Invoke[*slog.Logger](injector)
-	if err != nil {
-		return nil, fmt.Errorf("init logger: %w", err)
-	}
-
-	server, err := do.Invoke[*web.Server](injector)
-	if err != nil {
-		_ = injector.ShutdownWithContext(ctx)
-		return nil, fmt.Errorf("init server: %w", err)
-	}
-
-	return &App{
-		injector: injector,
-		cfg:      cfg,
-		logger:   logger,
-		server:   server,
-	}, nil
 }
 
 // Config returns the resolved bootstrap configuration.

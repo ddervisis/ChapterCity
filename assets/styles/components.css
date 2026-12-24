@@ -1238,4 +1238,17 @@
   .manage-files-row:has(input[name="delete_ids"]:checked) {
     background-color: var(--color-candy-soft);
   }
+
+  /* Zero-JS clean loading state for Interactive Search modal (never flash previous chapter's stale results) */
+  #interactive-search-dialog .search-loading-state {
+    display: none;
+  }
+
+  #interactive-search-dialog.htmx-request .search-loading-state {
+    display: flex;
+  }
+
+  #interactive-search-dialog.htmx-request #interactive-search-body {
+    display: none;
+  }
 }

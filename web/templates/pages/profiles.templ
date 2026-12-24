@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/ddervisis/ChapterCity/web/templates/layouts"
@@ -193,6 +194,22 @@ templ ProfilesPage(meta view.PageMeta, data view.ProfilesPageView) {
 										<dd class="mt-0.5 font-bold text-danger">{ strings.Join(rp.MustNotContain, ", ") }</dd>
 									</div>
 								}
+								if rp.MinSizeMB > 0 || rp.MaxSizeMB > 0 {
+									<div>
+										<dt class="font-extrabold text-muted uppercase">Size Limits</dt>
+										<dd class="mt-0.5 font-bold tabular-nums text-ink">
+											if rp.MinSizeMB > 0 {
+												Min { fmt.Sprintf("%d MiB", rp.MinSizeMB) }
+											}
+											if rp.MinSizeMB > 0 && rp.MaxSizeMB > 0 {
+												·
+											}
+											if rp.MaxSizeMB > 0 {
+												Max { fmt.Sprintf("%d MiB", rp.MaxSizeMB) }
+											}
+										</dd>
+									</div>
+								}
 							</dl>
 							<details class="border-t border-line pt-3">
 								<summary class="cap inline-flex min-h-8 cursor-pointer list-none bg-paper px-3 text-xs text-ink select-none">Edit Rules</summary>
@@ -209,6 +226,10 @@ templ ProfilesPage(meta view.PageMeta, data view.ProfilesPageView) {
 									<input name="ignored_groups" type="text" value={ strings.Join(rp.IgnoredGroups, ", ") } placeholder="Ignored groups" aria-label="Ignored groups" class="h-9 rounded-lg border-2 border-ink bg-paper-soft px-2.5 font-bold text-ink"/>
 									<input name="must_contain" type="text" value={ strings.Join(rp.MustContain, ", ") } placeholder="Must contain" aria-label="Must contain" class="h-9 rounded-lg border-2 border-ink bg-paper-soft px-2.5 font-bold text-ink"/>
 									<input name="must_not_contain" type="text" value={ strings.Join(rp.MustNotContain, ", ") } placeholder="Must not contain" aria-label="Must not contain" class="h-9 rounded-lg border-2 border-ink bg-paper-soft px-2.5 font-bold text-ink"/>
+									<div class="grid grid-cols-2 gap-2">
+										<input name="min_size_mb" type="number" min="0" value={ fmt.Sprintf("%d", rp.MinSizeMB) } placeholder="Min MiB (0=off)" aria-label="Min size MiB" class="h-9 rounded-lg border-2 border-ink bg-paper-soft px-2.5 font-bold text-ink"/>
+										<input name="max_size_mb" type="number" min="0" value={ fmt.Sprintf("%d", rp.MaxSizeMB) } placeholder="Max MiB (0=off)" aria-label="Max size MiB" class="h-9 rounded-lg border-2 border-ink bg-paper-soft px-2.5 font-bold text-ink"/>
+									</div>
 									<button type="submit" class="cap min-h-9 bg-leaf px-3 text-xs text-ink">Save Release Profile</button>
 								</form>
 							</details>
@@ -250,6 +271,14 @@ templ ProfilesPage(meta view.PageMeta, data view.ProfilesPageView) {
 						<div class="flex flex-col gap-1.5 md:col-span-2">
 							<label class="font-display text-xs font-extrabold text-ink uppercase" for="rp-not">Must Not Contain Keywords (comma-separated)</label>
 							<input id="rp-not" name="must_not_contain" type="text" placeholder="watermarked, lowres" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-sm font-semibold text-ink"/>
+						</div>
+						<div class="flex flex-col gap-1.5">
+							<label class="font-display text-xs font-extrabold text-ink uppercase" for="rp-min-mb">Min Release Size (MiB, 0 = none)</label>
+							<input id="rp-min-mb" name="min_size_mb" type="number" min="0" value="0" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-sm font-semibold text-ink"/>
+						</div>
+						<div class="flex flex-col gap-1.5">
+							<label class="font-display text-xs font-extrabold text-ink uppercase" for="rp-max-mb">Max Release Size (MiB, 0 = unlimited)</label>
+							<input id="rp-max-mb" name="max_size_mb" type="number" min="0" value="0" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-sm font-semibold text-ink"/>
 						</div>
 						<div class="md:col-span-2">
 							<button type="submit" class="cap min-h-10 bg-candy px-5 text-sm text-ink">Create Release Profile</button>

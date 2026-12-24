@@ -36,8 +36,28 @@ type Server struct {
 	logger  *slog.Logger
 }
 
+// ServerDeps bundles all dependencies injected into the Echo HTTP server.
+type ServerDeps struct {
+	Config      *config.Config
+	Logger      *slog.Logger
+	Auth        AuthService
+	Health      HealthChecker
+	Library     LibraryService
+	Covers      CoverReader
+	Tasks       TaskQueueService
+	Acquisition AcquisitionService
+}
+
 // NewServer builds and wires Echo routes, middleware, static assets, Web UI, /api/v1, and /opds.
-func NewServer(cfg *config.Config, logger *slog.Logger, authSvc AuthService, health HealthChecker, libSvc LibraryService, covers CoverReader) *Server {
+func NewServer(deps ServerDeps) *Server {
+	cfg := deps.Config
+	logger := deps.Logger
+	authSvc := deps.Auth
+	health := deps.Health
+	libSvc := deps.Library
+	covers := deps.Covers
+	tasks := deps.Tasks
+	acq := deps.Acquisition
 	e := echo.New()
 	e.HideBanner = true
 	e.HidePort = true
@@ -94,7 +114,7 @@ func NewServer(cfg *config.Config, logger *slog.Logger, authSvc AuthService, hea
 		return c.HTML(http.StatusOK, "")
 	})
 	ui.GET("/media/covers/:key", handleCoverServe(covers))
-	registerShellRoutes(ui, cfg, authSvc, libSvc)
+	registerShellRoutes(ui, cfg, authSvc, libSvc, tasks, acq)
 
 	// Versioned JSON API (/api/v1/*) — strict header-only X-Api-Key auth.
 	apiV1 := e.Group("/api/v1", apiKeyMiddleware(authSvc))
@@ -149,10 +169,10 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	return s.httpSrv.Shutdown(ctx)
 }
 
-func registerShellRoutes(g *echo.Group, cfg *config.Config, authSvc AuthService, libSvc LibraryService) {
-	registerConsoleRoutes(g, authSvc, libSvc)
-	registerSettingsRoutes(g, cfg, authSvc, libSvc)
-	registerSystemRoutes(g, cfg, authSvc, libSvc)
+func registerShellRoutes(g *echo.Group, cfg *config.Config, authSvc AuthService, libSvc LibraryService, tasks TaskQueueService, acq AcquisitionService) {
+	registerConsoleRoutes(g, authSvc, libSvc, tasks, acq)
+	registerSettingsRoutes(g, cfg, authSvc, libSvc, acq)
+	registerSystemRoutes(g, cfg, authSvc, libSvc, tasks)
 }
 
 func registerWorkspaceRoute(g *echo.Group, authSvc AuthService, libSvc LibraryService, path, title, activeNav, activeSub string, section view.WorkspaceSection) {
@@ -167,7 +187,7 @@ func registerWorkspaceRoute(g *echo.Group, authSvc AuthService, libSvc LibrarySe
 	})
 }
 
-func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibraryService) {
+func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibraryService, tasks TaskQueueService, acq AcquisitionService) {
 	g.GET("/", handleSeriesIndex(authSvc, libSvc))
 	g.GET("/add", handleAddSeriesGet(authSvc, libSvc))
 	g.POST("/add", handleAddSeriesPost(libSvc))
@@ -175,6 +195,9 @@ func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibrarySer
 	g.GET("/add/import/search", handleImportExistingSearch(libSvc))
 	g.POST("/add/import", handleImportExistingPost(libSvc))
 	g.GET("/series/:id", handleSeriesDetail(authSvc, libSvc))
+	g.GET("/series/:id/search", handleSeriesInteractiveSearch(acq))
+	g.POST("/series/:id/search/auto", handleSeriesAutoSearch(tasks))
+	g.POST("/series/:id/grab", handleSeriesGrab(acq))
 	g.POST("/series/:id/monitor", handleSeriesToggleMonitor(libSvc))
 	g.POST("/series/:id/monitoring", handleSeriesBulkMonitor(libSvc))
 	g.POST("/series/:id/refresh", handleSeriesRefresh(libSvc))
@@ -234,7 +257,7 @@ func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibrarySer
 	})
 }
 
-func registerSettingsRoutes(g *echo.Group, cfg *config.Config, authSvc AuthService, libSvc LibraryService) {
+func registerSettingsRoutes(g *echo.Group, cfg *config.Config, authSvc AuthService, libSvc LibraryService, acq AcquisitionService) {
 	g.GET("/settings/libraries", handleLibrariesGet(authSvc, libSvc))
 	g.POST("/settings/libraries", handleLibrariesCreate(libSvc))
 	g.POST("/settings/libraries/:id", handleLibrariesUpdate(libSvc))
@@ -253,13 +276,25 @@ func registerSettingsRoutes(g *echo.Group, cfg *config.Config, authSvc AuthServi
 	g.POST("/settings/media", handleMediaManagementPost(libSvc))
 	g.GET("/settings/media/preview", handleMediaNamingPreview())
 
+	g.GET("/settings/indexers", handleIndexersGet(authSvc, libSvc, acq))
+	g.POST("/settings/indexers/global", handleIndexersGlobalPost(acq))
+	g.POST("/settings/indexers/flaresolverr/test", handleIndexersTestFlareSolverr(acq))
+	g.POST("/settings/indexers/sync", handleIndexersSyncPost(acq))
+	g.POST("/settings/indexers/reload", handleIndexersReloadDefinitions(acq))
+	g.POST("/settings/indexers", handleIndexersCreate(acq))
+	g.POST("/settings/indexers/:id", handleIndexersUpdate(acq))
+	g.POST("/settings/indexers/:id/delete", handleIndexersDelete(acq))
+	g.POST("/settings/indexers/:id/test", handleIndexersTest(acq))
+	g.POST("/settings/indexers/definitions", handleYAMLDefinitionSave(acq))
+	g.POST("/settings/indexers/definitions/:id/delete", handleYAMLDefinitionDelete(acq))
+	g.POST("/settings/indexers/definitions/:id/test", handleYAMLDefinitionTest(acq))
+
 	g.GET("/settings/general", handleGeneralSettingsGet(cfg, authSvc, libSvc))
 	g.POST("/settings/general/nsfw", handleGeneralNSFWPost(libSvc))
 
 	settingsRoutes := []struct {
 		path, title, sub, heading, summary, milestone string
 	}{
-		{"/settings/indexers", "Settings — Indexers", "indexers", "Indexers & Sources", "Configure Torznab/Newznab indexers, direct scanlators, and optional FlareSolverr.", "M3"},
 		{"/settings/downloaders", "Settings — Download Clients", "downloaders", "Download Clients", "Configure built-in CBZ downloader, qBittorrent, and SABnzbd.", "M4"},
 		{"/settings/connections", "Settings — Connections", "connections", "Connections", "Configure Komga/Kavita scan triggers and Discord/Ntfy/Webhook notifications.", "M5"},
 	}
@@ -273,7 +308,7 @@ func registerSettingsRoutes(g *echo.Group, cfg *config.Config, authSvc AuthServi
 	}
 }
 
-func registerSystemRoutes(g *echo.Group, cfg *config.Config, authSvc AuthService, libSvc LibraryService) {
+func registerSystemRoutes(g *echo.Group, cfg *config.Config, authSvc AuthService, libSvc LibraryService, tasks TaskQueueService) {
 	g.GET("/system/status", func(c echo.Context) error {
 		SetVaryHTMX(c)
 		authStatus := "ok"
@@ -298,12 +333,8 @@ func registerSystemRoutes(g *echo.Group, cfg *config.Config, authSvc AuthService
 		return Render(c, http.StatusOK, pages.WorkspacePage(meta, section))
 	})
 
-	registerWorkspaceRoute(g, authSvc, libSvc, "/system/tasks", "System — Tasks", "system", "tasks", view.WorkspaceSection{
-		Eyebrow:   eyebrowSystem,
-		Heading:   "Scheduled Tasks",
-		Summary:   "SQLite Command Queue and periodic maintenance schedules.",
-		Milestone: "M3",
-	})
+	g.GET("/system/tasks", handleSystemTasksGet(authSvc, libSvc, tasks))
+	g.POST("/system/tasks/run", handleSystemTaskRunNow(tasks))
 	registerWorkspaceRoute(g, authSvc, libSvc, "/system/backup", "System — Backup", "system", "backup", view.WorkspaceSection{
 		Eyebrow:   eyebrowSystem,
 		Heading:   "Backups",

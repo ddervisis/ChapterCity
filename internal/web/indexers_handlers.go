@@ -1,0 +1,410 @@
+package web
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/labstack/echo/v4"
+
+	"github.com/ddervisis/ChapterCity/internal/acquisition"
+	"github.com/ddervisis/ChapterCity/internal/domain"
+	entindexer "github.com/ddervisis/ChapterCity/internal/ent/indexer"
+	"github.com/ddervisis/ChapterCity/internal/indexer"
+	"github.com/ddervisis/ChapterCity/web/templates/components"
+	"github.com/ddervisis/ChapterCity/web/templates/pages"
+	"github.com/ddervisis/ChapterCity/web/templates/view"
+)
+
+const starterCustomYAML = `schema_version: 1
+id: custom-scans
+name: My Custom Scans
+base_url: https://scans.example
+preset: mangastream
+language: en
+rate_limit_ms: 800
+use_flaresolverr: false
+pages:
+  image_headers:
+    Referer: "{{chapter_url}}"
+`
+
+func handleIndexersGet(authSvc AuthService, libSvc LibraryService, acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		ctx := c.Request().Context()
+
+		var (
+			gs      acquisition.GlobalSettings
+			idxRows []acquisition.IndexerSummary
+		)
+		if acq != nil {
+			var err error
+			if gs, err = acq.GetGlobalSettings(ctx); err != nil {
+				return err
+			}
+			if idxRows, err = acq.ListIndexers(ctx); err != nil {
+				return err
+			}
+		}
+
+		data := view.IndexersPageView{
+			FlareSolverrURL:   gs.FlareSolverrURL,
+			SourceManifestURL: gs.SourceManifestURL,
+			Indexers:          mapIndexersToView(idxRows),
+			NewYAMLTemplate:   starterCustomYAML,
+		}
+		if acq != nil {
+			registeredDefs := make(map[string]struct{}, len(idxRows))
+			for _, idx := range idxRows {
+				if idx.Entity.DefinitionID != "" {
+					registeredDefs[idx.Entity.DefinitionID] = struct{}{}
+				}
+			}
+			for _, loaded := range acq.ListDefinitions() {
+				_, hasIdx := registeredDefs[loaded.Def.ID]
+				data.Definitions = append(data.Definitions, view.YAMLDefinitionView{
+					ID:              loaded.Def.ID,
+					Name:            loaded.Def.Name,
+					BaseURL:         loaded.Def.BaseURL,
+					Preset:          string(loaded.Def.Preset),
+					Language:        loaded.Def.Language,
+					Tier:            string(loaded.Tier),
+					RateLimitMS:     loaded.Def.RateLimitMS,
+					UseFlareSolverr: loaded.Def.UseFlareSolver,
+					HasIndexer:      hasIdx,
+					RawYAML:         loaded.RawYAML,
+				})
+			}
+		}
+
+		meta := buildPageMeta(c, authSvc, libSvc, "Settings — Indexers", "settings", "indexers")
+		return Render(c, http.StatusOK, pages.IndexersPage(meta, data))
+	}
+}
+
+func handleIndexersGlobalPost(acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		if acq == nil {
+			return domain.ErrNotFound
+		}
+
+		err := acq.UpdateGlobalSettings(c.Request().Context(), acquisition.GlobalSettings{
+			FlareSolverrURL:   c.FormValue("flaresolverr_url"),
+			SourceManifestURL: c.FormValue("source_manifest_url"),
+		})
+		if err != nil {
+			if errors.Is(err, domain.ErrInvalidInput) {
+				return redirectWithError(c, "/settings/indexers", err.Error())
+			}
+			return err
+		}
+
+		return redirectWithNotice(c, "/settings/indexers", "Indexer global settings saved.")
+	}
+}
+
+func handleIndexersSyncPost(acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		if acq == nil {
+			return domain.ErrNotFound
+		}
+
+		res, err := acq.SyncDefinitions(c.Request().Context())
+		if err != nil {
+			return redirectWithError(c, "/settings/indexers", "Definition sync failed: "+err.Error())
+		}
+
+		msg := fmt.Sprintf("Synced %d definition(s) (%d skipped, %d removed).", res.Synced, res.Skipped, res.Removed)
+		return redirectWithNotice(c, "/settings/indexers", msg)
+	}
+}
+
+func handleIndexersTestFlareSolverr(acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		if acq == nil {
+			return domain.ErrNotFound
+		}
+
+		err := acq.TestFlareSolverr(c.Request().Context())
+		if IsHTMXPartial(c.Request()) {
+			c.Response().Header().Set("HX-Reswap", "none")
+			if err != nil {
+				return Render(c, http.StatusOK, components.ToastErrorOOB("FlareSolverr test failed: "+indexer.RedactURLError(err).Error()))
+			}
+			return Render(c, http.StatusOK, components.ToastOOB("FlareSolverr connection succeeded."))
+		}
+
+		if err != nil {
+			return redirectWithError(c, "/settings/indexers", "FlareSolverr test failed: "+indexer.RedactURLError(err).Error())
+		}
+		return redirectWithNotice(c, "/settings/indexers", "FlareSolverr connection succeeded.")
+	}
+}
+
+func handleIndexersReloadDefinitions(acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		if acq == nil {
+			return domain.ErrNotFound
+		}
+		if err := acq.ReloadDefinitions(); err != nil {
+			return redirectWithError(c, "/settings/indexers", "Reload failed: "+err.Error())
+		}
+
+		return redirectWithNotice(c, "/settings/indexers", "Reloaded YAML scanlator definitions from disk.")
+	}
+}
+
+func handleIndexersCreate(acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		if acq == nil {
+			return domain.ErrNotFound
+		}
+
+		in := parseIndexerForm(c)
+		if _, err := acq.CreateIndexer(c.Request().Context(), in); err != nil {
+			if errors.Is(err, domain.ErrInvalidInput) || errors.Is(err, domain.ErrConflict) {
+				return redirectWithError(c, "/settings/indexers", err.Error())
+			}
+			return err
+		}
+
+		return redirectWithNotice(c, "/settings/indexers", "Indexer added.")
+	}
+}
+
+func handleIndexersUpdate(acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		if acq == nil {
+			return domain.ErrNotFound
+		}
+		id, err := uuid.Parse(c.Param("id"))
+		if err != nil {
+			return domain.ErrNotFound
+		}
+
+		in := parseIndexerForm(c)
+		if _, err := acq.UpdateIndexer(c.Request().Context(), id, in); err != nil {
+			if errors.Is(err, domain.ErrInvalidInput) || errors.Is(err, domain.ErrConflict) || errors.Is(err, domain.ErrNotFound) {
+				return redirectWithError(c, "/settings/indexers", err.Error())
+			}
+			return err
+		}
+
+		return redirectWithNotice(c, "/settings/indexers", "Indexer updated.")
+	}
+}
+
+func handleIndexersDelete(acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		if acq == nil {
+			return domain.ErrNotFound
+		}
+		id, err := uuid.Parse(c.Param("id"))
+		if err != nil {
+			return domain.ErrNotFound
+		}
+		if err := acq.DeleteIndexer(c.Request().Context(), id); err != nil {
+			return err
+		}
+
+		return redirectWithNotice(c, "/settings/indexers", "Indexer removed.")
+	}
+}
+
+func handleIndexersTest(acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		if acq == nil {
+			return domain.ErrNotFound
+		}
+		id, err := uuid.Parse(c.Param("id"))
+		if err != nil {
+			return domain.ErrNotFound
+		}
+
+		testErr := acq.TestIndexer(c.Request().Context(), id)
+		if IsHTMXPartial(c.Request()) {
+			c.Response().Header().Set("HX-Reswap", "none")
+			if testErr != nil {
+				return Render(c, http.StatusOK, components.ToastErrorOOB("Test failed: "+indexer.RedactURLError(testErr).Error()))
+			}
+			return Render(c, http.StatusOK, components.ToastOOB("Indexer test passed."))
+		}
+
+		if testErr != nil {
+			return redirectWithError(c, "/settings/indexers", "Test failed: "+indexer.RedactURLError(testErr).Error())
+		}
+		return redirectWithNotice(c, "/settings/indexers", "Indexer test passed.")
+	}
+}
+
+func handleYAMLDefinitionSave(acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		if acq == nil {
+			return domain.ErrNotFound
+		}
+
+		raw := c.FormValue("yaml_body")
+		def, err := acq.SaveCustomDefinition([]byte(raw))
+		if err != nil {
+			return redirectWithError(c, "/settings/indexers", err.Error())
+		}
+
+		return redirectWithNotice(c, "/settings/indexers", fmt.Sprintf("Saved custom YAML definition %q (%s).", def.Name, def.ID))
+	}
+}
+
+func handleYAMLDefinitionDelete(acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		if acq == nil {
+			return domain.ErrNotFound
+		}
+
+		id := strings.TrimSpace(c.Param("id"))
+		if err := acq.DeleteCustomDefinition(id); err != nil {
+			return redirectWithError(c, "/settings/indexers", err.Error())
+		}
+
+		return redirectWithNotice(c, "/settings/indexers", fmt.Sprintf("Removed custom override for %q.", id))
+	}
+}
+
+func handleYAMLDefinitionTest(acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		if acq == nil {
+			return domain.ErrNotFound
+		}
+
+		defID := strings.TrimSpace(c.Param("id"))
+		query := strings.TrimSpace(c.FormValue("sample_query"))
+		report, err := acq.TestDefinition(c.Request().Context(), defID, query)
+		if err != nil {
+			if IsHTMXPartial(c.Request()) {
+				return Render(c, http.StatusOK, pages.ScraperTestFragment(view.ScraperTestView{
+					DefinitionID: defID,
+					Error:        err.Error(),
+				}))
+			}
+			return redirectWithError(c, "/settings/indexers", err.Error())
+		}
+
+		v := view.ScraperTestView{
+			DefinitionID:   report.DefinitionID,
+			DefinitionName: report.DefinitionName,
+			Query:          report.Query,
+			SamplePages:    report.SamplePages,
+			Error:          report.Error,
+		}
+		for _, h := range report.SeriesHits {
+			v.SeriesHits = append(v.SeriesHits, h.Title)
+		}
+		for _, ch := range report.SampleChapters {
+			label := "Ch. " + ch.NumberDisplay
+			if ch.Title != "" {
+				label += " — " + ch.Title
+			}
+			v.SampleChapters = append(v.SampleChapters, label)
+		}
+
+		if IsHTMXPartial(c.Request()) {
+			return Render(c, http.StatusOK, pages.ScraperTestFragment(v))
+		}
+		return redirectWithNotice(c, "/settings/indexers", fmt.Sprintf("Tested %s: %d series hit(s), %d sample chapter(s), %d page(s).", v.DefinitionName, len(v.SeriesHits), len(v.SampleChapters), v.SamplePages))
+	}
+}
+
+func parseIndexerForm(c echo.Context) acquisition.IndexerInput {
+	prio, _ := strconv.Atoi(strings.TrimSpace(c.FormValue("priority")))
+	rpm, _ := strconv.Atoi(strings.TrimSpace(c.FormValue("rate_limit_rpm")))
+
+	return acquisition.IndexerInput{
+		Name:                    c.FormValue("name"),
+		Kind:                    entindexer.Kind(strings.TrimSpace(c.FormValue("kind"))),
+		DefinitionID:            c.FormValue("definition_id"),
+		BaseURL:                 c.FormValue("base_url"),
+		APIKey:                  c.FormValue("api_key"),
+		Categories:              parseIntCSV(c.FormValue("categories")),
+		Enabled:                 c.FormValue("enabled") == boolTrue,
+		EnableRSS:               c.FormValue("enable_rss") == boolTrue,
+		EnableInteractiveSearch: c.FormValue("enable_interactive_search") == boolTrue,
+		EnableAutoSearch:        c.FormValue("enable_auto_search") == boolTrue,
+		RateLimitRPM:            rpm,
+		Priority:                prio,
+		UseFlareSolverr:         c.FormValue("use_flaresolverr") == boolTrue,
+	}
+}
+
+func parseIntCSV(raw string) []int {
+	var out []int
+	for part := range strings.SplitSeq(raw, ",") {
+		if n, err := strconv.Atoi(strings.TrimSpace(part)); err == nil && n > 0 {
+			out = append(out, n)
+		}
+	}
+
+	return out
+}
+
+func formatIntCSV(vals []int) string {
+	parts := make([]string, 0, len(vals))
+	for _, v := range vals {
+		parts = append(parts, strconv.Itoa(v))
+	}
+
+	return strings.Join(parts, ", ")
+}
+
+func mapIndexersToView(rows []acquisition.IndexerSummary) []view.IndexerRowView {
+	out := make([]view.IndexerRowView, 0, len(rows))
+	for _, r := range rows {
+		e := r.Entity
+		checked := "Never"
+		if e.LastCheckedAt != nil {
+			checked = e.LastCheckedAt.UTC().Format("2006-01-02 15:04 UTC")
+		}
+		out = append(out, view.IndexerRowView{
+			ID:                      e.ID.String(),
+			Name:                    e.Name,
+			Kind:                    string(e.Kind),
+			KindLabel:               indexerKindLabel(e.Kind),
+			DefinitionID:            e.DefinitionID,
+			BaseURL:                 e.BaseURL,
+			HasAPIKey:               r.HasAPIKey,
+			CategoriesCSV:           formatIntCSV(e.CategoriesJSON),
+			Enabled:                 e.Enabled,
+			EnableRSS:               e.EnableRss,
+			EnableInteractiveSearch: e.EnableInteractiveSearch,
+			EnableAutoSearch:        e.EnableAutoSearch,
+			RateLimitRPM:            e.RateLimitRpm,
+			Priority:                e.Priority,
+			UseFlareSolverr:         e.UseFlaresolverr,
+			LastError:               e.LastError,
+			LastCheckedAt:           checked,
+		})
+	}
+
+	return out
+}
+
+func indexerKindLabel(k entindexer.Kind) string {
+	switch k {
+	case entindexer.KindTorznab:
+		return "Torznab"
+	case entindexer.KindNewznab:
+		return "Newznab"
+	case entindexer.KindDirectMangadex:
+		return "MangaDex API"
+	case entindexer.KindDirectYaml:
+		return "YAML Scanlator"
+	case entindexer.KindDirectAsurascans, entindexer.KindDirectFlamecomics, entindexer.KindDirectGenztoons:
+		return "Legacy Direct"
+	default:
+		return string(k)
+	}
+}

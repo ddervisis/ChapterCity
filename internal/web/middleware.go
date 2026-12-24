@@ -11,9 +11,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 
+	"github.com/ddervisis/ChapterCity/internal/acquisition"
 	"github.com/ddervisis/ChapterCity/internal/config"
 	"github.com/ddervisis/ChapterCity/internal/domain"
 	"github.com/ddervisis/ChapterCity/internal/ent"
+	"github.com/ddervisis/ChapterCity/internal/indexer/scanlator"
+	"github.com/ddervisis/ChapterCity/internal/jobs"
 	"github.com/ddervisis/ChapterCity/internal/library"
 )
 
@@ -84,6 +87,36 @@ type LibraryService interface {
 // CoverReader opens locally cached WebP cover files for /media/covers/:key.
 type CoverReader interface {
 	Open(key string) (io.ReadCloser, error)
+}
+
+// TaskQueueService exposes the SQLite Command Queue and Scheduled Tasks to System -> Tasks and triggers.
+type TaskQueueService interface {
+	Enqueue(ctx context.Context, in jobs.EnqueueInput) (*ent.Command, bool, error)
+	RunTaskNow(ctx context.Context, taskName string) (*ent.Command, bool, error)
+	ListScheduledTasks(ctx context.Context) ([]*ent.ScheduledTask, error)
+	ListRecentCommands(ctx context.Context, limit int) ([]*ent.Command, error)
+	HasActiveCommands(ctx context.Context) bool
+}
+
+// AcquisitionService exposes Indexer CRUD, YAML scanlator definitions, Interactive Search, and Grab.
+type AcquisitionService interface {
+	GetGlobalSettings(ctx context.Context) (acquisition.GlobalSettings, error)
+	UpdateGlobalSettings(ctx context.Context, in acquisition.GlobalSettings) error
+	TestFlareSolverr(ctx context.Context) error
+	ReloadDefinitions() error
+	ListDefinitions() []scanlator.LoadedDefinition
+	GetDefinition(id string) (scanlator.LoadedDefinition, bool)
+	SaveCustomDefinition(rawYAML []byte) (scanlator.Definition, error)
+	DeleteCustomDefinition(id string) error
+	SyncDefinitions(ctx context.Context) (*scanlator.SyncResult, error)
+	TestDefinition(ctx context.Context, defID, sampleQuery string) (scanlator.TestReport, error)
+	ListIndexers(ctx context.Context) ([]acquisition.IndexerSummary, error)
+	CreateIndexer(ctx context.Context, in acquisition.IndexerInput) (*ent.Indexer, error)
+	UpdateIndexer(ctx context.Context, id uuid.UUID, in acquisition.IndexerInput) (*ent.Indexer, error)
+	DeleteIndexer(ctx context.Context, id uuid.UUID) error
+	TestIndexer(ctx context.Context, id uuid.UUID) error
+	InteractiveSearch(ctx context.Context, req acquisition.SearchRequest) (*acquisition.SearchResponse, error)
+	GrabRelease(ctx context.Context, in acquisition.GrabInput) error
 }
 
 // RedactAttr strips or masks secret keys and sensitive query parameters from slog output.
