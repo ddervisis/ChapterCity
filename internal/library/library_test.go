@@ -2,6 +2,7 @@ package library_test
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -13,6 +14,8 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/library"
 	"github.com/ddervisis/ChapterCity/internal/metadata"
 )
+
+const testSampleRomaji = "Hoshikage no Kiroku"
 
 type stubMetadata struct {
 	searchResults []metadata.SearchResult
@@ -33,6 +36,8 @@ func (stubCovers) CacheCover(_ context.Context, id uuid.UUID, _ string) (string,
 	return id.String() + "_abc123.webp", nil
 }
 
+func (stubCovers) Open(_ string) (io.ReadCloser, error) { return nil, domain.ErrNotFound }
+
 func (stubCovers) Delete(_ string) error { return nil }
 
 func newTestLibraryService(t *testing.T) (*library.Service, string, int) {
@@ -46,13 +51,13 @@ func newTestLibraryService(t *testing.T) (*library.Service, string, int) {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 
-	alID := 118586
+	alID := 100001
 	vol1 := 1.0
 	metaStub := &stubMetadata{
 		searchResults: []metadata.SearchResult{
 			{
 				AniListID:      &alID,
-				TitleCanonical: "Frieren: Beyond Journey's End",
+				TitleCanonical: "Starlight Almanac: Paper Moon",
 				MediaType:      domain.MediaTypeManga,
 				Status:         domain.PublicationStatusReleasing,
 				Sources:        []string{"anilist", "mangadex"},
@@ -60,13 +65,13 @@ func newTestLibraryService(t *testing.T) (*library.Service, string, int) {
 		},
 		resolved: &metadata.ResolvedSeries{
 			AniListID:      &alID,
-			MangaDexID:     "md-frieren",
-			TitleCanonical: "Frieren: Beyond Journey's End",
-			TitleRomaji:    "Sousou no Frieren",
-			TitleNative:    "葬送のフリーレン",
+			MangaDexID:     "md-sample",
+			TitleCanonical: "Starlight Almanac: Paper Moon",
+			TitleRomaji:    testSampleRomaji,
+			TitleNative:    "星影の記録",
 			Aliases: []metadata.AliasEntry{
-				{Alias: "Frieren at the Funeral", Source: "anilist"},
-				{Alias: "Sousou no Frieren", Source: "anilist"},
+				{Alias: "Starlight Harbor Tales", Source: "anilist"},
+				{Alias: testSampleRomaji, Source: "anilist"},
 			},
 			MediaType:   domain.MediaTypeManga,
 			ReadingMode: domain.ReadingModeRTL,
@@ -75,8 +80,8 @@ func newTestLibraryService(t *testing.T) (*library.Service, string, int) {
 			Genres:      []string{"Adventure", "Fantasy"},
 			Volumes:     []metadata.CanonicalVolume{{VolumeNumber: 1, VolumeDisplay: "1"}},
 			Chapters: []metadata.CanonicalChapter{
-				{Kind: domain.ChapterKindMain, NumberNumeric: 1, NumberDisplay: "1", VolumeNumber: &vol1, VolumeDisplay: "1", Title: "The Journey's End", Source: domain.MetadataSourceMangaDex},
-				{Kind: domain.ChapterKindMain, NumberNumeric: 2, NumberDisplay: "2", VolumeNumber: &vol1, VolumeDisplay: "1", Title: "Not Magic", Source: domain.MetadataSourceMangaDex},
+				{Kind: domain.ChapterKindMain, NumberNumeric: 1, NumberDisplay: "1", VolumeNumber: &vol1, VolumeDisplay: "1", Title: "The First Bell", Source: domain.MetadataSourceMangaDex},
+				{Kind: domain.ChapterKindMain, NumberNumeric: 2, NumberDisplay: "2", VolumeNumber: &vol1, VolumeDisplay: "1", Title: "Lantern Light", Source: domain.MetadataSourceMangaDex},
 			},
 		},
 	}
@@ -164,12 +169,12 @@ func TestSeriesIngestionAndFTS5Search(t *testing.T) {
 	svc, tmpDir, alID := newTestLibraryService(t)
 	_, seriesID, _ := seedLibraryAndSeries(t, svc, tmpDir, alID)
 
-	hits, err := svc.SearchExternal(ctx, "Frieren", false)
+	hits, err := svc.SearchExternal(ctx, "Starlight", false)
 	if err != nil || len(hits) != 1 || hits[0].ExistingSeriesID == nil || *hits[0].ExistingSeriesID != seriesID {
 		t.Fatalf("SearchExternal existing link = %+v, err=%v", hits, err)
 	}
 
-	found, err := svc.ListSeries(ctx, library.SeriesListFilter{Query: "Funeral"})
+	found, err := svc.ListSeries(ctx, library.SeriesListFilter{Query: "Harbor"})
 	if err != nil || len(found) != 1 || found[0].ID != seriesID {
 		t.Fatalf("FTS5 alias search = %+v, err=%v; want 1 match", found, err)
 	}
@@ -187,7 +192,7 @@ func TestSeriesDisplayTitleAndSafeDelete(t *testing.T) {
 	svc, tmpDir, alID := newTestLibraryService(t)
 	mangaRoot, seriesID, folderName := seedLibraryAndSeries(t, svc, tmpDir, alID)
 
-	if err := svc.SetDisplayTitle(ctx, seriesID, "Sousou no Frieren"); err != nil {
+	if err := svc.SetDisplayTitle(ctx, seriesID, testSampleRomaji); err != nil {
 		t.Fatalf("SetDisplayTitle: %v", err)
 	}
 

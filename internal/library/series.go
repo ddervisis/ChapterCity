@@ -15,10 +15,12 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/domain"
 	"github.com/ddervisis/ChapterCity/internal/ent"
 	"github.com/ddervisis/ChapterCity/internal/ent/chapter"
+	"github.com/ddervisis/ChapterCity/internal/ent/mediafile"
 	"github.com/ddervisis/ChapterCity/internal/ent/predicate"
 	"github.com/ddervisis/ChapterCity/internal/ent/series"
 	"github.com/ddervisis/ChapterCity/internal/ent/seriesalias"
 	"github.com/ddervisis/ChapterCity/internal/ent/volume"
+	"github.com/ddervisis/ChapterCity/internal/media"
 	"github.com/ddervisis/ChapterCity/internal/metadata"
 )
 
@@ -35,6 +37,7 @@ type AddSeriesInput struct {
 	MangaUpdatesID   *int64
 	TitleHint        string
 	DisplayTitle     string
+	FolderOverride   string
 	LibraryID        uuid.UUID
 	QualityProfileID uuid.UUID
 	ReleaseProfileID *uuid.UUID
@@ -82,6 +85,8 @@ type SeriesDetail struct {
 	ReleaseProfile   *ent.ReleaseProfile
 	Aliases          []*ent.SeriesAlias
 	VolumeGroups     []VolumeGroup
+	MediaFiles       []*ent.MediaFile
+	UnmatchedFiles   int
 	OwnedChapters    int
 	TotalChapters    int
 	MissingMonitored int
@@ -314,12 +319,21 @@ func (s *Service) cacheCoverBestEffort(ctx context.Context, seriesID uuid.UUID, 
 
 func (s *Service) createSeriesRecordTx(ctx context.Context, tx *ent.Tx, spec seriesCreateSpec) (*ent.Series, error) {
 	now := time.Now().UTC()
+	folderName := domain.SanitizePathSegment(spec.title)
+	if customFolder := strings.TrimSpace(spec.input.FolderOverride); customFolder != "" {
+		cleanFolder, err := media.ValidateArchiveEntryPath(customFolder)
+		if err != nil || strings.Contains(cleanFolder, "/") || cleanFolder == "." || cleanFolder == ".." {
+			return nil, fmt.Errorf("%w: invalid series folder override %q", domain.ErrInvalidInput, spec.input.FolderOverride)
+		}
+		folderName = cleanFolder
+	}
+
 	b := tx.Series.Create().
 		SetID(spec.id).
 		SetLibraryID(spec.input.LibraryID).
 		SetQualityProfileID(spec.input.QualityProfileID).
 		SetSlug(spec.slug).
-		SetFolderName(domain.SanitizePathSegment(spec.title)).
+		SetFolderName(folderName).
 		SetTitleCanonical(spec.title).
 		SetTitleCanonicalLocked(spec.titleLocked).
 		SetTitleRomaji(spec.resolved.TitleRomaji).
@@ -540,6 +554,9 @@ func (s *Service) GetSeriesDetail(ctx context.Context, id uuid.UUID) (*SeriesDet
 			cq.WithMediaFile().
 				Order(ent.Desc(chapter.FieldNumberNumeric))
 		}).
+		WithMediaFiles(func(mq *ent.MediaFileQuery) {
+			mq.Order(ent.Asc(mediafile.FieldRelativePath))
+		}).
 		Only(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
@@ -553,10 +570,12 @@ func (s *Service) GetSeriesDetail(ctx context.Context, id uuid.UUID) (*SeriesDet
 	var unassigned []*ent.Chapter
 	owned := 0
 	missingMonitored := 0
+	linkedMediaFiles := make(map[uuid.UUID]struct{})
 
 	for _, ch := range row.Edges.Chapters {
 		if ch.MediaFileID != nil {
 			owned++
+			linkedMediaFiles[*ch.MediaFileID] = struct{}{}
 		} else if ch.Monitored {
 			missingMonitored++
 		}
@@ -565,6 +584,13 @@ func (s *Service) GetSeriesDetail(ctx context.Context, id uuid.UUID) (*SeriesDet
 			chaptersByVol[*ch.VolumeID] = append(chaptersByVol[*ch.VolumeID], ch)
 		} else {
 			unassigned = append(unassigned, ch)
+		}
+	}
+
+	unmatched := 0
+	for _, mf := range row.Edges.MediaFiles {
+		if _, ok := linkedMediaFiles[mf.ID]; !ok {
+			unmatched++
 		}
 	}
 
@@ -589,6 +615,8 @@ func (s *Service) GetSeriesDetail(ctx context.Context, id uuid.UUID) (*SeriesDet
 		ReleaseProfile:   row.Edges.ReleaseProfile,
 		Aliases:          row.Edges.Aliases,
 		VolumeGroups:     groups,
+		MediaFiles:       row.Edges.MediaFiles,
+		UnmatchedFiles:   unmatched,
 		OwnedChapters:    owned,
 		TotalChapters:    len(row.Edges.Chapters),
 		MissingMonitored: missingMonitored,

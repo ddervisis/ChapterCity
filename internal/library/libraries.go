@@ -80,6 +80,8 @@ func (s *Service) ListLibraries(ctx context.Context) ([]Summary, error) {
 
 // CreateLibrary validates and creates a named Library pointing to an absolute root path.
 func (s *Service) CreateLibrary(ctx context.Context, in CreateInput) (*ent.Library, error) {
+	s.fillDefaultNamingTemplates(ctx, &in)
+
 	clean, err := validateLibraryInput(in)
 	if err != nil {
 		return nil, err
@@ -210,6 +212,23 @@ func validateLibraryInput(in CreateInput) (CreateInput, error) {
 	}
 
 	return out, nil
+}
+
+func (s *Service) fillDefaultNamingTemplates(ctx context.Context, in *CreateInput) {
+	if strings.TrimSpace(in.NamingTemplate) != "" && strings.TrimSpace(in.VolumeNamingTemplate) != "" {
+		return
+	}
+
+	mediaCfg, err := s.GetMediaManagementSettings(ctx)
+	if err != nil {
+		return
+	}
+	if strings.TrimSpace(in.NamingTemplate) == "" {
+		in.NamingTemplate = mediaCfg.DefaultChapterTemplate
+	}
+	if strings.TrimSpace(in.VolumeNamingTemplate) == "" {
+		in.VolumeNamingTemplate = mediaCfg.DefaultVolumeTemplate
+	}
 }
 
 func isDirAccessible(dir string) bool {

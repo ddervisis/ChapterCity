@@ -5,6 +5,7 @@ package library
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 
 	"github.com/google/uuid"
@@ -23,6 +24,7 @@ const defaultSingletonKey = "default"
 // CoverCacher abstracts WebP cover caching so internal/library does not depend on concrete storage.
 type CoverCacher interface {
 	CacheCover(ctx context.Context, seriesID uuid.UUID, sourceURL string) (string, error)
+	Open(key string) (io.ReadCloser, error)
 	Delete(key string) error
 }
 
