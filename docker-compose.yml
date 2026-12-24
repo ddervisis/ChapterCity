@@ -3,6 +3,7 @@ services:
     build:
       context: .
       dockerfile: deploy/docker/Dockerfile.dev
+    user: "${DEV_UID:-1000}:${DEV_GID:-100}"
     environment:
       APP_ENV: ${APP_ENV:-development}
       APP_ADDR: ${APP_ADDR:-:8080}
@@ -13,7 +14,7 @@ services:
     volumes:
       - .:/app
       - go_mod_cache:/go/pkg/mod
-      - go_build_cache:/root/.cache/go-build
+      - go_build_cache:/tmp/go-build
     command: >
       sh -c "
         mkdir -p /app/tmp/dev-config /app/tmp/dev-manga /app/tmp/dev-downloads &&

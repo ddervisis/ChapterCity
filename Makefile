@@ -1,5 +1,8 @@
 .PHONY: dev down generate assets lint test build migrate-diff docker-build
 
+export DEV_UID := $(shell id -u)
+export DEV_GID := $(shell id -g)
+
 DC := docker compose
 DEV_RUN := $(DC) run --rm dev
 
