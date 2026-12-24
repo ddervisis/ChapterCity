@@ -10,6 +10,7 @@ require (
 	github.com/gen2brain/webp v0.6.4
 	github.com/google/uuid v1.6.0
 	github.com/labstack/echo/v4 v4.16.6
+	github.com/nwaples/rardecode/v2 v2.4.6
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/samber/do/v2 v2.1.0
 	github.com/samber/slog-echo v1.23.0
