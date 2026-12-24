@@ -38,6 +38,8 @@ func (AppSetting) Fields() []ent.Field {
 			Default(false),
 		field.String("flaresolverr_url").
 			Default(""),
+		field.String("source_manifest_url").
+			Default(""),
 		field.String("recycle_bin_path").
 			Default(""),
 		field.Int("recycle_bin_cleanup_days").

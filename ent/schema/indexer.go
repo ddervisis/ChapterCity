@@ -32,11 +32,14 @@ func (Indexer) Fields() []ent.Field {
 			Values(
 				"torznab",
 				"newznab",
+				"direct_yaml",
 				"direct_asurascans",
 				"direct_flamecomics",
 				"direct_genztoons",
 				"direct_mangadex",
 			),
+		field.String("definition_id").
+			Default(""),
 		field.Bool("enabled").
 			Default(true),
 		field.Bool("enable_rss").

@@ -1,6 +1,8 @@
-h1:aC8rR4a1Npj1+pEoSibN4Nlvs87eISl68IgRrET9r1k=
+h1:mJoFyR8fmcDMwC5rybQ9Ovxk3/ji0UM6srdaRfYm0NA=
 20261223220109_init_auth_settings.sql h1:yRXIIzZpmH2fuoAi0gzoAHsXvizRXAfUBykkl+/B19I=
 20261223222841_m1_core_entities.sql h1:AqwrPivS95lXicK++Fspih0ZKbbEQCl/7XVDg+hny7U=
 20261223222900_series_fts5.sql h1:6HdkKvOVp5vfo/r/lKCpkpUlZzp/c76d0raH+4Vh1Jw=
 20261224014500_mediafile_match_confidence.sql h1:JT4p8QC5GjWHmXZvpwt9zHDf3AiFwHolK03pSkXB2Jc=
 20261224023000_appsetting_naming_templates.sql h1:MIMwbI4UN8PsbzirHmE4z3pmJj0spVmQF2UaeL5dWg8=
+20261224170000_m3_yaml_sources_and_sync.sql h1:NrKRULlCtHlCc8B+hEjm2WQcF2mHHbpTf04txLyw/s4=
+20261224194500_release_profile_size_limits.sql h1:UmMrvBOoWvcHAE8ktDsF0H2O9RUGXlxc67fpyft7Ma0=

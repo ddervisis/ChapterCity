@@ -260,13 +260,20 @@ func parseMangaDexChapter(chStr, volStr, title, translatedLang, publishAt, creat
 		lang = domain.NormalizeLanguage(translatedLang)
 	}
 
+	// Only keep English chapter titles so non-English fan uploads (e.g. Polish/Russian) never
+	// pollute canonical chapter titles when English chapters are untitled or absent on MangaDex.
+	cleanTitle := ""
+	if lang == "" || strings.EqualFold(lang, "en") {
+		cleanTitle = strings.TrimSpace(title)
+	}
+
 	return CanonicalChapter{
 		Kind:          kind,
 		NumberNumeric: num,
 		NumberDisplay: display,
 		VolumeNumber:  volNum,
 		VolumeDisplay: volDisplay,
-		Title:         strings.TrimSpace(title),
+		Title:         cleanTitle,
 		Language:      lang,
 		ReleasedAt:    releasedAt,
 		Source:        domain.MetadataSourceMangaDex,

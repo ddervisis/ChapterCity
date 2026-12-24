@@ -35,6 +35,8 @@ type ReleaseProfileInput struct {
 	MustContain        []string
 	MustNotContain     []string
 	PreferProtocol     domain.Protocol
+	MinSizeMB          int
+	MaxSizeMB          int
 }
 
 // ListQualityProfiles returns all configured QualityProfiles ordered by name.
@@ -190,6 +192,9 @@ func (s *Service) CreateReleaseProfile(ctx context.Context, in ReleaseProfileInp
 	if err != nil {
 		return nil, err
 	}
+	if err := validateReleaseSizeLimits(in.MinSizeMB, in.MaxSizeMB); err != nil {
+		return nil, err
+	}
 
 	row, err := s.store.WriteClient().ReleaseProfile.Create().
 		SetName(name).
@@ -199,6 +204,8 @@ func (s *Service) CreateReleaseProfile(ctx context.Context, in ReleaseProfileInp
 		SetMustContainJSON(normalizeStringList(in.MustContain)).
 		SetMustNotContainJSON(normalizeStringList(in.MustNotContain)).
 		SetPreferProtocol(releaseprofile.PreferProtocol(proto)).
+		SetMinSizeMB(in.MinSizeMB).
+		SetMaxSizeMB(in.MaxSizeMB).
 		Save(ctx)
 	if err != nil {
 		if ent.IsConstraintError(err) {
@@ -222,6 +229,9 @@ func (s *Service) UpdateReleaseProfile(ctx context.Context, id uuid.UUID, in Rel
 	if err != nil {
 		return nil, err
 	}
+	if err := validateReleaseSizeLimits(in.MinSizeMB, in.MaxSizeMB); err != nil {
+		return nil, err
+	}
 
 	row, err := s.store.WriteClient().ReleaseProfile.UpdateOneID(id).
 		SetName(name).
@@ -231,6 +241,8 @@ func (s *Service) UpdateReleaseProfile(ctx context.Context, id uuid.UUID, in Rel
 		SetMustContainJSON(normalizeStringList(in.MustContain)).
 		SetMustNotContainJSON(normalizeStringList(in.MustNotContain)).
 		SetPreferProtocol(releaseprofile.PreferProtocol(proto)).
+		SetMinSizeMB(in.MinSizeMB).
+		SetMaxSizeMB(in.MaxSizeMB).
 		Save(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
@@ -255,6 +267,17 @@ func (s *Service) DeleteReleaseProfile(ctx context.Context, id uuid.UUID) error 
 		series.ReleaseProfileIDEQ(id),
 		s.store.WriteClient().ReleaseProfile.DeleteOneID(id).Exec,
 	)
+}
+
+func validateReleaseSizeLimits(minMB, maxMB int) error {
+	if minMB < 0 || maxMB < 0 {
+		return fmt.Errorf("%w: size limits must be non-negative", domain.ErrInvalidInput)
+	}
+	if maxMB > 0 && minMB > maxMB {
+		return fmt.Errorf("%w: minimum size (%d MiB) cannot exceed maximum size (%d MiB)", domain.ErrInvalidInput, minMB, maxMB)
+	}
+
+	return nil
 }
 
 func (s *Service) deleteProfileByPredicates(

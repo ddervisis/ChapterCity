@@ -277,3 +277,30 @@ func TestBuildCanonicalChapterListContiguousWithSparseMangaDexEnrichment(t *test
 		t.Fatalf("chapter 8.5 missing: %+v", byNum[8.5])
 	}
 }
+
+func TestMangaDexDiscardsNonEnglishChapterTitles(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{
+			"data": [
+				{"id": "c-pl", "attributes": {"volume": "1", "chapter": "1", "title": "Rozdzial Pierwszy", "translatedLanguage": "pl", "publishAt": "2025-09-30T10:00:00+00:00"}},
+				{"id": "c-en", "attributes": {"volume": "1", "chapter": "2", "title": "Harbor Dawn", "translatedLanguage": "en", "publishAt": "2025-10-01T10:00:00+00:00"}}
+			],
+			"total": 2, "limit": 500, "offset": 0
+		}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	md := metadata.NewMangaDexClient(srv.URL, srv.Client())
+	chs, err := md.FetchChapters(t.Context(), "md-123", false)
+	if err != nil || len(chs) != 2 {
+		t.Fatalf("FetchChapters = %+v, err=%v", chs, err)
+	}
+	if chs[0].Title != "" || chs[0].VolumeDisplay != "1" || chs[0].ReleasedAt == nil {
+		t.Fatalf("expected Polish chapter to discard Title while keeping volume & date, got %+v", chs[0])
+	}
+	if chs[1].Title != "Harbor Dawn" {
+		t.Fatalf("expected English chapter to preserve Title, got %+v", chs[1])
+	}
+}

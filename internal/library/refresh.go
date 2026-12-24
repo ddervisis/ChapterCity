@@ -304,7 +304,10 @@ func enrichExistingChapterTx(ctx context.Context, tx *ent.Tx, cur *ent.Chapter, 
 	u := tx.Chapter.UpdateOneID(cur.ID)
 	changed := false
 
-	if cur.Title == "" && ch.Title != "" {
+	if cur.MetadataSource == chapter.MetadataSourceMangadex && ch.Source == domain.MetadataSourceMangaDex && cur.Title != ch.Title {
+		u.SetTitle(ch.Title)
+		changed = true
+	} else if cur.Title == "" && ch.Title != "" {
 		u.SetTitle(ch.Title)
 		changed = true
 	}

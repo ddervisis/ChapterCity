@@ -1,6 +1,9 @@
 package domain
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // QualityProfileSpec is the pure domain representation of a QualityProfile used for scoring.
 type QualityProfileSpec struct {
@@ -18,6 +21,8 @@ type ReleaseProfileSpec struct {
 	MustContain        []string
 	MustNotContain     []string
 	PreferProtocol     Protocol
+	MinSizeMB          int
+	MaxSizeMB          int
 }
 
 // ReleaseCandidate describes an acquisition candidate evaluated against Quality & Release Profiles.
@@ -28,6 +33,7 @@ type ReleaseCandidate struct {
 	ScanlatorGroup  string
 	Protocol        Protocol
 	IndexerPriority int // 1 (highest) .. 50 (lowest)
+	SizeBytes       int64
 	Seeders         int
 	MinSeeders      int
 	BatchCoverage   int // number of chapters covered (1 for single chapter, >1 for batch/volume pack)
@@ -141,12 +147,30 @@ func evaluateReleaseProfile(c ReleaseCandidate, rp ReleaseProfileSpec) (rejectio
 	score += grpScore
 
 	rejections = append(rejections, checkKeywords(c.Title, rp.MustContain, rp.MustNotContain)...)
+	rejections = append(rejections, checkSizeLimits(c.SizeBytes, rp.MinSizeMB, rp.MaxSizeMB)...)
 
 	if rp.PreferProtocol != "" && rp.PreferProtocol != ProtocolAny && c.Protocol == rp.PreferProtocol {
 		score += 75
 	}
 
 	return rejections, score
+}
+
+func checkSizeLimits(sizeBytes int64, minMB, maxMB int) []string {
+	if sizeBytes <= 0 || (minMB <= 0 && maxMB <= 0) {
+		return nil
+	}
+
+	const bytesPerMiB = 1 << 20
+	var out []string
+	if minMB > 0 && sizeBytes < int64(minMB)*bytesPerMiB {
+		out = append(out, fmt.Sprintf("release smaller than minimum %d MiB", minMB))
+	}
+	if maxMB > 0 && sizeBytes > int64(maxMB)*bytesPerMiB {
+		out = append(out, fmt.Sprintf("release larger than maximum %d MiB", maxMB))
+	}
+
+	return out
 }
 
 func scoreLanguage(rawLang string, preferred []string) (rejection string, score int) {

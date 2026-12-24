@@ -41,6 +41,12 @@ func (ReleaseProfile) Fields() []ent.Field {
 				string(domain.ProtocolDirect),
 			).
 			Default(string(domain.ProtocolAny)),
+		field.Int("min_size_mb").
+			Default(0).
+			NonNegative(),
+		field.Int("max_size_mb").
+			Default(0).
+			NonNegative(),
 	}
 }
 
