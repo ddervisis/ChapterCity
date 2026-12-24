@@ -60,13 +60,16 @@ Single source of truth for Chapter City's self-hosted Servarr-style implementati
 - [ ] Implement Servarr-style SQLite **Command Queue** & **Scheduled Tasks** (`internal/jobs`):
   - Durable `commands` table (`queued | started | completed | failed | aborted`), bounded in-process worker lanes, deduplication, and periodic scheduler (`RSS Sync`, `Refresh Series`, `Disk Scan`, `Check Health`, `Backup`, `Housekeeping`).
   - `System -> Tasks` UI with live HTMX polling showing running commands, last run duration, next run time, and 1-click "Run Now".
-- [ ] Implement unified `internal/indexer` layer:
+- [ ] Implement unified `internal/indexer` layer ([ADR 0009](docs/adr/0009-declarative-yaml-scanlator-engine-and-definition-sync.md)):
   - **Torznab & Newznab** client (Prowlarr / Jackett / Nyaa / Usenet compatible) supporting search (`t=search`/`t=book`), RSS sync, category filtering, and release range parsing (individual chapters + volume/season batch packs).
-  - **Direct Scanlator Sources** (Asura Scans, Flame Comics, Genz Toon, MangaDex) supporting title search, chapter listing, and page-image URL extraction — with polite per-host rate limiting and optional **FlareSolverr** proxy URL in `Settings -> Indexers`.
+  - **Generic Declarative YAML Scanlator Engine (`internal/indexer/scanlator`) + Native MangaDex API**:
+    - Single reusable polling/ripping engine executing `schema_version: 1` YAML definitions (`search`, `chapters`, `pages`) with CSS selectors, JSON/`__NEXT_DATA__` dot-paths, RE2 regexes, transform filters, custom image headers, polite per-host rate limiting, strict public SSRF guards, and optional **FlareSolverr** fallback.
+    - 5 built-in CMS presets (`mangastream`, `madara`, `nextjs_json`, `generic_html`, `generic_json`), native **MangaDex** API adapter, and documented example YAML templates (zero third-party scanlator domains hardcoded in the main repo).
+    - **3-tier `/config/sources/` layering** (`custom/` > `synced/` > embedded) with live reload, optional remote **HTTP manifest + SHA-256 verified YAML sync** (on-demand + scheduled task, zero `git` binary), and an in-UI **Edit YAML** + **Test Scraper** drawer in `Settings -> Indexers` writing overrides safely to `/config/sources/custom/` via `os.Root`.
 - [ ] Implement the **Decision Engine**: score every search hit against the series's Quality Profile, Release Profile (preferred/ignored scanlators, language, keywords, size limits, upgrade cutoff), and `BlocklistItem` table — attaching clear human-readable rejection reasons for every disqualified release.
-- [ ] Build `Settings -> Indexers` (add/edit/test/enable Torznab, Newznab, and Direct Scanlator sources) and **Interactive Search** + **Automatic Search** on Series, Volume, and individual Chapter rows (HTMX modal/panel listing scored hits, source badges, language, size/pages, batch range, rejection reasons, and 1-click **Grab**).
+- [ ] Build `Settings -> Indexers` (add/edit/test/enable Torznab, Newznab, MangaDex, and YAML Direct Scanlator sources, plus Definition Sync URL, Edit YAML override drawer, and live Test Scraper preview) and **Interactive Search** + **Automatic Search** on Series, Volume, and individual Chapter rows (HTMX modal/panel listing scored hits, source badges, language, size/pages, batch range, rejection reasons, and 1-click **Grab**).
 
-**Done when:** User can configure a Torznab/Newznab indexer (e.g. Prowlarr) and direct scanlators, click **Interactive Search** on a chapter or volume/batch pack, see ranked results with transparent scores/rejection reasons, and trigger manual or scheduled tasks from `System -> Tasks`.
+**Done when:** User can configure a Torznab/Newznab indexer (e.g. Prowlarr), sync or author/edit a YAML scanlator definition in `/config/sources/custom/` or the UI without restarting, test search/chapter/page extraction live, click **Interactive Search** on a chapter or volume/batch pack to see ranked results with transparent scores/rejection reasons, and trigger manual or scheduled tasks from `System -> Tasks`.
 
 ---
 

@@ -25,7 +25,7 @@ Read the owning document before editing its area:
 - `docs/UI_DESIGN.md` — Toonkit default warm-paper palette, standalone Tailwind CSS v4 CLI, zero custom app JS, `.app-shell` Servarr sidebar, MangaDex-style chapter tree, live HTMX polling & OOB toasts, dark-mode `.surface` sticker contract.
 - `docs/OPERATIONS.md` — single-container PID 1 distroless deployment (`/config`, `/manga`, `/downloads`), `/config/config.toml` bootstrap layering, `/config/master.key` AES-256-GCM secret encryption, auth modes (`none` / `forms` / `external` + header-only `X-Api-Key`), built-in SQLite `VACUUM INTO` backups, security hardening.
 - `ROADMAP.md` — active v1 milestones (`M0`–`M6`), acceptance gates, and post-v1 phases.
-- `docs/adr/README.md` — architectural decisions (`0001`–`0008`) and trade-offs.
+- `docs/adr/README.md` — architectural decisions (`0001`–`0009`) and trade-offs.
 - `../toonkit/docs/` (`TOKENS.md`, `COMPONENTS.md`, `AUTHORING.md`, `NEW_PROJECT.md`) — upstream Toonkit class, token, and icon reference.
 - `../ChapterCity_archived/` — archived v1 public aggregator reference for reusable Toonkit assets, AniList client, Asura/Flame/Genz parsers, `netutil`, and Echo/HTMX helpers.
 

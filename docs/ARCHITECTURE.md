@@ -33,7 +33,7 @@ Chapter City is a **single-binary, single-container Go modular monolith** backed
             ▼                      ▼                              ▼                       ▼
      Metadata APIs        Indexers & Scanlators           Download Clients         Readers / Alerts
   (AniList, MangaDex,   (Prowlarr/Torznab/Newznab,      (qBittorrent, SABnzbd,    (Komga, Kavita,
-     MangaUpdates)       Asura/Flame/Genz + FlareSolverr)  Built-in CBZ HTTP)      Discord, Ntfy)
+     MangaUpdates)       YAML Scanlators + FlareSolverr)   Built-in CBZ HTTP)      Discord, Ntfy)
 ```
 
 ## 2. Go Package Layout & Dependency Direction
@@ -56,7 +56,7 @@ ChapterCity/
 │   ├── download/             # DownloadClient interface: Built-in CBZ, qBittorrent, SABnzbd, TrackedDownloads
 │   ├── ent/                  # Generated Ent ORM client (gitignored)
 │   ├── importer/             # Completed download unpacker (os.Root + Zip-Slip/Bomb guards), ComicInfo, WebP, hardlink
-│   ├── indexer/              # Unified Indexer interface: Torznab, Newznab, Direct Scanlators + FlareSolverr
+│   ├── indexer/              # Unified Indexer interface: Torznab, Newznab, Declarative YAML Scanlator Engine + MangaDex + FlareSolverr
 │   ├── jobs/                 # Servarr Command Queue, Scheduled Tasks, worker lanes
 │   ├── library/              # Libraries, Series/Chapter queries, FTS5 search, Disk Scanner, Existing Import
 │   ├── media/                # Cover WebP cache, CBZ/CBR (rardecode/v2)/EPUB/PDF reader & ComicInfo.xml codec

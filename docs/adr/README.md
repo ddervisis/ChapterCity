@@ -14,3 +14,4 @@ This directory records the foundational architectural decisions for **Chapter Ci
 | [0006](0006-cbz-comicinfo-hardlinks-and-recycle-bin.md) | `.cbz` + `ComicInfo.xml` Standard, Opt-In WebP, Hardlinks, and Recycle Bin | Accepted |
 | [0007](0007-servarr-auth-modes-and-api-key.md) | Servarr-Style Optional Auth (`none`/`forms`/`external`), `X-Api-Key`, and OPDS v1.2 | Accepted |
 | [0008](0008-single-distroless-container-deployment.md) | Single Self-Contained Distroless Container (`:8080`, `UID:GID`, Built-In SQLite Backups) | Accepted |
+| [0009](0009-declarative-yaml-scanlator-engine-and-definition-sync.md) | Declarative YAML Scanlator Engine & 3-Tier Definition Sync | Accepted |

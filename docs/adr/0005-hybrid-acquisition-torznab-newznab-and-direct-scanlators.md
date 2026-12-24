@@ -1,15 +1,15 @@
 # ADR 0005: Unified Acquisition Across Torznab/Newznab and Direct Web Scanlators (Optional FlareSolverr)
 
-- **Status**: Accepted
+- **Status**: Accepted (amended by [ADR 0009](0009-declarative-yaml-scanlator-engine-and-definition-sync.md))
 - **Date**: 2026-12-23
 
 ## Context
 
-Official tankōbon volumes and complete series/season batch packs live primarily on BitTorrent and Usenet trackers (accessible via Prowlarr/Jackett Torznab & Newznab feeds), whereas fast-moving ongoing manhwa, manhua, and webtoons often appear first — or exclusively — on direct scanlator websites (Asura Scans, Flame Comics, Genz Toon, MangaDex).
+Official tankōbon volumes and complete series/season batch packs live primarily on BitTorrent and Usenet trackers (accessible via Prowlarr/Jackett Torznab & Newznab feeds), whereas fast-moving ongoing manhwa, manhua, and webtoons often appear first — or exclusively — on direct web scanlator sites and MangaDex.
 
 ## Decision
 
-1. Model both **Torznab/Newznab indexers** and **direct web scanlator adapters** behind a unified `internal/indexer` search & RSS abstraction fed into one shared **Decision Engine** (`QualityProfile` + `ReleaseProfile` + `Blocklist`).
+1. Model both **Torznab/Newznab indexers** and **direct web scanlator sources** behind a unified `internal/indexer` search & RSS abstraction fed into one shared **Decision Engine** (`QualityProfile` + `ReleaseProfile` + `Blocklist`). Per [ADR 0009](0009-declarative-yaml-scanlator-engine-and-definition-sync.md), direct web scanlators run on a generic declarative YAML scraping engine (with 3-tier `/config/sources/` definitions + optional SHA-256 manifest sync) alongside a native Go adapter for structured APIs like MangaDex.
 2. Support three download clients in v1 behind `DownloadClient`:
    - **Built-in HTTP Image-to-CBZ Downloader** (for direct scanlators, bounded concurrency & per-host polite rate limiting).
    - **qBittorrent** Web API v2 (for torrents).

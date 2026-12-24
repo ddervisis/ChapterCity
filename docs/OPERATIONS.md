@@ -81,7 +81,7 @@ anilist_rpm_limit = 60
 | --- | --- | --- |
 | `APP_ADDR` | `:8080` | HTTP listen address (overrides `server.addr`) |
 | `APP_ENV` | `production` | `development` or `production` (log format & secure cookie defaults) |
-| `CONFIG_DIR` | `/config` | Writable directory for `config.toml`, `master.key`, `chaptercity.db`, `media/covers/`, `backups/`, `logs/` |
+| `CONFIG_DIR` | `/config` | Writable directory for `config.toml`, `master.key`, `chaptercity.db`, `sources/{custom,synced}/`, `media/covers/`, `backups/`, `logs/` |
 | `APP_BASE_URL` | `""` | Optional external URL (overrides `server.base_url`; reverse proxy subpaths, OPDS absolute URLs, webhook links) |
 | `CHAPTERCITY_AUTH_METHOD` | `none` | Optional override for `auth.method` (`none`, `forms`, `external`) |
 | `CHAPTERCITY_MASTER_KEY` | `""` | Optional 32-byte hex/base64 master key (takes precedence over `/config/master.key`) |

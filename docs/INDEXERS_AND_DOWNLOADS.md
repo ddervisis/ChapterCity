@@ -8,7 +8,38 @@ Chapter City supports **both** standard *arr protocol indexers and direct web sc
 | --- | --- | --- | --- |
 | **Torznab** (Prowlarr, Jackett, Nyaa) | `torrent` | Official digital tankōbon volumes, multi-volume batch packs (`v01-v15`), complete series, scanlation batches | **qBittorrent** |
 | **Newznab** (Prowlarr, NZBHydra2, Usenet) | `usenet` | Official digital volumes, high-speed archive packs | **SABnzbd** |
-| **Direct Scanlators** (Asura, Flame, Genz, MangaDex) | `direct` | Latest individual chapters, manhwa/webtoons absent from torrent trackers | **Built-in HTTP CBZ Downloader** |
+| **Direct Scanlators** (Declarative YAML definitions + MangaDex API) | `direct` | Latest individual chapters, manhwa/webtoons absent from torrent trackers | **Built-in HTTP CBZ Downloader** |
+
+### 1.1 Declarative YAML Scanlator Engine & 3-Tier Definition Sync ([ADR 0009](adr/0009-declarative-yaml-scanlator-engine-and-definition-sync.md))
+- Instead of hardcoding fragile per-site HTML scrapers in Go, `internal/indexer/scanlator` implements a single generic polling/ripping engine driven by `schema_version: 1` **YAML definitions** (Cardigann/Prowlarr style), while reserving native Go adapters strictly for structured APIs like **MangaDex**.
+- **5 Built-in CMS Presets**: `mangastream`, `madara`, `nextjs_json`, `generic_html`, and `generic_json`. A definition for a standard Theme/CMS site only needs `id`, `name`, `base_url`, `preset`, and optional selector overrides; custom sites define `search`, `chapters`, and `pages` steps using CSS selectors, JSON/`__NEXT_DATA__` dot-paths, linear-time Go RE2 regexes, and composable filters (`trim`, `regex_extract`, `regex_replace`, `url_resolve`, `parse_chapter_number`, `parse_date`, `reverse`, `dedupe`).
+- **Clean Core Repo**: Chapter City ships only the generic engine, the 5 presets, the native MangaDex adapter, and documented example YAML templates (no hardcoded third-party scanlator domains).
+- **3-Tier `/config/sources/` Layering** (zero restart required):
+  1. `/config/sources/custom/<id>.yaml` — user-owned local definitions/overrides (editable via filesystem mount OR the built-in **Edit YAML** + **Test Scraper** drawer in `Settings -> Indexers`, persisted via `os.Root`).
+  2. `/config/sources/synced/<id>.yaml` — definitions pulled from an optional user-configured remote HTTP manifest URL (JSON/YAML index with per-file `sha256` verification, 256 KiB cap, zero `git` binary).
+  3. Embedded presets & example templates.
+- **Non-Bypassable Safety**: Every request and page-image fetch from any YAML definition is forced through `internal/netutil`'s **Public Scraper Client** (dialer-level SSRF protection), polite per-host rate limiting (`rate_limit_ms`), and optional admin-configured FlareSolverr fallback.
+
+```yaml
+# Example /config/sources/custom/sample-scans.yaml
+schema_version: 1
+id: sample-scans
+name: Sample Scans
+base_url: https://scans.example
+preset: mangastream
+language: en
+rate_limit_ms: 800
+use_flaresolverr: false
+# Optional overrides when upstream HTML changes:
+chapters:
+  list_selector: "#chapterlist li"
+  number_attr: "data-num"
+pages:
+  image_selector: "#readerarea img"
+  image_attr: "data-src"
+  image_headers:
+    Referer: "{{chapter_url}}"
+```
 
 ### Optional FlareSolverr Proxy Hook & Dialer-Level SSRF Split
 - Sites like Asura Scans occasionally serve Cloudflare Turnstile/JS interstitials (`403 cf-mitigated: challenge`).
