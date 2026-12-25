@@ -99,7 +99,7 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 							</thead>
 							<tbody class="divide-y divide-line">
 								for _, idx := range data.Indexers {
-									<tr class="hover:bg-paper-soft">
+									<tr>
 										<td class="px-3.5 py-2.5 font-display font-black text-ink">{ idx.Name }</td>
 										<td class="px-3 py-2.5"><span class="chip">{ idx.KindLabel }</span></td>
 										<td class="max-w-xs px-3 py-2.5 font-mono text-[11px] font-semibold break-all text-ink-soft">

@@ -32,9 +32,10 @@ var tableDefinitions = map[string][]tableColumnDef{
 		{key: "released", label: "Release Date", defaultVisible: true},
 		{key: "pages", label: "Pages", defaultVisible: false},
 		{key: "size", label: "File Size", defaultVisible: false},
-		{key: "language", label: "Language", defaultVisible: false},
-		{key: "group", label: "Group", defaultVisible: false},
-		{key: "status", label: "Status", defaultVisible: true},
+		{key: colKeyLanguage, label: "Language", defaultVisible: false},
+		{key: colKeyGroup, label: "Group", defaultVisible: false},
+		{key: colKeyScore, label: "Score", defaultVisible: false},
+		{key: jsonKeyStatus, label: "Status", defaultVisible: true},
 	},
 }
 

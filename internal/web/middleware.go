@@ -15,6 +15,7 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/config"
 	"github.com/ddervisis/ChapterCity/internal/domain"
 	"github.com/ddervisis/ChapterCity/internal/ent"
+	"github.com/ddervisis/ChapterCity/internal/importer"
 	"github.com/ddervisis/ChapterCity/internal/indexer/scanlator"
 	"github.com/ddervisis/ChapterCity/internal/jobs"
 	"github.com/ddervisis/ChapterCity/internal/library"
@@ -67,6 +68,7 @@ type LibraryService interface {
 	AddSeries(ctx context.Context, in library.AddSeriesInput) (*ent.Series, error)
 	ListSeries(ctx context.Context, filter library.SeriesListFilter) ([]library.SeriesListItem, error)
 	GetSeriesDetail(ctx context.Context, id uuid.UUID) (*library.SeriesDetail, error)
+	UpdateSeries(ctx context.Context, seriesID uuid.UUID, in library.UpdateSeriesInput) error
 	ToggleSeriesMonitored(ctx context.Context, id uuid.UUID) (bool, error)
 	ApplySeriesMonitoring(ctx context.Context, seriesID uuid.UUID, preset domain.BulkMonitorPreset) (int, error)
 	ToggleVolumeMonitored(ctx context.Context, volumeID uuid.UUID) (bool, error)
@@ -82,6 +84,7 @@ type LibraryService interface {
 	ScanUnmappedFolders(ctx context.Context, libraryID uuid.UUID) ([]library.UnmappedFolder, error)
 	ImportExistingFolder(ctx context.Context, in library.ImportExistingInput) (*ent.Series, *library.ScanResult, error)
 	CountMissingMonitored(ctx context.Context) (int, error)
+	CountActiveDownloads(ctx context.Context) (int, error)
 }
 
 // CoverReader opens locally cached WebP cover files for /media/covers/:key.
@@ -117,6 +120,19 @@ type AcquisitionService interface {
 	TestIndexer(ctx context.Context, id uuid.UUID) error
 	InteractiveSearch(ctx context.Context, req acquisition.SearchRequest) (*acquisition.SearchResponse, error)
 	GrabRelease(ctx context.Context, in acquisition.GrabInput) error
+	ListDownloadClients(ctx context.Context) ([]acquisition.DownloadClientSummary, error)
+	CreateDownloadClient(ctx context.Context, in acquisition.DownloadClientInput) (*ent.DownloadClient, error)
+	UpdateDownloadClient(ctx context.Context, id uuid.UUID, in acquisition.DownloadClientInput) (*ent.DownloadClient, error)
+	DeleteDownloadClient(ctx context.Context, id uuid.UUID) error
+	TestDownloadClient(ctx context.Context, id uuid.UUID) error
+	ListQueue(ctx context.Context) ([]acquisition.QueueItem, error)
+	CountActiveQueue(ctx context.Context) (int, error)
+	CancelDownload(ctx context.Context, id uuid.UUID) error
+	RemoveAndBlocklist(ctx context.Context, id uuid.UUID, reason string) error
+	ManualImport(ctx context.Context, trackedID uuid.UUID, targetChapterID, targetVolumeID *uuid.UUID) (*importer.ImportResult, error)
+	ListHistory(ctx context.Context, eventType string, limit int) ([]acquisition.HistoryItem, error)
+	ListBlocklist(ctx context.Context) ([]acquisition.BlocklistRow, error)
+	RemoveBlocklistItem(ctx context.Context, id uuid.UUID) error
 }
 
 // RedactAttr strips or masks secret keys and sensitive query parameters from slog output.

@@ -71,3 +71,12 @@ templ NavBadgeWantedOOB(count int) {
 		}
 	</span>
 }
+
+// NavBadgeQueueOOB updates the sidebar #nav-badge-queue counter out-of-band without reloading.
+templ NavBadgeQueueOOB(count int) {
+	<span id="nav-badge-queue" hx-swap-oob="outerHTML">
+		if count > 0 {
+			<span class="chip tabular-nums">{ fmt.Sprintf("%d", count) }</span>
+		}
+	</span>
+}

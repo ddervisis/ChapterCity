@@ -74,12 +74,17 @@ func handleSeriesBulkMonitor(libSvc LibraryService) echo.HandlerFunc {
 
 func handleVolumeToggleMonitor(libSvc LibraryService) echo.HandlerFunc {
 	return handleChildMonitorToggle(libSvc, libSvc.ToggleVolumeMonitored, func(c echo.Context, detail *library.SeriesDetail, id string, wanted int) (bool, error) {
-		grp, found := findVolumeGroupView(mapVolumeGroupsToView(detail.VolumeGroups), id)
+		chCol, chDir := parseChapterTableSort(c)
+		groups := mapVolumeGroupsWithActivity(detail)
+		sortVolumeGroupChapters(groups, chCol, chDir)
+		grp, found := findVolumeGroupView(groups, id)
 		if !found {
 			return false, nil
 		}
 
 		tablePrefs := ReadTablePrefs(c.Request(), tableKeyChapters, chaptersTableDialogID, seriesReturnPath(c.FormValue("series_id")))
+		tablePrefs.SortCol = chCol
+		tablePrefs.SortDir = chDir
 		oob := view.ChapterSwapOOB{WantedCount: wanted, Owned: detail.OwnedChapters, Total: detail.TotalChapters}
 		return true, Render(c, http.StatusOK, pages.VolumeGroupSwapResponse(detail.Series.ID.String(), grp, tablePrefs, oob))
 	})
@@ -87,7 +92,8 @@ func handleVolumeToggleMonitor(libSvc LibraryService) echo.HandlerFunc {
 
 func handleChapterToggleMonitor(libSvc LibraryService) echo.HandlerFunc {
 	return handleChildMonitorToggle(libSvc, libSvc.ToggleChapterMonitored, func(c echo.Context, detail *library.SeriesDetail, id string, wanted int) (bool, error) {
-		row, found := findChapterRowView(mapVolumeGroupsToView(detail.VolumeGroups), id)
+		groups := mapVolumeGroupsWithActivity(detail)
+		row, found := findChapterRowView(groups, id)
 		if !found {
 			return false, nil
 		}

@@ -1,0 +1,280 @@
+package web
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"net/http"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/labstack/echo/v4"
+
+	"github.com/ddervisis/ChapterCity/internal/acquisition"
+	"github.com/ddervisis/ChapterCity/internal/domain"
+	"github.com/ddervisis/ChapterCity/internal/ent/trackeddownload"
+	"github.com/ddervisis/ChapterCity/web/templates/pages"
+	"github.com/ddervisis/ChapterCity/web/templates/view"
+)
+
+func handleActivityQueueGet(authSvc AuthService, libSvc LibraryService, acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		data, err := buildQueuePageView(c, libSvc, acq)
+		if err != nil {
+			return err
+		}
+
+		if IsHTMXPartial(c.Request()) {
+			queueCount := 0
+			if acq != nil {
+				queueCount, _ = acq.CountActiveQueue(c.Request().Context())
+			}
+			return Render(c, http.StatusOK, pages.QueuePollResponse(data, queueCount))
+		}
+
+		meta := buildPageMeta(c, authSvc, libSvc, "Activity — Queue", "activity", "queue")
+		return Render(c, http.StatusOK, pages.QueuePage(meta, data))
+	}
+}
+
+func handleActivityQueueCancel(acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		if acq == nil {
+			return domain.ErrNotFound
+		}
+		id, err := uuid.Parse(c.Param("id"))
+		if err != nil {
+			return domain.ErrNotFound
+		}
+		if err := acq.CancelDownload(c.Request().Context(), id); err != nil {
+			return redirectWithError(c, "/activity/queue", err.Error())
+		}
+
+		return redirectWithNotice(c, "/activity/queue", "Download canceled.")
+	}
+}
+
+func handleActivityQueueBlocklist(acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		if acq == nil {
+			return domain.ErrNotFound
+		}
+		id, err := uuid.Parse(c.Param("id"))
+		if err != nil {
+			return domain.ErrNotFound
+		}
+		if err := acq.RemoveAndBlocklist(c.Request().Context(), id, c.FormValue("reason")); err != nil {
+			return redirectWithError(c, "/activity/queue", err.Error())
+		}
+
+		return redirectWithNotice(c, "/activity/queue", "Download removed and release blocklisted.")
+	}
+}
+
+func handleActivityQueueManualImport(acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		if acq == nil {
+			return domain.ErrNotFound
+		}
+		id, err := uuid.Parse(c.Param("id"))
+		if err != nil {
+			return domain.ErrNotFound
+		}
+
+		target := parseFileMappingTarget(c.FormValue("target"))
+		var chID, volID *uuid.UUID
+		switch target.kind {
+		case mappingTargetChapter:
+			u := target.id
+			chID = &u
+		case mappingTargetVolume:
+			u := target.id
+			volID = &u
+		case mappingTargetUnmatched:
+		}
+
+		res, err := acq.ManualImport(c.Request().Context(), id, chID, volID)
+		if err != nil {
+			return redirectWithError(c, "/activity/queue", "Manual import failed: "+err.Error())
+		}
+		if res.PendingManual {
+			return redirectWithError(c, "/activity/queue", res.Message)
+		}
+
+		return redirectWithNotice(c, "/activity/queue", res.Message)
+	}
+}
+
+func handleActivityHistoryGet(authSvc AuthService, libSvc LibraryService, acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		filter := strings.ToLower(strings.TrimSpace(c.QueryParam("event")))
+
+		var items []view.HistoryRowView
+		if acq != nil {
+			rows, err := acq.ListHistory(c.Request().Context(), filter, 100)
+			if err != nil {
+				return err
+			}
+			for _, r := range rows {
+				e := r.Entity
+				qLabel := e.QualityTier
+				if qt, qErr := domain.ParseQualityTier(e.QualityTier); qErr == nil {
+					qLabel = qt.Label()
+				}
+				items = append(items, view.HistoryRowView{
+					ID:           e.ID.String(),
+					SeriesID:     e.SeriesID.String(),
+					SeriesTitle:  r.SeriesName,
+					EventType:    string(e.EventType),
+					ReleaseTitle: e.ReleaseTitle,
+					SourceName:   e.SourceName,
+					QualityLabel: qLabel,
+					Language:     domain.LanguageLabel(e.LanguageCode),
+					OccurredAt:   e.OccurredAt.UTC().Format("2006-01-02 15:04 UTC"),
+				})
+			}
+		}
+
+		sortCol, sortDir := parseTableSort(c, "date", sortDirDesc, "date", "event", "series", "release", "quality", "language")
+		sortHistoryRows(items, sortCol, sortDir)
+
+		meta := buildPageMeta(c, authSvc, libSvc, "Activity — History", "activity", "history")
+		return Render(c, http.StatusOK, pages.HistoryPage(meta, view.HistoryPageView{
+			ActiveFilter: filter,
+			SortCol:      sortCol,
+			SortDir:      sortDir,
+			Items:        items,
+		}))
+	}
+}
+
+func handleActivityBlocklistGet(authSvc AuthService, libSvc LibraryService, acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		var items []view.BlocklistItemView
+		if acq != nil {
+			rows, err := acq.ListBlocklist(c.Request().Context())
+			if err != nil {
+				return err
+			}
+			for _, r := range rows {
+				e := r.Entity
+				items = append(items, view.BlocklistItemView{
+					ID:           e.ID.String(),
+					SeriesID:     e.SeriesID.String(),
+					SeriesTitle:  r.SeriesName,
+					ReleaseTitle: e.ReleaseTitle,
+					IndexerName:  e.IndexerName,
+					Protocol:     string(e.Protocol),
+					Reason:       e.Reason,
+					BlockedAt:    e.BlockedAt.UTC().Format("2006-01-02 15:04 UTC"),
+				})
+			}
+		}
+
+		sortCol, sortDir := parseTableSort(c, "blocked", sortDirDesc, "blocked", "series", "release", "protocol", "reason")
+		sortBlocklistRows(items, sortCol, sortDir)
+
+		meta := buildPageMeta(c, authSvc, libSvc, "Activity — Blocklist", "activity", "blocklist")
+		return Render(c, http.StatusOK, pages.BlocklistPage(meta, view.BlocklistPageView{
+			SortCol: sortCol,
+			SortDir: sortDir,
+			Items:   items,
+		}))
+	}
+}
+
+func handleActivityBlocklistDelete(acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		if acq == nil {
+			return domain.ErrNotFound
+		}
+		id, err := uuid.Parse(c.Param("id"))
+		if err != nil {
+			return domain.ErrNotFound
+		}
+		if err := acq.RemoveBlocklistItem(c.Request().Context(), id); err != nil {
+			return redirectWithError(c, "/activity/blocklist", err.Error())
+		}
+
+		return redirectWithNotice(c, "/activity/blocklist", "Removed release from blocklist.")
+	}
+}
+
+func buildQueuePageView(c echo.Context, libSvc LibraryService, acq AcquisitionService) (view.QueuePageView, error) {
+	if acq == nil {
+		return view.QueuePageView{}, nil
+	}
+
+	ctx := c.Request().Context()
+	rows, err := acq.ListQueue(ctx)
+	if err != nil {
+		return view.QueuePageView{}, err
+	}
+
+	hasActive := false
+	items := make([]view.QueueRowView, 0, len(rows))
+
+	for _, r := range rows {
+		e := r.Entity
+		if isQueueStateActive(e.State) {
+			hasActive = true
+		}
+		items = append(items, mapQueueRow(ctx, r, libSvc))
+	}
+
+	sortCol, sortDir := parseTableSort(c, "grabbed", sortDirDesc, "grabbed", "series", "client", "quality", "progress", "state")
+	sortQueueRows(items, sortCol, sortDir)
+
+	return view.QueuePageView{
+		HasActive: hasActive,
+		SortCol:   sortCol,
+		SortDir:   sortDir,
+		Items:     items,
+	}, nil
+}
+
+func isQueueStateActive(st trackeddownload.State) bool {
+	return st == trackeddownload.StateQueued || st == trackeddownload.StateDownloading || st == trackeddownload.StateCompleted || st == trackeddownload.StateImporting
+}
+
+func mapQueueRow(ctx context.Context, r acquisition.QueueItem, libSvc LibraryService) view.QueueRowView {
+	e := r.Entity
+	pct := max(0, min(100, int(math.Round(e.ProgressPct))))
+	progLabel := fmt.Sprintf("%d%%", pct)
+	if e.PagesTotal > 0 {
+		progLabel = fmt.Sprintf("%d/%d pages (%d%%)", e.PagesDone, e.PagesTotal, pct)
+	}
+
+	sizeLabel := "—"
+	if e.SizeBytes > 0 {
+		sizeLabel = formatByteSize(e.SizeBytes)
+	}
+
+	row := view.QueueRowView{
+		ID:            e.ID.String(),
+		SeriesID:      e.SeriesID.String(),
+		SeriesTitle:   r.SeriesName,
+		ClientName:    r.ClientName,
+		ReleaseTitle:  e.ReleaseTitle,
+		Protocol:      string(e.Protocol),
+		QualityLabel:  domain.QualityTier(e.QualityTier).Label(),
+		State:         string(e.State),
+		ProgressPct:   pct,
+		ProgressLabel: progLabel,
+		SizeLabel:     sizeLabel,
+		StatusMessage: e.StatusMessage,
+		GrabbedAt:     e.GrabbedAt.UTC().Format("2006-01-02 15:04 UTC"),
+	}
+
+	if (e.State == trackeddownload.StateImportPending || e.State == trackeddownload.StateFailed) && libSvc != nil {
+		if detail, dErr := libSvc.GetSeriesDetail(ctx, e.SeriesID); dErr == nil {
+			row.VolumeOptions = buildVolumeSelectOptions(detail.VolumeGroups)
+			row.ChapterOptions = buildChapterSelectOptions(detail.VolumeGroups)
+		}
+	}
+
+	return row
+}

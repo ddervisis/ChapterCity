@@ -1,0 +1,34 @@
+package components
+
+import (
+	"fmt"
+
+	"github.com/ddervisis/ChapterCity/web/templates/view"
+)
+
+// ScoreBadge renders a Decision Engine score badge with a pure-CSS Toonkit hover breakdown card.
+templ ScoreBadge(score int, badgeClass string, breakdown []view.ScoreFactorView, rejections []string) {
+	<span class="score-hover-wrap" tabindex="0">
+		<span class={ badgeClass }>{ formatSignedScore(score) }</span>
+		if len(breakdown) > 0 || len(rejections) > 0 {
+			<span class="score-hover-card surface" role="tooltip">
+				for _, part := range breakdown {
+					<span class="score-pill score-pill--pos">
+						<span>{ part.Label }</span>
+						<span class="font-mono font-black">{ formatSignedScore(part.Points) }</span>
+					</span>
+				}
+				for _, rej := range rejections {
+					<span class="score-pill score-pill--neg">{ rej }</span>
+				}
+			</span>
+		}
+	</span>
+}
+
+func formatSignedScore(v int) string {
+	if v > 0 {
+		return fmt.Sprintf("+%d", v)
+	}
+	return fmt.Sprintf("%d", v)
+}

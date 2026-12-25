@@ -1,0 +1,255 @@
+package pages
+
+import (
+	"fmt"
+
+	"github.com/ddervisis/ChapterCity/web/templates/layouts"
+	"github.com/ddervisis/ChapterCity/web/templates/view"
+)
+
+// DownloadClientsPage renders Settings -> Download Clients (/settings/downloaders).
+templ DownloadClientsPage(meta view.PageMeta, data view.DownloadClientsPageView) {
+	@layouts.AppShell(meta) {
+		<section class="flex w-full flex-col gap-6 p-4 md:p-6">
+			<div class="surface flex flex-wrap items-center justify-between gap-4 rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
+				<div>
+					<p class="eyebrow text-ink">Settings</p>
+					<h1 class="mt-1 font-display text-3xl font-black text-ink">Download Clients</h1>
+					<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
+						Configure the built-in HTTP Image-to-CBZ downloader for direct scanlators alongside qBittorrent and SABnzbd for torrent/Usenet volume packs.
+					</p>
+				</div>
+				<button type="button" popovertarget="add-downloader-dialog" class="cap min-h-10 bg-leaf px-4 text-xs text-ink">
+					Add Download Client
+				</button>
+			</div>
+			<section class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
+				<h2 class="border-b-2 border-line pb-3 font-display text-xl font-black text-ink">Configured Clients ({ fmt.Sprintf("%d", len(data.Clients)) })</h2>
+				if len(data.Clients) == 0 {
+					<p class="mt-4 text-xs font-semibold text-muted">No download clients configured yet.</p>
+				} else {
+					<div class="mt-4 overflow-x-auto rounded-xl border-2 border-ink bg-paper">
+						<table class="w-full border-collapse text-left text-xs">
+							<thead>
+								<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
+									<th class="px-3.5 py-2.5">Name</th>
+									<th class="px-3 py-2.5">Type</th>
+									<th class="px-3 py-2.5">Endpoint / Concurrency</th>
+									<th class="px-3 py-2.5">Category</th>
+									<th class="px-3 py-2.5">Priority</th>
+									<th class="px-3 py-2.5">Status</th>
+									<th class="px-3.5 py-2.5 text-right">Actions</th>
+								</tr>
+							</thead>
+							<tbody class="divide-y divide-line">
+								for _, cl := range data.Clients {
+									<tr>
+										<td class="px-3.5 py-2.5 font-display font-black text-ink">{ cl.Name }</td>
+										<td class="px-3 py-2.5"><span class="chip">{ cl.KindLabel }</span></td>
+										<td class="px-3 py-2.5 font-mono text-[11px] font-semibold text-ink-soft">
+											if cl.Kind == "builtin_cbz" {
+												<span>{ fmt.Sprintf("%d concurrent · %dms delay", cl.MaxConcurrentDownloads, cl.PageDelayMS) }</span>
+											} else {
+												<span>{ cl.Host }
+													if cl.Port > 0 {
+														:{ fmt.Sprintf("%d", cl.Port) }
+													}
+												</span>
+											}
+										</td>
+										<td class="px-3 py-2.5 font-mono text-[11px] font-bold text-ink-soft">{ cl.Category }</td>
+										<td class="px-3 py-2.5 font-bold tabular-nums text-ink">{ fmt.Sprintf("%d", cl.Priority) }</td>
+										<td class="px-3 py-2.5 whitespace-nowrap">
+											if cl.Enabled {
+												<span class="rounded-full border border-ink bg-leaf-soft px-2 py-0.5 font-display text-[10px] font-black text-ink">Enabled</span>
+											} else {
+												<span class="chip">Disabled</span>
+											}
+										</td>
+										<td class="px-3.5 py-2 text-right whitespace-nowrap">
+											<div class="inline-flex items-center gap-1.5">
+												<form method="post" action={ templ.SafeURL("/settings/downloaders/" + cl.ID + "/test") } hx-post={ "/settings/downloaders/" + cl.ID + "/test" } hx-swap="none" class="inline-block">
+													<button type="submit" class="cap min-h-7 bg-paper-soft px-2.5 text-[11px] text-ink hover:bg-powder-soft">Test</button>
+												</form>
+												<button type="button" popovertarget={ "edit-dl-" + cl.ID } class="cap min-h-7 bg-paper-soft px-2.5 text-[11px] text-ink hover:bg-butter-soft">Edit</button>
+												<form method="post" action={ templ.SafeURL("/settings/downloaders/" + cl.ID + "/delete") } class="inline-block">
+													<button type="submit" class="cap min-h-7 bg-candy-soft px-2.5 text-[11px] text-danger">Delete</button>
+												</form>
+											</div>
+										</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+					for _, cl := range data.Clients {
+						@editDownloaderDialog(cl)
+					}
+				}
+			</section>
+			<div id="add-downloader-dialog" popover="auto" class="site-dialog surface w-full max-w-lg rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg" role="dialog" aria-label="Add Download Client">
+				<h2 class="border-b-2 border-line pb-3 font-display text-xl font-black text-ink">Add Download Client</h2>
+				<form method="post" action="/settings/downloaders" class="mt-4 flex flex-col gap-3">
+					<div class="grid gap-3 sm:grid-cols-2">
+						<div class="flex flex-col gap-1">
+							<label class="font-display text-xs font-extrabold text-ink uppercase">Name</label>
+							<input name="name" type="text" required placeholder="qBittorrent" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
+						</div>
+						<div class="flex flex-col gap-1">
+							<label class="font-display text-xs font-extrabold text-ink uppercase">Client Type</label>
+							<select name="kind" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
+								<option value="qbittorrent">qBittorrent (Web API v2)</option>
+								<option value="sabnzbd">SABnzbd (Usenet)</option>
+								<option value="builtin_cbz">Built-in HTTP Image-to-CBZ</option>
+							</select>
+						</div>
+					</div>
+					<div class="grid gap-3 sm:grid-cols-3">
+						<div class="flex flex-col gap-1 sm:col-span-2">
+							<label class="font-display text-xs font-extrabold text-ink uppercase">Host (qBittorrent / SABnzbd)</label>
+							<input name="host" type="text" placeholder="qbittorrent" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+						</div>
+						<div class="flex flex-col gap-1">
+							<label class="font-display text-xs font-extrabold text-ink uppercase">Port</label>
+							<input name="port" type="number" min="0" max="65535" value="8080" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
+						</div>
+					</div>
+					<div class="grid gap-3 sm:grid-cols-2">
+						<div class="flex flex-col gap-1">
+							<label class="font-display text-xs font-extrabold text-ink uppercase">Username (qBittorrent)</label>
+							<input name="username" type="text" autocomplete="off" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-semibold text-ink"/>
+						</div>
+						<div class="flex flex-col gap-1">
+							<label class="font-display text-xs font-extrabold text-ink uppercase">Password (Encrypted)</label>
+							<input name="password" type="password" autocomplete="off" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-semibold text-ink"/>
+						</div>
+					</div>
+					<div class="grid gap-3 sm:grid-cols-2">
+						<div class="flex flex-col gap-1">
+							<label class="font-display text-xs font-extrabold text-ink uppercase">API Key (SABnzbd, Encrypted)</label>
+							<input name="api_key" type="password" autocomplete="off" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+						</div>
+						<div class="flex flex-col gap-1">
+							<label class="font-display text-xs font-extrabold text-ink uppercase">Category</label>
+							<input name="category" type="text" value="chaptercity" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
+						</div>
+					</div>
+					<div class="grid gap-3 sm:grid-cols-2">
+						<div class="flex flex-col gap-1">
+							<label class="font-display text-xs font-extrabold text-ink uppercase">Remote Path Mapping (From)</label>
+							<input name="remote_path_from" type="text" placeholder="/data/completed" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+						</div>
+						<div class="flex flex-col gap-1">
+							<label class="font-display text-xs font-extrabold text-ink uppercase">Local Path Mapping (To)</label>
+							<input name="remote_path_to" type="text" placeholder="/downloads" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+						</div>
+					</div>
+					<div class="grid gap-3 sm:grid-cols-3">
+						<div class="flex flex-col gap-1">
+							<label class="font-display text-xs font-extrabold text-ink uppercase">Priority</label>
+							<input name="priority" type="number" min="1" max="50" value="1" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
+						</div>
+						<div class="flex flex-col gap-1">
+							<label class="font-display text-xs font-extrabold text-ink uppercase">CBZ Concurrent</label>
+							<input name="max_concurrent_downloads" type="number" min="1" max="10" value="2" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
+						</div>
+						<div class="flex flex-col gap-1">
+							<label class="font-display text-xs font-extrabold text-ink uppercase">Page Delay (ms)</label>
+							<input name="page_delay_ms" type="number" min="0" max="30000" value="400" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
+						</div>
+					</div>
+					<div class="flex flex-wrap gap-3 pt-1 text-xs font-bold text-ink">
+						<label class="inline-flex items-center gap-1.5"><input type="checkbox" name="enabled" value="true" checked/><span>Enabled</span></label>
+						<label class="inline-flex items-center gap-1.5"><input type="checkbox" name="use_ssl" value="true"/><span>Use HTTPS / SSL</span></label>
+					</div>
+					<div class="flex items-center justify-end gap-2 border-t-2 border-line pt-4">
+						<button type="button" popovertarget="add-downloader-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
+						<button type="submit" class="cap min-h-9 bg-leaf px-5 text-xs text-ink">Add Client</button>
+					</div>
+				</form>
+			</div>
+		</section>
+	}
+}
+
+templ editDownloaderDialog(cl view.DownloadClientRowView) {
+	<div id={ "edit-dl-" + cl.ID } popover="auto" class="site-dialog surface w-full max-w-lg rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg" role="dialog" aria-label={ "Edit " + cl.Name }>
+		<h3 class="border-b-2 border-line pb-3 font-display text-xl font-black text-ink">Edit — { cl.Name }</h3>
+		<form method="post" action={ templ.SafeURL("/settings/downloaders/" + cl.ID) } class="mt-4 flex flex-col gap-3">
+			<input type="hidden" name="kind" value={ cl.Kind }/>
+			<div class="grid gap-3 sm:grid-cols-2">
+				<div class="flex flex-col gap-1">
+					<label class="font-display text-xs font-extrabold text-ink uppercase">Name</label>
+					<input name="name" type="text" required value={ cl.Name } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
+				</div>
+				<div class="flex flex-col gap-1">
+					<label class="font-display text-xs font-extrabold text-ink uppercase">Priority</label>
+					<input name="priority" type="number" min="1" max="50" value={ fmt.Sprintf("%d", cl.Priority) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
+				</div>
+			</div>
+			if cl.Kind == "builtin_cbz" {
+				<div class="grid gap-3 sm:grid-cols-2">
+					<div class="flex flex-col gap-1">
+						<label class="font-display text-xs font-extrabold text-ink uppercase">Max Concurrent Chapters</label>
+						<input name="max_concurrent_downloads" type="number" min="1" max="10" value={ fmt.Sprintf("%d", cl.MaxConcurrentDownloads) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
+					</div>
+					<div class="flex flex-col gap-1">
+						<label class="font-display text-xs font-extrabold text-ink uppercase">Page Delay (ms)</label>
+						<input name="page_delay_ms" type="number" min="0" max="30000" value={ fmt.Sprintf("%d", cl.PageDelayMS) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
+					</div>
+				</div>
+			} else {
+				<div class="grid gap-3 sm:grid-cols-3">
+					<div class="flex flex-col gap-1 sm:col-span-2">
+						<label class="font-display text-xs font-extrabold text-ink uppercase">Host</label>
+						<input name="host" type="text" value={ cl.Host } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+					</div>
+					<div class="flex flex-col gap-1">
+						<label class="font-display text-xs font-extrabold text-ink uppercase">Port</label>
+						<input name="port" type="number" min="0" max="65535" value={ fmt.Sprintf("%d", cl.Port) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
+					</div>
+				</div>
+				<div class="grid gap-3 sm:grid-cols-2">
+					<div class="flex flex-col gap-1">
+						<label class="font-display text-xs font-extrabold text-ink uppercase">Username</label>
+						<input name="username" type="text" value={ cl.Username } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-semibold text-ink"/>
+					</div>
+					<div class="flex flex-col gap-1">
+						<label class="font-display text-xs font-extrabold text-ink uppercase">Password (blank = keep)</label>
+						<input name="password" type="password" autocomplete="off" placeholder={ apiKeyPlaceholder(cl.HasPassword) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-semibold text-ink"/>
+					</div>
+				</div>
+				<div class="grid gap-3 sm:grid-cols-2">
+					<div class="flex flex-col gap-1">
+						<label class="font-display text-xs font-extrabold text-ink uppercase">API Key (blank = keep)</label>
+						<input name="api_key" type="password" autocomplete="off" placeholder={ apiKeyPlaceholder(cl.HasAPIKey) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+					</div>
+					<div class="flex flex-col gap-1">
+						<label class="font-display text-xs font-extrabold text-ink uppercase">Category</label>
+						<input name="category" type="text" value={ cl.Category } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
+					</div>
+				</div>
+				<div class="grid gap-3 sm:grid-cols-2">
+					<div class="flex flex-col gap-1">
+						<label class="font-display text-xs font-extrabold text-ink uppercase">Remote Path (From)</label>
+						<input name="remote_path_from" type="text" value={ cl.RemotePathFrom } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+					</div>
+					<div class="flex flex-col gap-1">
+						<label class="font-display text-xs font-extrabold text-ink uppercase">Local Path (To)</label>
+						<input name="remote_path_to" type="text" value={ cl.RemotePathTo } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+					</div>
+				</div>
+			}
+			<div class="flex flex-wrap gap-3 pt-1 text-xs font-bold text-ink">
+				<label class="inline-flex items-center gap-1.5"><input type="checkbox" name="enabled" value="true" checked?={ cl.Enabled }/><span>Enabled</span></label>
+				if cl.Kind != "builtin_cbz" {
+					<label class="inline-flex items-center gap-1.5"><input type="checkbox" name="use_ssl" value="true" checked?={ cl.UseSSL }/><span>Use HTTPS / SSL</span></label>
+				}
+			</div>
+			<div class="flex items-center justify-end gap-2 border-t-2 border-line pt-4">
+				<button type="button" popovertarget={ "edit-dl-" + cl.ID } popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
+				<button type="submit" class="cap min-h-9 bg-leaf px-5 text-xs text-ink">Save Client</button>
+			</div>
+		</form>
+	</div>
+}

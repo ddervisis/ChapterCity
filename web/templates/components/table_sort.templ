@@ -1,0 +1,63 @@
+package components
+
+import "github.com/ddervisis/ChapterCity/web/templates/view"
+
+// SortHeaderCell renders a clickable sortable <th> with accessible aria-sort and optional HTMX swap.
+templ SortHeaderCell(cfg view.SortHeader) {
+	<th
+		class={ cfg.Class }
+		aria-sort={ ariaSortValue(cfg.Column, cfg.ActiveCol, cfg.ActiveDir) }
+	>
+		<a
+			href={ templ.SafeURL(cfg.Href) }
+			if cfg.HXTarget != "" {
+				hx-get={ cfg.Href }
+				hx-target={ cfg.HXTarget }
+				hx-swap={ sortHXSwap(cfg.HXSwap) }
+				if cfg.HXPushURL {
+					hx-push-url="true"
+				}
+			}
+			class={ sortLinkClass(cfg.Column == cfg.ActiveCol, cfg.RightAlign) }
+		>
+			<span>{ cfg.Label }</span>
+			if cfg.Column == cfg.ActiveCol {
+				if cfg.ActiveDir == "asc" {
+					<span class="table-sort-arrow" aria-hidden="true">▲</span>
+				} else {
+					<span class="table-sort-arrow" aria-hidden="true">▼</span>
+				}
+			} else {
+				<span class="table-sort-arrow table-sort-arrow--idle" aria-hidden="true">⇅</span>
+			}
+		</a>
+	</th>
+}
+
+func ariaSortValue(col, activeCol, activeDir string) string {
+	if col != activeCol {
+		return "none"
+	}
+	if activeDir == "asc" {
+		return "ascending"
+	}
+	return "descending"
+}
+
+func sortHXSwap(swap string) string {
+	if swap != "" {
+		return swap
+	}
+	return "outerHTML"
+}
+
+func sortLinkClass(active, rightAlign bool) string {
+	cls := "table-sort-link"
+	if active {
+		cls += " table-sort-link--active"
+	}
+	if rightAlign {
+		cls += " justify-end"
+	}
+	return cls
+}

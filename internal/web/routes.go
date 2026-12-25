@@ -195,9 +195,10 @@ func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibrarySer
 	g.GET("/add/import/search", handleImportExistingSearch(libSvc))
 	g.POST("/add/import", handleImportExistingPost(libSvc))
 	g.GET("/series/:id", handleSeriesDetail(authSvc, libSvc))
+	g.GET("/series/:id/chapters-poll", handleSeriesChaptersPoll(libSvc))
 	g.GET("/series/:id/search", handleSeriesInteractiveSearch(acq))
-	g.POST("/series/:id/search/auto", handleSeriesAutoSearch(tasks))
-	g.POST("/series/:id/grab", handleSeriesGrab(acq))
+	g.POST("/series/:id/search/auto", handleSeriesAutoSearch(libSvc, tasks))
+	g.POST("/series/:id/grab", handleSeriesGrab(libSvc, acq))
 	g.POST("/series/:id/monitor", handleSeriesToggleMonitor(libSvc))
 	g.POST("/series/:id/monitoring", handleSeriesBulkMonitor(libSvc))
 	g.POST("/series/:id/refresh", handleSeriesRefresh(libSvc))
@@ -206,6 +207,7 @@ func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibrarySer
 	g.POST("/series/:id/files/manage", handleSeriesManageFiles(libSvc))
 	g.POST("/series/:id/files/bulk", handleSeriesFilesBulkUpdate(libSvc))
 	g.POST("/series/:id/display-title", handleSeriesSetDisplayTitle(libSvc))
+	g.POST("/series/:id/edit", handleSeriesEdit(libSvc))
 	g.POST("/series/:id/delete", handleSeriesDelete(libSvc))
 	g.POST("/volumes/:id/monitor", handleVolumeToggleMonitor(libSvc))
 	g.POST("/chapters/:id/monitor", handleChapterToggleMonitor(libSvc))
@@ -227,27 +229,13 @@ func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibrarySer
 		StatusLabel: "0 Pending",
 	})
 
-	registerWorkspaceRoute(g, authSvc, libSvc, "/activity/queue", "Activity — Queue", "activity", "queue", view.WorkspaceSection{
-		Eyebrow:     "Activity",
-		Heading:     "Download Queue",
-		Summary:     "Live tracked downloads across built-in CBZ, qBittorrent, and SABnzbd clients.",
-		Milestone:   "M4",
-		StatusLabel: "Idle",
-	})
-
-	registerWorkspaceRoute(g, authSvc, libSvc, "/activity/history", "Activity — History", "activity", "history", view.WorkspaceSection{
-		Eyebrow:   "Activity",
-		Heading:   "History",
-		Summary:   "Audit trail of grabbed, imported, upgraded, and deleted chapters.",
-		Milestone: "M4",
-	})
-
-	registerWorkspaceRoute(g, authSvc, libSvc, "/activity/blocklist", "Activity — Blocklist", "activity", "blocklist", view.WorkspaceSection{
-		Eyebrow:   "Activity",
-		Heading:   "Blocklist",
-		Summary:   "Releases blocked from automatic re-grabbing.",
-		Milestone: "M4",
-	})
+	g.GET("/activity/queue", handleActivityQueueGet(authSvc, libSvc, acq))
+	g.POST("/activity/queue/:id/cancel", handleActivityQueueCancel(acq))
+	g.POST("/activity/queue/:id/blocklist", handleActivityQueueBlocklist(acq))
+	g.POST("/activity/queue/:id/manual-import", handleActivityQueueManualImport(acq))
+	g.GET("/activity/history", handleActivityHistoryGet(authSvc, libSvc, acq))
+	g.GET("/activity/blocklist", handleActivityBlocklistGet(authSvc, libSvc, acq))
+	g.POST("/activity/blocklist/:id/delete", handleActivityBlocklistDelete(acq))
 
 	registerWorkspaceRoute(g, authSvc, libSvc, "/calendar", "Calendar", "calendar", "", view.WorkspaceSection{
 		Eyebrow:   "Schedule",
@@ -289,23 +277,21 @@ func registerSettingsRoutes(g *echo.Group, cfg *config.Config, authSvc AuthServi
 	g.POST("/settings/indexers/definitions/:id/delete", handleYAMLDefinitionDelete(acq))
 	g.POST("/settings/indexers/definitions/:id/test", handleYAMLDefinitionTest(acq))
 
+	g.GET("/settings/downloaders", handleDownloadClientsGet(authSvc, libSvc, acq))
+	g.POST("/settings/downloaders", handleDownloadClientsCreate(acq))
+	g.POST("/settings/downloaders/:id", handleDownloadClientsUpdate(acq))
+	g.POST("/settings/downloaders/:id/delete", handleDownloadClientsDelete(acq))
+	g.POST("/settings/downloaders/:id/test", handleDownloadClientsTest(acq))
+
 	g.GET("/settings/general", handleGeneralSettingsGet(cfg, authSvc, libSvc))
 	g.POST("/settings/general/nsfw", handleGeneralNSFWPost(libSvc))
 
-	settingsRoutes := []struct {
-		path, title, sub, heading, summary, milestone string
-	}{
-		{"/settings/downloaders", "Settings — Download Clients", "downloaders", "Download Clients", "Configure built-in CBZ downloader, qBittorrent, and SABnzbd.", "M4"},
-		{"/settings/connections", "Settings — Connections", "connections", "Connections", "Configure Komga/Kavita scan triggers and Discord/Ntfy/Webhook notifications.", "M5"},
-	}
-	for _, r := range settingsRoutes {
-		registerWorkspaceRoute(g, authSvc, libSvc, r.path, r.title, "settings", r.sub, view.WorkspaceSection{
-			Eyebrow:   "Settings",
-			Heading:   r.heading,
-			Summary:   r.summary,
-			Milestone: r.milestone,
-		})
-	}
+	registerWorkspaceRoute(g, authSvc, libSvc, "/settings/connections", "Settings — Connections", "settings", "connections", view.WorkspaceSection{
+		Eyebrow:   "Settings",
+		Heading:   "Connections",
+		Summary:   "Configure Komga/Kavita scan triggers and Discord/Ntfy/Webhook notifications.",
+		Milestone: "M5",
+	})
 }
 
 func registerSystemRoutes(g *echo.Group, cfg *config.Config, authSvc AuthService, libSvc LibraryService, tasks TaskQueueService) {
@@ -357,9 +343,13 @@ func buildPageMeta(c echo.Context, authSvc AuthService, libSvc LibraryService, t
 	}
 
 	wantedCount := 0
+	queueCount := 0
 	if libSvc != nil {
 		if n, err := libSvc.CountMissingMonitored(c.Request().Context()); err == nil {
 			wantedCount = n
+		}
+		if n, err := libSvc.CountActiveDownloads(c.Request().Context()); err == nil {
+			queueCount = n
 		}
 	}
 
@@ -379,6 +369,7 @@ func buildPageMeta(c echo.Context, authSvc AuthService, libSvc LibraryService, t
 		FlashError:            flashErr,
 		Badges: view.NavBadges{
 			WantedCount:  wantedCount,
+			QueueCount:   queueCount,
 			HealthIssues: healthIssues,
 		},
 	}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -26,8 +27,10 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/ent/historyevent"
 	entindexer "github.com/ddervisis/ChapterCity/internal/ent/indexer"
 	"github.com/ddervisis/ChapterCity/internal/ent/series"
+	"github.com/ddervisis/ChapterCity/internal/importer"
 	"github.com/ddervisis/ChapterCity/internal/indexer"
 	"github.com/ddervisis/ChapterCity/internal/indexer/scanlator"
+	"github.com/ddervisis/ChapterCity/internal/library"
 )
 
 const (
@@ -85,6 +88,8 @@ type SearchResponse struct {
 type GrabInput struct {
 	SeriesID       uuid.UUID
 	ChapterID      *uuid.UUID
+	VolumeID       *uuid.UUID
+	IndexerID      *uuid.UUID
 	ReleaseTitle   string
 	IndexerName    string
 	Protocol       domain.Protocol
@@ -94,7 +99,12 @@ type GrabInput struct {
 	ScanlatorGroup string
 }
 
-// Service coordinates indexers, YAML definitions, decision scoring, and grab history.
+// DownloadImporter imports completed TrackedDownloads into a series Library.
+type DownloadImporter interface {
+	ImportTrackedDownload(ctx context.Context, trackedID uuid.UUID, manual *importer.ManualTarget) (*importer.ImportResult, error)
+}
+
+// Service coordinates indexers, YAML definitions, decision scoring, download clients, and tracked downloads.
 type Service struct {
 	store      *db.Store
 	cipher     *ccrypto.Cipher
@@ -102,16 +112,26 @@ type Service struct {
 	localHTTP  *http.Client
 	sources    *scanlator.Store
 	engine     *scanlator.Engine
+	stagingDir string
+	importer   DownloadImporter
 	logger     *slog.Logger
+
+	dlMu          sync.Mutex
+	cbzNotify     chan struct{}
+	activeCancels map[uuid.UUID]context.CancelFunc
+	dlCancel      context.CancelFunc
+	dlWG          sync.WaitGroup
+	dlStarted     bool
 }
 
-// NewService constructs the M3 acquisition service.
+// NewService constructs the acquisition & download management service.
 func NewService(
 	store *db.Store,
 	cipher *ccrypto.Cipher,
 	configDir string,
 	publicHTTP *http.Client,
 	localHTTP *http.Client,
+	imp DownloadImporter,
 	logger *slog.Logger,
 ) (*Service, error) {
 	if logger == nil {
@@ -124,13 +144,17 @@ func NewService(
 	}
 
 	return &Service{
-		store:      store,
-		cipher:     cipher,
-		publicHTTP: publicHTTP,
-		localHTTP:  localHTTP,
-		sources:    sourceStore,
-		engine:     scanlator.NewEngine(publicHTTP),
-		logger:     logger,
+		store:         store,
+		cipher:        cipher,
+		publicHTTP:    publicHTTP,
+		localHTTP:     localHTTP,
+		sources:       sourceStore,
+		engine:        scanlator.NewEngine(publicHTTP),
+		stagingDir:    filepath.Join(configDir, "staging"),
+		importer:      imp,
+		logger:        logger,
+		cbzNotify:     make(chan struct{}, 1),
+		activeCancels: make(map[uuid.UUID]context.CancelFunc),
 	}, nil
 }
 
@@ -415,7 +439,8 @@ func (s *Service) InteractiveSearch(ctx context.Context, req SearchRequest) (*Se
 	}, nil
 }
 
-// GrabRelease records a grabbed HistoryEvent for a user or automatic grab (ready for M4 Download Clients).
+// GrabRelease dispatches the release to the matching enabled DownloadClient (creating a TrackedDownload)
+// and records a grabbed HistoryEvent.
 func (s *Service) GrabRelease(ctx context.Context, in GrabInput) error {
 	if _, err := s.store.ReadClient().Series.Get(ctx, in.SeriesID); err != nil {
 		if ent.IsNotFound(err) {
@@ -425,6 +450,10 @@ func (s *Service) GrabRelease(ctx context.Context, in GrabInput) error {
 	}
 	if strings.TrimSpace(in.ReleaseTitle) == "" {
 		return fmt.Errorf("%w: release title is required", domain.ErrInvalidInput)
+	}
+
+	if _, err := s.enqueueGrabToClient(ctx, in); err != nil {
+		return fmt.Errorf("dispatch to download client: %w", err)
 	}
 
 	b := s.store.WriteClient().HistoryEvent.Create().
@@ -487,6 +516,9 @@ func (s *Service) loadSeriesForSearch(ctx context.Context, seriesID uuid.UUID) (
 	ser, err := s.store.ReadClient().Series.Query().
 		Where(series.IDEQ(seriesID)).
 		WithAliases().
+		WithLibrary(func(lq *ent.LibraryQuery) {
+			lq.WithDefaultReleaseProfile()
+		}).
 		WithQualityProfile().
 		WithReleaseProfile().
 		WithVolumes().
@@ -516,9 +548,14 @@ func (s *Service) buildSearchContext(ctx context.Context, ser *ent.Series, req S
 		q.MangaDexID = *ser.MangadexID
 	}
 
+	effectiveRP := ser.Edges.ReleaseProfile
+	if effectiveRP == nil && ser.Edges.Library != nil {
+		effectiveRP = ser.Edges.Library.Edges.DefaultReleaseProfile
+	}
+
 	evalCtx := decision.EvaluationContext{
-		QualityProfile:    toQualityProfileSpec(ser.Edges.QualityProfile),
-		ReleaseProfile:    toReleaseProfileSpec(ser.Edges.ReleaseProfile),
+		QualityProfile:    library.QualityProfileToSpec(ser.Edges.QualityProfile),
+		ReleaseProfile:    library.ReleaseProfileToSpec(effectiveRP),
 		MinTorrentSeeders: 1,
 	}
 
@@ -778,39 +815,4 @@ func (s *Service) recordIndexerCheck(ctx context.Context, id uuid.UUID, checkErr
 		SetLastCheckedAt(time.Now().UTC()).
 		SetLastError(msg).
 		Save(ctx)
-}
-
-func toQualityProfileSpec(qp *ent.QualityProfile) domain.QualityProfileSpec {
-	if qp == nil {
-		return domain.QualityProfileSpec{
-			UpgradeAllowed:            true,
-			UpgradeVolumeOverChapters: true,
-			CutoffTier:                domain.QualityTierOfficialDigitalVolume,
-			Tiers:                     domain.DefaultQualityTierOrder(),
-		}
-	}
-
-	return domain.QualityProfileSpec{
-		UpgradeAllowed:            qp.UpgradeAllowed,
-		UpgradeVolumeOverChapters: qp.UpgradeVolumeOverChapters,
-		CutoffTier:                domain.QualityTier(qp.CutoffTier),
-		Tiers:                     qp.TierOrderJSON,
-	}
-}
-
-func toReleaseProfileSpec(rp *ent.ReleaseProfile) *domain.ReleaseProfileSpec {
-	if rp == nil {
-		return nil
-	}
-
-	return &domain.ReleaseProfileSpec{
-		PreferredLanguages: rp.PreferredLanguagesJSON,
-		PreferredGroups:    rp.PreferredGroupsJSON,
-		IgnoredGroups:      rp.IgnoredGroupsJSON,
-		MustContain:        rp.MustContainJSON,
-		MustNotContain:     rp.MustNotContainJSON,
-		PreferProtocol:     domain.Protocol(rp.PreferProtocol),
-		MinSizeMB:          rp.MinSizeMB,
-		MaxSizeMB:          rp.MaxSizeMB,
-	}
 }

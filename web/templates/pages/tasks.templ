@@ -27,7 +27,7 @@ templ TasksContentFragment(data view.TasksPageView) {
 	<div
 		id="tasks-panel"
 		if data.HasActive {
-			hx-get="/system/tasks"
+			hx-get={ view.QueryURL("/system/tasks", [][2]string{{"sort", data.SortCol}, {"dir", data.SortDir}}) }
 			hx-trigger="every 3s"
 			hx-swap="outerHTML"
 		}
@@ -59,7 +59,7 @@ templ TasksContentFragment(data view.TasksPageView) {
 					</thead>
 					<tbody class="divide-y divide-line">
 						for _, t := range data.ScheduledTasks {
-							<tr class="hover:bg-paper-soft">
+							<tr>
 								<td class="px-3.5 py-2.5 font-display font-black text-ink">{ t.Name }</td>
 								<td class="px-3 py-2.5 font-bold text-ink-soft">{ t.IntervalLabel }</td>
 								<td class="px-3 py-2.5 font-mono text-[11px] font-semibold text-muted">{ t.LastExecutionAt }</td>
@@ -88,17 +88,17 @@ templ TasksContentFragment(data view.TasksPageView) {
 					<table class="w-full border-collapse text-left text-xs">
 						<thead>
 							<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
-								<th class="px-3.5 py-2.5">Command</th>
-								<th class="px-3 py-2.5">Lane</th>
-								<th class="px-3 py-2.5">Status</th>
-								<th class="px-3 py-2.5">Message</th>
-								<th class="px-3 py-2.5 whitespace-nowrap">Queued</th>
-								<th class="px-3.5 py-2.5 whitespace-nowrap">Ended</th>
+								@components.SortHeaderCell(tasksSortHeader(data, "Command", "command", "asc", "px-3.5 py-2.5"))
+								@components.SortHeaderCell(tasksSortHeader(data, "Lane", "lane", "asc", "px-3 py-2.5"))
+								@components.SortHeaderCell(tasksSortHeader(data, "Status", "status", "asc", "px-3 py-2.5"))
+								@components.SortHeaderCell(tasksSortHeader(data, "Message", "message", "asc", "px-3 py-2.5"))
+								@components.SortHeaderCell(tasksSortHeader(data, "Queued", "queued", "desc", "px-3 py-2.5 whitespace-nowrap"))
+								@components.SortHeaderCell(tasksSortHeader(data, "Ended", "ended", "desc", "px-3.5 py-2.5 whitespace-nowrap"))
 							</tr>
 						</thead>
 						<tbody class="divide-y divide-line">
 							for _, cmd := range data.RecentCommands {
-								<tr class="hover:bg-paper-soft">
+								<tr>
 									<td class="px-3.5 py-2.5 font-display font-black text-ink">{ cmd.Name }</td>
 									<td class="px-3 py-2.5"><span class="chip uppercase">{ cmd.Lane }</span></td>
 									<td class="px-3 py-2.5 whitespace-nowrap">
@@ -141,5 +141,19 @@ func commandStatusClass(status string) string {
 		return "rounded-full border border-ink bg-candy-soft px-2.5 py-0.5 font-display text-[10px] font-black text-danger uppercase"
 	default:
 		return "chip uppercase"
+	}
+}
+
+func tasksSortHeader(data view.TasksPageView, label, col, defaultDir, class string) view.SortHeader {
+	return view.SortHeader{
+		Label:     label,
+		Column:    col,
+		ActiveCol: data.SortCol,
+		ActiveDir: data.SortDir,
+		Href:      view.SortURL("/system/tasks", nil, col, data.SortCol, data.SortDir, defaultDir),
+		Class:     class,
+		HXTarget:  "#tasks-panel",
+		HXSwap:    "outerHTML",
+		HXPushURL: true,
 	}
 }

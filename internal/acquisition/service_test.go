@@ -1,6 +1,7 @@
 package acquisition_test
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -70,7 +71,7 @@ func TestAcquisitionIndexersYAMLSearchAndGrab(t *testing.T) {
 
 	torznabSrv, scanSrv := newTestAcquisitionServers(t)
 
-	acqSvc, err := acquisition.NewService(store, cipher, tmpDir, scanSrv.Client(), torznabSrv.Client(), nil)
+	acqSvc, err := acquisition.NewService(store, cipher, tmpDir, scanSrv.Client(), torznabSrv.Client(), nil, nil)
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}
@@ -159,15 +160,33 @@ func assertSearchAndGrabSeries(t *testing.T, store *db.Store, acqSvc *acquisitio
 		t.Fatalf("expected 2 ranked candidates with #1 accepted, got %+v (warnings=%v)", resp.Candidates, resp.Warnings)
 	}
 
+	// Grabbing a torrent without any enabled torrent DownloadClient must fail cleanly instead of silent no-op.
 	if err := acqSvc.GrabRelease(ctx, acquisition.GrabInput{
 		SeriesID:     ser.ID,
 		ReleaseTitle: resp.Candidates[0].Release.Title,
 		IndexerName:  resp.Candidates[0].Release.IndexerName,
-		Protocol:     resp.Candidates[0].Release.Protocol,
+		Protocol:     domain.ProtocolTorrent,
 		DownloadURL:  resp.Candidates[0].Release.DownloadURL,
 		QualityTier:  string(resp.Candidates[0].Parsed.QualityTier),
 		LanguageCode: domain.NormalizeLanguage(resp.Candidates[0].Parsed.LanguageCode),
+	}); !errors.Is(err, domain.ErrInvalidInput) {
+		t.Fatalf("GrabRelease without torrent client = %v, want ErrInvalidInput", err)
+	}
+
+	// Seeding Built-in CBZ client enables direct grabs cleanly.
+	if err := acqSvc.EnsureDefaultCBZClient(ctx); err != nil {
+		t.Fatalf("EnsureDefaultCBZClient: %v", err)
+	}
+	directCand := resp.Candidates[len(resp.Candidates)-1]
+	if err := acqSvc.GrabRelease(ctx, acquisition.GrabInput{
+		SeriesID:     ser.ID,
+		ReleaseTitle: directCand.Release.Title,
+		IndexerName:  directCand.Release.IndexerName,
+		Protocol:     domain.ProtocolDirect,
+		DownloadURL:  directCand.Release.DownloadURL,
+		QualityTier:  string(directCand.Parsed.QualityTier),
+		LanguageCode: domain.NormalizeLanguage(directCand.Parsed.LanguageCode),
 	}); err != nil {
-		t.Fatalf("GrabRelease: %v", err)
+		t.Fatalf("GrabRelease direct: %v", err)
 	}
 }

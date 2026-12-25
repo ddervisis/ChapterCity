@@ -1,8 +1,10 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"path"
 	"path/filepath"
@@ -16,6 +18,7 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/domain"
 	"github.com/ddervisis/ChapterCity/internal/ent"
 	"github.com/ddervisis/ChapterCity/internal/ent/mediafile"
+	"github.com/ddervisis/ChapterCity/internal/ent/trackeddownload"
 	"github.com/ddervisis/ChapterCity/internal/library"
 	"github.com/ddervisis/ChapterCity/internal/media"
 	"github.com/ddervisis/ChapterCity/web/templates/components"
@@ -43,6 +46,12 @@ func handleSeriesIndex(authSvc AuthService, libSvc LibraryService) echo.HandlerF
 		viewMode := strings.TrimSpace(c.QueryParam("view"))
 		if viewMode != "table" {
 			viewMode = "grid"
+		}
+
+		sortCol := filter.Sort
+		sortDir := sortDirAsc
+		if viewMode == "table" {
+			sortCol, sortDir = parseTableSort(c, "title", sortDirAsc, "title", "library", "format", "status", "monitored", "chapters")
 		}
 
 		items, err := libSvc.ListSeries(ctx, filter)
@@ -83,11 +92,16 @@ func handleSeriesIndex(authSvc AuthService, libSvc LibraryService) echo.HandlerF
 			})
 		}
 
+		if viewMode == "table" {
+			sortSeriesCards(cards, sortCol, sortDir)
+		}
+
 		data := view.SeriesIndexView{
 			Query:      filter.Query,
 			LibraryID:  libParam,
 			Status:     filter.Status,
-			Sort:       filter.Sort,
+			Sort:       sortCol,
+			SortDir:    sortDir,
 			ViewMode:   viewMode,
 			Libraries:  toLibraryOptions(libs),
 			Series:     cards,
@@ -213,10 +227,12 @@ func handleSeriesDetail(authSvc AuthService, libSvc LibraryService) echo.Handler
 		activeTab := normalizeSeriesTab(c.QueryParam("tab"))
 		tablePrefs := ReadTablePrefs(c.Request(), tableKeyChapters, chaptersTableDialogID, c.Request().URL.RequestURI())
 		viewData := mapSeriesDetailToView(detail, activeTab, tablePrefs)
+		applySeriesDetailSort(c, &viewData)
 		if IsHTMXPartial(c.Request()) {
 			return Render(c, http.StatusOK, pages.SeriesTabPanel(viewData, true))
 		}
 
+		populateSeriesEditOptions(c.Request().Context(), libSvc, &viewData)
 		meta := buildPageMeta(c, authSvc, libSvc, viewData.TitleCanonical, "series", "")
 		return Render(c, http.StatusOK, pages.SeriesDetailPage(meta, viewData))
 	}
@@ -230,6 +246,51 @@ func normalizeSeriesTab(raw string) string {
 		return "details"
 	default:
 		return "chapters"
+	}
+}
+
+func handleSeriesEdit(libSvc LibraryService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		id, err := uuid.Parse(c.Param("id"))
+		if err != nil {
+			return domain.ErrNotFound
+		}
+
+		libID, err := uuid.Parse(strings.TrimSpace(c.FormValue("library_id")))
+		if err != nil {
+			return redirectWithError(c, "/series/"+id.String(), "Invalid library selected.")
+		}
+		qpID, err := uuid.Parse(strings.TrimSpace(c.FormValue("quality_profile_id")))
+		if err != nil {
+			return redirectWithError(c, "/series/"+id.String(), "Invalid quality profile selected.")
+		}
+
+		in := library.UpdateSeriesInput{
+			LibraryID:        libID,
+			QualityProfileID: qpID,
+			ReleaseProfileID: parseOptionalUUID(c.FormValue("release_profile_id")),
+			Monitored:        c.FormValue("monitored") == boolTrue,
+		}
+		if err := libSvc.UpdateSeries(c.Request().Context(), id, in); err != nil {
+			return redirectWithError(c, "/series/"+id.String(), "Failed to update series: "+err.Error())
+		}
+
+		return redirectWithNotice(c, "/series/"+id.String(), "Series settings updated.")
+	}
+}
+
+func populateSeriesEditOptions(ctx context.Context, libSvc LibraryService, vd *view.SeriesDetailView) {
+	if libSvc == nil {
+		return
+	}
+	if libs, err := libSvc.ListLibraries(ctx); err == nil {
+		vd.LibraryOptions = toLibraryOptions(libs)
+	}
+	if qps, err := libSvc.ListQualityProfiles(ctx); err == nil {
+		vd.QualityProfileOptions = toQPOptions(qps)
+	}
+	if rps, err := libSvc.ListReleaseProfiles(ctx); err == nil {
+		vd.ReleaseProfileOptions = toRPOptions(rps)
 	}
 }
 
@@ -303,7 +364,9 @@ func renderSeriesHTMXRefresh(c echo.Context, libSvc LibraryService, id uuid.UUID
 	activeTab := normalizeSeriesTab(c.FormValue("tab"))
 	wanted, _ := libSvc.CountMissingMonitored(ctx)
 	tablePrefs := ReadTablePrefs(c.Request(), tableKeyChapters, chaptersTableDialogID, "/series/"+id.String()+"?tab="+activeTab)
-	return Render(c, http.StatusOK, pages.SeriesRefreshSwapResponse(mapSeriesDetailToView(detail, activeTab, tablePrefs), wanted, toastMsg))
+	viewData := mapSeriesDetailToView(detail, activeTab, tablePrefs)
+	applySeriesDetailSort(c, &viewData)
+	return Render(c, http.StatusOK, pages.SeriesRefreshSwapResponse(viewData, wanted, toastMsg))
 }
 
 func formatRefreshAndScanMessage(ref *library.RefreshResult, scan *library.ScanResult, refErr, scanErr error) string {
@@ -431,47 +494,63 @@ func mapSeriesDetailToView(d *library.SeriesDetail, activeTab string, tablePrefs
 		scoreStr = strconv.Itoa(*s.ExtraMetaJSON.AniListScore)
 	}
 
+	var (
+		explicitRPID string
+		libDefRPName string
+	)
+	if s.ReleaseProfileID != nil {
+		explicitRPID = s.ReleaseProfileID.String()
+	}
+	if d.Library != nil && d.Library.Edges.DefaultReleaseProfile != nil {
+		libDefRPName = d.Library.Edges.DefaultReleaseProfile.Name
+	}
+
 	return view.SeriesDetailView{
-		ID:                 s.ID.String(),
-		ActiveTab:          activeTab,
-		TitleCanonical:     s.TitleCanonical,
-		TitleRomaji:        s.TitleRomaji,
-		TitleNative:        s.TitleNative,
-		LibraryName:        libName,
-		DiskPath:           diskPath,
-		DiskSizeLabel:      formatByteSize(totalBytes),
-		QualityProfileName: profileNameOrEmpty(d.QualityProfile),
-		ReleaseProfileName: releaseProfileNameOrEmpty(d.ReleaseProfile),
-		MediaType:          string(s.MediaType),
-		ReadingMode:        string(s.ReadingMode),
-		PublicationStatus:  string(s.PublicationStatus),
-		StartDate:          s.StartDate,
-		Monitored:          s.Monitored,
-		IsAdult:            s.IsAdult,
-		CoverURL:           media.PublicURL(s.CoverKey),
-		Synopsis:           s.SynopsisHTML,
-		Genres:             s.GenresJSON,
-		Authors:            s.ExtraMetaJSON.Authors,
-		Artists:            s.ExtraMetaJSON.Artists,
-		Themes:             s.ExtraMetaJSON.Themes,
-		FormatTags:         s.ExtraMetaJSON.FormatTags,
-		ExternalLinks:      s.ExtraMetaJSON.ExternalLinks,
-		AniListURL:         alURL,
-		MangaDexURL:        mdURL,
-		MangaUpdatesURL:    muURL,
-		AniListScore:       scoreStr,
-		Aliases:            mapAliasesToView(d.Aliases),
-		VolumeGroups:       mapVolumeGroupsToView(d.VolumeGroups),
-		ChapterTablePrefs:  tablePrefs,
-		MediaFiles:         mapMediaFilesToView(d),
-		UnmatchedFiles:     d.UnmatchedFiles,
-		VolumeOptions:      buildVolumeSelectOptions(d.VolumeGroups),
-		ChapterOptions:     buildChapterSelectOptions(d.VolumeGroups),
-		QualityTierOptions: toQualityTierOptions(),
-		LanguageOptions:    toLanguageOptions(),
-		OwnedChapters:      d.OwnedChapters,
-		TotalChapters:      d.TotalChapters,
-		MissingMonitored:   d.MissingMonitored,
+		ID:                               s.ID.String(),
+		ActiveTab:                        activeTab,
+		TitleCanonical:                   s.TitleCanonical,
+		TitleRomaji:                      s.TitleRomaji,
+		TitleNative:                      s.TitleNative,
+		LibraryID:                        s.LibraryID.String(),
+		LibraryName:                      libName,
+		DiskPath:                         diskPath,
+		DiskSizeLabel:                    formatByteSize(totalBytes),
+		QualityProfileID:                 s.QualityProfileID.String(),
+		QualityProfileName:               profileNameOrEmpty(d.QualityProfile),
+		ReleaseProfileID:                 explicitRPID,
+		ReleaseProfileName:               releaseProfileNameOrEmpty(d.ReleaseProfile),
+		LibraryDefaultReleaseProfileName: libDefRPName,
+		MediaType:                        string(s.MediaType),
+		ReadingMode:                      string(s.ReadingMode),
+		PublicationStatus:                string(s.PublicationStatus),
+		StartDate:                        s.StartDate,
+		Monitored:                        s.Monitored,
+		IsAdult:                          s.IsAdult,
+		CoverURL:                         media.PublicURL(s.CoverKey),
+		Synopsis:                         s.SynopsisHTML,
+		Genres:                           s.GenresJSON,
+		Authors:                          s.ExtraMetaJSON.Authors,
+		Artists:                          s.ExtraMetaJSON.Artists,
+		Themes:                           s.ExtraMetaJSON.Themes,
+		FormatTags:                       s.ExtraMetaJSON.FormatTags,
+		ExternalLinks:                    s.ExtraMetaJSON.ExternalLinks,
+		AniListURL:                       alURL,
+		MangaDexURL:                      mdURL,
+		MangaUpdatesURL:                  muURL,
+		AniListScore:                     scoreStr,
+		Aliases:                          mapAliasesToView(d.Aliases),
+		VolumeGroups:                     mapVolumeGroupsWithActivity(d),
+		ChapterTablePrefs:                tablePrefs,
+		MediaFiles:                       mapMediaFilesToView(d),
+		UnmatchedFiles:                   d.UnmatchedFiles,
+		VolumeOptions:                    buildVolumeSelectOptions(d.VolumeGroups),
+		ChapterOptions:                   buildChapterSelectOptions(d.VolumeGroups),
+		QualityTierOptions:               toQualityTierOptions(),
+		LanguageOptions:                  toLanguageOptions(),
+		OwnedChapters:                    d.OwnedChapters,
+		TotalChapters:                    d.TotalChapters,
+		MissingMonitored:                 d.MissingMonitored,
+		HasActiveDownloads:               len(d.ActiveDownloads) > 0 || len(d.ActiveSearches) > 0,
 	}
 }
 
@@ -527,6 +606,7 @@ func mapMediaFilesToView(d *library.SeriesDetail) []view.MediaFileRowView {
 			ID:             mf.ID.String(),
 			Filename:       path.Base(mf.RelativePath),
 			RelativePath:   mf.RelativePath,
+			SizeBytes:      mf.SizeBytes,
 			SizeLabel:      formatByteSize(mf.SizeBytes),
 			PageCount:      mf.PageCount,
 			Format:         string(mf.FileFormat),
@@ -693,19 +773,45 @@ func mapAliasesToView(rows []*ent.SeriesAlias) []view.AliasView {
 	return out
 }
 
-func mapVolumeGroupsToView(groups []library.VolumeGroup) []view.VolumeGroupView {
-	out := make([]view.VolumeGroupView, 0, len(groups))
-	for _, g := range groups {
-		vg := view.VolumeGroupView{Heading: "Unassigned Chapters"}
+func mapVolumeGroupsWithActivity(d *library.SeriesDetail) []view.VolumeGroupView {
+	dlByCh, dlByVol := indexActiveDownloads(d.ActiveDownloads)
+	searchCh, searchVol, searchAll := indexActiveSearches(d.ActiveSearches)
+	qpSpec := library.QualityProfileToSpec(d.QualityProfile)
+	rpSpec := library.ReleaseProfileToSpec(d.ReleaseProfile)
+
+	// Count linked chapters per MediaFile so volume-pack scores include exact BatchCoverage (1:1 with Interactive Search).
+	mfChapterCount := countChaptersPerMediaFile(d.VolumeGroups)
+
+	out := make([]view.VolumeGroupView, 0, len(d.VolumeGroups))
+	for i, g := range d.VolumeGroups {
+		vg := view.VolumeGroupView{
+			Heading:     "Unassigned Chapters",
+			DefaultOpen: i == 0,
+		}
+		var (
+			volDL        *ent.TrackedDownload
+			volSearching bool
+		)
 		if g.Volume != nil {
 			vg.VolumeID = g.Volume.ID.String()
 			vg.VolumeDisplay = g.Volume.VolumeDisplay
 			vg.Heading = "Volume " + g.Volume.VolumeDisplay
 			vg.Monitored = g.Volume.Monitored
+			volDL = dlByVol[g.Volume.ID]
+			volSearching = searchVol[g.Volume.ID]
 		}
 
 		for _, ch := range g.Chapters {
-			row := mapChapterRowToView(ch)
+			row := mapChapterRowToView(ch, qpSpec, rpSpec, mediaFileBatchCoverage(ch, mfChapterCount))
+			switch {
+			case dlByCh[ch.ID] != nil:
+				applyDownloadToChapterRow(&row, dlByCh[ch.ID])
+			case volDL != nil:
+				applyDownloadToChapterRow(&row, volDL)
+			case searchCh[ch.ID] || volSearching || (searchAll && ch.Monitored && !row.Owned):
+				row.DownloadState = "searching"
+				row.DownloadLabel = "Searching…"
+			}
 			if row.Owned {
 				vg.OwnedCount++
 			}
@@ -718,7 +824,92 @@ func mapVolumeGroupsToView(groups []library.VolumeGroup) []view.VolumeGroupView 
 	return out
 }
 
-func mapChapterRowToView(ch *ent.Chapter) view.ChapterRowView {
+func countChaptersPerMediaFile(groups []library.VolumeGroup) map[uuid.UUID]int {
+	counts := make(map[uuid.UUID]int)
+	for _, g := range groups {
+		for _, ch := range g.Chapters {
+			if ch.MediaFileID != nil {
+				counts[*ch.MediaFileID]++
+			}
+		}
+	}
+	return counts
+}
+
+func mediaFileBatchCoverage(ch *ent.Chapter, counts map[uuid.UUID]int) int {
+	if ch.MediaFileID != nil && counts[*ch.MediaFileID] > 1 {
+		return counts[*ch.MediaFileID]
+	}
+	return 1
+}
+
+func indexActiveSearches(cmds []*ent.Command) (byCh, byVol map[uuid.UUID]bool, allSeries bool) {
+	byCh = make(map[uuid.UUID]bool)
+	byVol = make(map[uuid.UUID]bool)
+	for _, cmd := range cmds {
+		if rawCh, ok := cmd.BodyJSON["chapter_id"].(string); ok {
+			if id, err := uuid.Parse(rawCh); err == nil {
+				byCh[id] = true
+				continue
+			}
+		}
+		if rawVol, ok := cmd.BodyJSON["volume_id"].(string); ok {
+			if id, err := uuid.Parse(rawVol); err == nil {
+				byVol[id] = true
+				continue
+			}
+		}
+		allSeries = true
+	}
+
+	return byCh, byVol, allSeries
+}
+
+func indexActiveDownloads(downloads []*ent.TrackedDownload) (byCh, byVol map[uuid.UUID]*ent.TrackedDownload) {
+	byCh = make(map[uuid.UUID]*ent.TrackedDownload)
+	byVol = make(map[uuid.UUID]*ent.TrackedDownload)
+	for _, td := range downloads {
+		if td.ChapterID != nil {
+			if _, exists := byCh[*td.ChapterID]; !exists {
+				byCh[*td.ChapterID] = td
+			}
+		} else if td.VolumeID != nil {
+			if _, exists := byVol[*td.VolumeID]; !exists {
+				byVol[*td.VolumeID] = td
+			}
+		}
+	}
+
+	return byCh, byVol
+}
+
+func applyDownloadToChapterRow(row *view.ChapterRowView, td *ent.TrackedDownload) {
+	pct := max(0, min(100, int(math.Round(td.ProgressPct))))
+	row.DownloadState = string(td.State)
+	row.DownloadPct = pct
+
+	switch td.State {
+	case trackeddownload.StateQueued:
+		row.DownloadLabel = "Queued"
+	case trackeddownload.StateDownloading:
+		switch {
+		case td.PagesTotal > 0:
+			row.DownloadLabel = fmt.Sprintf("Downloading %d/%d", td.PagesDone, td.PagesTotal)
+		case pct > 0:
+			row.DownloadLabel = fmt.Sprintf("Downloading %d%%", pct)
+		default:
+			row.DownloadLabel = "Downloading…"
+		}
+	case trackeddownload.StateCompleted, trackeddownload.StateImporting:
+		row.DownloadLabel = "Importing…"
+	case trackeddownload.StateImportPending:
+		row.DownloadLabel = "Import Pending"
+	case trackeddownload.StateImported, trackeddownload.StateFailed, trackeddownload.StateCanceled:
+		row.DownloadLabel = string(td.State)
+	}
+}
+
+func mapChapterRowToView(ch *ent.Chapter, qp domain.QualityProfileSpec, rp *domain.ReleaseProfileSpec, batchCoverage int) view.ChapterRowView {
 	owned := ch.MediaFileID != nil
 	released := ""
 	if ch.ReleasedAt != nil {
@@ -728,11 +919,16 @@ func mapChapterRowToView(ch *ent.Chapter) view.ChapterRowView {
 	statusLabel := "Missing"
 	viaVolume := ""
 	var (
-		pageCount int
-		sizeLabel string
-		language  string
-		group     string
-		fileLabel string
+		pageCount       int
+		sizeBytes       int64
+		sizeLabel       string
+		language        string
+		group           string
+		hasScore        bool
+		score           int
+		scoreBreakdown  []view.ScoreFactorView
+		scoreRejections []string
+		fileLabel       string
 	)
 	if owned {
 		statusLabel = "Owned"
@@ -740,10 +936,16 @@ func mapChapterRowToView(ch *ent.Chapter) view.ChapterRowView {
 			mf := ch.Edges.MediaFile
 			statusLabel = strings.ToUpper(string(mf.FileFormat)) + " · " + domain.QualityTier(mf.QualityTier).Label()
 			pageCount = mf.PageCount
+			sizeBytes = mf.SizeBytes
 			sizeLabel = formatByteSize(mf.SizeBytes)
 			language = strings.ToUpper(strings.TrimSpace(mf.LanguageCode))
 			group = strings.TrimSpace(mf.ScanlatorGroup)
 			fileLabel = path.Base(mf.RelativePath)
+			res := scoreOwnedChapterFile(mf, qp, rp, batchCoverage)
+			score = res.Score
+			scoreBreakdown = mapScoreBreakdown(res.Breakdown)
+			scoreRejections = res.Rejections
+			hasScore = true
 			if mf.IsVolumePack && mf.VolumeNumber != nil {
 				viaVolume = "Via Vol. " + domain.FormatChapterNumber(*mf.VolumeNumber)
 			}
@@ -751,20 +953,71 @@ func mapChapterRowToView(ch *ent.Chapter) view.ChapterRowView {
 	}
 
 	return view.ChapterRowView{
-		ID:             ch.ID.String(),
-		Kind:           string(ch.ChapterKind),
-		NumberDisplay:  ch.NumberDisplay,
-		Title:          ch.Title,
-		Monitored:      ch.Monitored,
-		Owned:          owned,
-		StatusLabel:    statusLabel,
-		ViaVolumeLabel: viaVolume,
-		Source:         string(ch.MetadataSource),
-		ReleasedAt:     released,
-		PageCount:      pageCount,
-		SizeLabel:      sizeLabel,
-		Language:       language,
-		Group:          group,
-		FileLabel:      fileLabel,
+		ID:              ch.ID.String(),
+		Kind:            string(ch.ChapterKind),
+		NumberNumeric:   ch.NumberNumeric,
+		NumberDisplay:   ch.NumberDisplay,
+		Title:           ch.Title,
+		Monitored:       ch.Monitored,
+		Owned:           owned,
+		StatusLabel:     statusLabel,
+		ViaVolumeLabel:  viaVolume,
+		Source:          string(ch.MetadataSource),
+		ReleasedAt:      released,
+		PageCount:       pageCount,
+		SizeBytes:       sizeBytes,
+		SizeLabel:       sizeLabel,
+		Language:        language,
+		Group:           group,
+		HasScore:        hasScore,
+		Score:           score,
+		ScoreBreakdown:  scoreBreakdown,
+		ScoreRejections: scoreRejections,
+		FileLabel:       fileLabel,
 	}
+}
+
+func scoreOwnedChapterFile(mf *ent.MediaFile, qp domain.QualityProfileSpec, rp *domain.ReleaseProfileSpec, batchCoverage int) domain.ScoreResult {
+	return domain.EvaluateCandidate(domain.ReleaseCandidate{
+		Title:          path.Base(mf.RelativePath),
+		QualityTier:    domain.QualityTier(mf.QualityTier),
+		LanguageCode:   strings.TrimSpace(mf.LanguageCode),
+		ScanlatorGroup: strings.TrimSpace(mf.ScanlatorGroup),
+		SizeBytes:      mf.SizeBytes,
+		BatchCoverage:  batchCoverage,
+	}, qp, rp)
+}
+
+func mapScoreBreakdown(parts []domain.ScoreComponent) []view.ScoreFactorView {
+	if len(parts) == 0 {
+		return nil
+	}
+	out := make([]view.ScoreFactorView, 0, len(parts))
+	for _, p := range parts {
+		out = append(out, view.ScoreFactorView{
+			Label:  p.Label,
+			Points: p.Points,
+		})
+	}
+	return out
+}
+
+func applySeriesDetailSort(c echo.Context, vd *view.SeriesDetailView) {
+	chCol, chDir := "chapter", sortDirAsc
+	filesCol, filesDir := "path", sortDirAsc
+
+	if vd.ActiveTab == "files" {
+		filesCol, filesDir = parseTableSort(c, "path", sortDirAsc, "path", "target", colKeyGroup, colKeyQuality, colKeyLanguage, "size", "confidence")
+		sortMediaFileRows(vd.MediaFiles, filesCol, filesDir)
+	} else {
+		chCol, chDir = parseChapterTableSort(c)
+		sortVolumeGroupChapters(vd.VolumeGroups, chCol, chDir)
+	}
+
+	vd.ChapterSort = chCol
+	vd.ChapterSortDir = chDir
+	vd.ChapterTablePrefs.SortCol = chCol
+	vd.ChapterTablePrefs.SortDir = chDir
+	vd.FilesSort = filesCol
+	vd.FilesSortDir = filesDir
 }

@@ -124,8 +124,13 @@ func buildTasksPageView(c echo.Context, tasks TaskQueueService) (view.TasksPageV
 		})
 	}
 
+	sortCol, sortDir := parseTableSort(c, "queued", sortDirDesc, "queued", "command", "lane", "status", "message", "ended")
+	sortCommandRows(cmds, sortCol, sortDir)
+
 	return view.TasksPageView{
 		HasActive:      tasks.HasActiveCommands(ctx),
+		SortCol:        sortCol,
+		SortDir:        sortDir,
 		ScheduledTasks: sched,
 		RecentCommands: cmds,
 	}, nil

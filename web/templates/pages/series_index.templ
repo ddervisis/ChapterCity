@@ -3,6 +3,7 @@ package pages
 import (
 	"fmt"
 
+	"github.com/ddervisis/ChapterCity/web/templates/components"
 	"github.com/ddervisis/ChapterCity/web/templates/layouts"
 	"github.com/ddervisis/ChapterCity/web/templates/view"
 )
@@ -93,17 +94,17 @@ templ SeriesResultsFragment(data view.SeriesIndexView) {
 			<table class="w-full border-collapse text-left text-sm">
 				<thead>
 					<tr class="border-b-2 border-ink bg-paper-deep font-display text-xs font-black text-ink uppercase">
-						<th class="px-4 py-3">Title</th>
-						<th class="px-4 py-3">Library</th>
-						<th class="px-4 py-3">Format</th>
-						<th class="px-4 py-3">Status</th>
-						<th class="px-4 py-3">Monitored</th>
-						<th class="px-4 py-3 text-right">Chapters</th>
+						@components.SortHeaderCell(seriesIndexSortHeader(data, "Title", "title", "asc", "px-4 py-3", false))
+						@components.SortHeaderCell(seriesIndexSortHeader(data, "Library", "library", "asc", "px-4 py-3", false))
+						@components.SortHeaderCell(seriesIndexSortHeader(data, "Format", "format", "asc", "px-4 py-3", false))
+						@components.SortHeaderCell(seriesIndexSortHeader(data, "Status", "status", "asc", "px-4 py-3", false))
+						@components.SortHeaderCell(seriesIndexSortHeader(data, "Monitored", "monitored", "desc", "px-4 py-3", false))
+						@components.SortHeaderCell(seriesIndexSortHeader(data, "Chapters", "chapters", "desc", "px-4 py-3 text-right", true))
 					</tr>
 				</thead>
 				<tbody class="divide-y divide-line">
 					for _, s := range data.Series {
-						<tr class="hover:bg-paper">
+						<tr>
 							<td class="px-4 py-2.5 font-bold">
 								<a href={ templ.SafeURL("/series/" + s.ID) } class="text-ink no-underline hover:underline">{ s.TitleCanonical }</a>
 							</td>
@@ -161,5 +162,32 @@ templ SeriesResultsFragment(data view.SeriesIndexView) {
 				</a>
 			}
 		</div>
+	}
+}
+
+func seriesIndexSortHeader(data view.SeriesIndexView, label, col, defaultDir, class string, rightAlign bool) view.SortHeader {
+	activeCol := data.Sort
+	activeDir := data.SortDir
+	if activeCol == "" {
+		activeCol = "title"
+		activeDir = "asc"
+	}
+	params := [][2]string{
+		{"view", "table"},
+		{"q", data.Query},
+		{"library_id", data.LibraryID},
+		{"status", data.Status},
+	}
+	return view.SortHeader{
+		Label:      label,
+		Column:     col,
+		ActiveCol:  activeCol,
+		ActiveDir:  activeDir,
+		Href:       view.SortURL("/", params, col, activeCol, activeDir, defaultDir),
+		Class:      class,
+		RightAlign: rightAlign,
+		HXTarget:   "#series-results",
+		HXSwap:     "innerHTML",
+		HXPushURL:  true,
 	}
 }

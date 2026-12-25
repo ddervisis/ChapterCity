@@ -66,6 +66,14 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bookmark"></use></svg>
 				<span>Monitoring</span>
 			</button>
+			<button
+				type="button"
+				popovertarget="edit-series-dialog"
+				class="cap flex min-h-12 min-w-20 flex-col items-center justify-center gap-1 bg-paper px-3 py-1.5 text-[11px] leading-none text-ink hover:bg-powder-soft"
+			>
+				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#edit"></use></svg>
+				<span>Edit</span>
+			</button>
 			<a
 				href={ templ.SafeURL("/series/" + data.ID + "?tab=details") }
 				hx-get={ "/series/" + data.ID + "?tab=details" }
@@ -73,7 +81,7 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 				hx-push-url="true"
 				class="cap flex min-h-12 min-w-22 flex-col items-center justify-center gap-1 bg-paper px-3 py-1.5 text-[11px] leading-none text-ink no-underline hover:bg-powder-soft"
 			>
-				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#edit"></use></svg>
+				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#card"></use></svg>
 				<span>Metadata</span>
 			</a>
 			<span class="mx-1 hidden h-9 w-0.5 bg-line sm:block" aria-hidden="true"></span>
@@ -131,9 +139,23 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 						<span class="inline-flex items-center rounded-lg border border-ink bg-paper-soft px-2.5 py-1 font-display font-extrabold tabular-nums text-ink">
 							{ data.DiskSizeLabel }
 						</span>
-						<span class="inline-flex items-center rounded-lg border border-ink bg-paper-soft px-2.5 py-1 font-display font-extrabold text-ink">
+						<span class="inline-flex items-center rounded-lg border border-ink bg-paper-soft px-2.5 py-1 font-display font-extrabold text-ink" title="Library">
 							{ data.LibraryName }
 						</span>
+						if data.QualityProfileName != "" {
+							<span class="inline-flex items-center rounded-lg border border-ink bg-paper-soft px-2.5 py-1 font-display font-extrabold text-ink" title="Quality Profile">
+								{ data.QualityProfileName }
+							</span>
+						}
+						if data.ReleaseProfileName != "" {
+							<span class="inline-flex items-center rounded-lg border border-ink bg-butter-soft px-2.5 py-1 font-display font-extrabold text-ink" title="Release Profile">
+								{ data.ReleaseProfileName }
+							</span>
+						} else {
+							<span class="inline-flex items-center rounded-lg border border-line bg-paper-soft px-2.5 py-1 font-display font-extrabold text-muted" title="No Release Profile attached">
+								No Release Profile
+							</span>
+						}
 						<span class="inline-flex items-center rounded-lg border border-ink bg-paper-soft px-2.5 py-1 font-display font-extrabold text-ink uppercase">
 							{ data.MediaType }
 						</span>
@@ -210,6 +232,7 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 				</div>
 			}
 		</div>
+		@SeriesEditDialog(data)
 		@SeriesMonitoringDialog(data, false)
 		@SeriesManageFilesDialog(data, false)
 		@SeriesInteractiveSearchDialog(data)
@@ -297,17 +320,29 @@ templ SeriesTabPanel(data view.SeriesDetailView, syncTabInputs bool) {
 	} else if data.ActiveTab == "details" {
 		@seriesDetailsTab(data)
 	} else {
-		@seriesChaptersTab(data)
+		@SeriesChaptersBlock(data, false)
 	}
 }
 
-templ seriesChaptersTab(data view.SeriesDetailView) {
-	<div id="series-chapters" class="flex flex-col gap-4">
+// SeriesChaptersBlock renders the chapters/volumes list with automatic 2s HTMX polling while downloads are active.
+templ SeriesChaptersBlock(data view.SeriesDetailView, oob bool) {
+	<div
+		id="series-chapters"
+		if oob {
+			hx-swap-oob="outerHTML"
+		}
+		if data.HasActiveDownloads {
+			hx-get={ view.QueryURL("/series/"+data.ID+"/chapters-poll", [][2]string{{"sort", data.ChapterSort}, {"dir", data.ChapterSortDir}}) }
+			hx-trigger="every 2s"
+			hx-swap="outerHTML"
+		}
+		class="flex flex-col gap-4"
+	>
 		if len(data.VolumeGroups) == 0 {
 			<div class="surface rounded-2xl border-2 border-dashed border-line bg-paper-soft p-8 text-center">
 				<p class="font-display text-lg font-black text-ink">No canonical chapters cataloged yet</p>
 				<p class="mt-1 text-sm font-semibold text-muted">
-					Click Refresh Metadata or Rescan Disk from the top toolbar to populate chapters.
+					Click Refresh &amp; Scan from the top toolbar to populate chapters.
 				</p>
 			</div>
 		} else {
@@ -316,6 +351,25 @@ templ seriesChaptersTab(data view.SeriesDetailView) {
 			}
 		}
 	</div>
+}
+
+// SeriesChaptersPollResponse refreshes #series-chapters during active downloads and syncs hero/sidebar counters.
+templ SeriesChaptersPollResponse(data view.SeriesDetailView, wantedCount, queueCount int) {
+	@SeriesChaptersBlock(data, false)
+	@SeriesOwnedSummaryOOB(data.OwnedChapters, data.TotalChapters)
+	@components.NavBadgeWantedOOB(wantedCount)
+	@components.NavBadgeQueueOOB(queueCount)
+}
+
+// SeriesGrabSwapResponse keeps #interactive-search-dialog open while OOB-updating chapter status, sidebar badge, and toast.
+templ SeriesGrabSwapResponse(data *view.SeriesDetailView, queueCount int, toastMsg string) {
+	if data != nil {
+		@SeriesChaptersBlock(*data, true)
+	}
+	@components.NavBadgeQueueOOB(queueCount)
+	if toastMsg != "" {
+		@components.ToastOOB(toastMsg)
+	}
 }
 
 templ seriesFilesTab(data view.SeriesDetailView) {
@@ -381,18 +435,28 @@ templ seriesManageFilesBody(data view.SeriesDetailView, inDialog bool) {
 					<thead class="sticky top-0 z-10">
 						<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
 							<th class="w-10 px-3 py-2.5 text-center" title="Select for bulk action">Sel.</th>
-							<th class="px-3 py-2.5">Relative Path</th>
-							<th class="w-56 px-3 py-2.5">Mapped Target</th>
-							<th class="w-36 px-3 py-2.5">Release Group</th>
-							<th class="w-44 px-3 py-2.5">Quality</th>
-							<th class="w-28 px-3 py-2.5">Language</th>
-							<th class="px-3 py-2.5 whitespace-nowrap">Size</th>
-							<th class="px-3 py-2.5 whitespace-nowrap">Confidence</th>
+							if inDialog {
+								<th class="px-3 py-2.5">Relative Path</th>
+								<th class="w-56 px-3 py-2.5">Mapped Target</th>
+								<th class="w-36 px-3 py-2.5">Release Group</th>
+								<th class="w-44 px-3 py-2.5">Quality</th>
+								<th class="w-28 px-3 py-2.5">Language</th>
+								<th class="px-3 py-2.5 whitespace-nowrap">Size</th>
+								<th class="px-3 py-2.5 whitespace-nowrap">Confidence</th>
+							} else {
+								@components.SortHeaderCell(filesSortHeader(data, "Relative Path", "path", "asc", "px-3 py-2.5"))
+								@components.SortHeaderCell(filesSortHeader(data, "Mapped Target", "target", "asc", "w-56 px-3 py-2.5"))
+								@components.SortHeaderCell(filesSortHeader(data, "Release Group", "group", "asc", "w-36 px-3 py-2.5"))
+								@components.SortHeaderCell(filesSortHeader(data, "Quality", "quality", "asc", "w-44 px-3 py-2.5"))
+								@components.SortHeaderCell(filesSortHeader(data, "Language", "language", "asc", "w-28 px-3 py-2.5"))
+								@components.SortHeaderCell(filesSortHeader(data, "Size", "size", "desc", "px-3 py-2.5 whitespace-nowrap"))
+								@components.SortHeaderCell(filesSortHeader(data, "Confidence", "confidence", "desc", "px-3 py-2.5 whitespace-nowrap"))
+							}
 						</tr>
 					</thead>
 					<tbody class="divide-y divide-line">
 						for _, mf := range data.MediaFiles {
-							<tr class="manage-files-row hover:bg-paper-soft">
+							<tr class="manage-files-row">
 								<td class="p-0 text-center">
 									<label for={ manageFileSelectID(inDialog, mf.ID) } class="flex h-full w-full cursor-pointer items-center justify-center px-3 py-2">
 										<input
@@ -874,24 +938,25 @@ templ SeriesMonitorForm(seriesID string, monitored bool) {
 		action={ templ.SafeURL("/series/" + seriesID + "/monitor") }
 		hx-post={ "/series/" + seriesID + "/monitor" }
 		hx-swap="outerHTML"
+		class="inline-flex"
 	>
 		if monitored {
 			<button
 				type="submit"
-				class="cap size-10 bg-leaf p-0 text-ink"
+				class="icon-action icon-action--active"
 				title="Monitored — click to unmonitor"
 				aria-label="Monitored"
 			>
-				<svg class="size-5" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#bookmark-filled"></use></svg>
+				<svg class="size-6" width="24" height="24" aria-hidden="true"><use href="/static/icons.svg#bookmark-filled"></use></svg>
 			</button>
 		} else {
 			<button
 				type="submit"
-				class="cap size-10 bg-paper-soft p-0 text-muted hover:text-ink"
+				class="icon-action"
 				title="Unmonitored — click to monitor"
 				aria-label="Unmonitored"
 			>
-				<svg class="size-5" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#bookmark"></use></svg>
+				<svg class="size-6" width="24" height="24" aria-hidden="true"><use href="/static/icons.svg#bookmark"></use></svg>
 			</button>
 		}
 	</form>
@@ -900,78 +965,102 @@ templ SeriesMonitorForm(seriesID string, monitored bool) {
 // VolumeGroupCard renders one collapsible full-width Volume section with a configurable chapter table.
 templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view.TablePrefsView) {
 	<details
-		open
+		open?={ grp.DefaultOpen }
 		if grp.VolumeID != "" {
 			id={ "volume-group-" + grp.VolumeID }
 		}
-		class="surface overflow-hidden rounded-2xl border-2 border-ink bg-paper-soft shadow-key-sm"
+		class="volume-group-card surface overflow-hidden rounded-2xl border-2 border-ink bg-paper-soft shadow-key-sm"
 	>
-		<summary class="flex cursor-pointer list-none items-center justify-between gap-3 border-b-2 border-ink bg-butter-soft px-4 py-3 select-none">
+		<summary class="flex cursor-pointer list-none items-center justify-between gap-3 border-b-2 border-ink bg-butter-soft px-4 py-2.5 select-none">
 			<span class="flex items-center gap-2 font-display text-base font-black text-ink">
-				<span>{ grp.Heading }</span>
-				<span class="rounded-full border border-ink bg-paper-soft px-2.5 py-0.5 text-xs font-black tabular-nums text-ink">
-					{ fmt.Sprintf("%d / %d", grp.OwnedCount, grp.TotalCount) }
-				</span>
-			</span>
-			if grp.VolumeID != "" {
-				<div class="flex items-center gap-1.5">
-					<button
-						type="button"
-						popovertarget="interactive-search-dialog"
-						hx-get={ "/series/" + seriesID + "/search?volume_id=" + grp.VolumeID }
-						hx-target="#interactive-search-body"
-						hx-indicator="#interactive-search-dialog"
-						class="cap min-h-8 bg-paper-soft px-2.5 text-xs text-ink hover:bg-powder-soft"
-						title={ "Interactive search for " + grp.Heading }
-					>
-						<svg class="size-3.5 shrink-0" width="14" height="14" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
-					</button>
-					<form method="post" action={ templ.SafeURL("/series/" + seriesID + "/search/auto") } hx-post={ "/series/" + seriesID + "/search/auto" } hx-swap="none">
-						<input type="hidden" name="volume_id" value={ grp.VolumeID }/>
-						<button type="submit" class="cap min-h-8 bg-paper-soft px-2.5 text-[11px] text-ink hover:bg-powder-soft" title={ "Automatic search for " + grp.Heading }>
-							Auto
-						</button>
-					</form>
+				if grp.VolumeID != "" {
 					<form
 						method="post"
 						action={ templ.SafeURL("/volumes/" + grp.VolumeID + "/monitor") }
 						hx-post={ "/volumes/" + grp.VolumeID + "/monitor" }
 						hx-target={ "#volume-group-" + grp.VolumeID }
 						hx-swap="outerHTML"
+						class="inline-flex"
 					>
 						<input type="hidden" name="series_id" value={ seriesID }/>
 						if grp.Monitored {
-							<button type="submit" class="cap min-h-8 bg-leaf px-3 text-xs text-ink">Monitored</button>
+							<button
+								type="submit"
+								class="icon-action icon-action--active"
+								title={ "Monitored (" + grp.Heading + ") — click to unmonitor" }
+								aria-label={ "Unmonitor " + grp.Heading }
+							>
+								<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bookmark-filled"></use></svg>
+							</button>
 						} else {
-							<button type="submit" class="cap min-h-8 bg-paper-soft px-3 text-xs text-ink">Unmonitored</button>
+							<button
+								type="submit"
+								class="icon-action"
+								title={ "Unmonitored (" + grp.Heading + ") — click to monitor" }
+								aria-label={ "Monitor " + grp.Heading }
+							>
+								<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bookmark"></use></svg>
+							</button>
 						}
 					</form>
-				</div>
-			}
+				}
+				<span>{ grp.Heading }</span>
+				<span class="rounded-full border border-ink bg-paper-soft px-2.5 py-0.5 text-xs font-black tabular-nums text-ink">
+					{ fmt.Sprintf("%d / %d", grp.OwnedCount, grp.TotalCount) }
+				</span>
+			</span>
+			<div class="flex items-center gap-1">
+				if grp.VolumeID != "" {
+					<form method="post" action={ templ.SafeURL("/series/" + seriesID + "/search/auto") } hx-post={ "/series/" + seriesID + "/search/auto" } hx-swap="none" class="inline-flex">
+						<input type="hidden" name="volume_id" value={ grp.VolumeID }/>
+						<button
+							type="submit"
+							class="icon-action icon-action--spin"
+							title={ "Automatic Search — " + grp.Heading }
+							aria-label={ "Automatic search for " + grp.Heading }
+						>
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
+						</button>
+					</form>
+					<button
+						type="button"
+						popovertarget="interactive-search-dialog"
+						hx-get={ "/series/" + seriesID + "/search?volume_id=" + grp.VolumeID }
+						hx-target="#interactive-search-body"
+						hx-indicator="#interactive-search-dialog"
+						class="icon-action"
+						title={ "Interactive Search — " + grp.Heading }
+						aria-label={ "Interactive search for " + grp.Heading }
+					>
+						<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#user"></use></svg>
+					</button>
+				}
+				<span class="inline-flex items-center justify-center p-1 text-ink-soft" aria-hidden="true">
+					<svg class="volume-group-chev size-4" width="16" height="16"><use href="/static/icons.svg#chevron-down"></use></svg>
+				</span>
+			</div>
 		</summary>
 		<div class="overflow-x-auto">
 			<table class="w-full border-collapse text-left text-xs">
 				<thead>
 					<tr class="border-b border-line bg-paper-deep font-display text-[11px] font-black text-muted uppercase">
-						<th class="w-16 px-4 py-2">Mon.</th>
+						<th class="w-10 px-3 py-2 text-center"><span class="sr-only">Monitored</span></th>
 						for _, col := range tablePrefs.Columns {
 							if col.Visible {
-								<th class={ chapterColHeaderClass(col.Key) }>{ col.Label }</th>
+								@components.SortHeaderCell(chapterSortHeader(seriesID, col, tablePrefs))
 							}
 						}
-						<th class="w-24 px-4 py-2 text-right">
-							<div class="inline-flex items-center justify-end gap-1.5">
-								<span>Actions</span>
-								<button
-									type="button"
-									popovertarget={ tablePrefs.DialogID }
-									class="inline-flex size-6 items-center justify-center rounded-md border border-transparent text-muted hover:border-ink hover:bg-paper-soft hover:text-ink"
-									title="Table Options"
-									aria-label="Configure chapter table columns"
-								>
-									<svg class="size-3.5 shrink-0" width="14" height="14" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
-								</button>
-							</div>
+						<th class="w-20 px-3 py-2 text-right">
+							<span class="sr-only">Actions</span>
+							<button
+								type="button"
+								popovertarget={ tablePrefs.DialogID }
+								class="icon-action"
+								title="Table Options"
+								aria-label="Configure chapter table columns"
+							>
+								<svg class="size-3.5 shrink-0" width="14" height="14" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
+							</button>
 						</th>
 					</tr>
 				</thead>
@@ -987,27 +1076,36 @@ templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view
 
 // ChapterRow renders one dense chapter table row driven by active Table Options columns.
 templ ChapterRow(seriesID string, ch view.ChapterRowView, cols []view.TableColumnView) {
-	<tr id={ "chapter-row-" + ch.ID } class="text-sm hover:bg-paper">
-		<td class="w-16 px-4 py-2 whitespace-nowrap">
+	<tr id={ "chapter-row-" + ch.ID } class="text-sm">
+		<td class="w-10 px-3 py-1.5 text-center whitespace-nowrap">
 			<form
 				method="post"
 				action={ templ.SafeURL("/chapters/" + ch.ID + "/monitor") }
 				hx-post={ "/chapters/" + ch.ID + "/monitor" }
 				hx-target={ "#chapter-row-" + ch.ID }
 				hx-swap="outerHTML"
+				class="inline-flex"
 			>
 				<input type="hidden" name="series_id" value={ seriesID }/>
-				<button
-					type="submit"
-					class={ monitorCapClass(ch.Monitored) }
-					aria-label={ "Toggle monitoring for chapter " + ch.NumberDisplay }
-				>
-					if ch.Monitored {
-						On
-					} else {
-						Off
-					}
-				</button>
+				if ch.Monitored {
+					<button
+						type="submit"
+						class="icon-action icon-action--active"
+						title="Monitored — click to unmonitor"
+						aria-label={ "Unmonitor chapter " + ch.NumberDisplay }
+					>
+						<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bookmark-filled"></use></svg>
+					</button>
+				} else {
+					<button
+						type="submit"
+						class="icon-action"
+						title="Unmonitored — click to monitor"
+						aria-label={ "Monitor chapter " + ch.NumberDisplay }
+					>
+						<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bookmark"></use></svg>
+					</button>
+				}
 			</form>
 		</td>
 		for _, col := range cols {
@@ -1015,17 +1113,17 @@ templ ChapterRow(seriesID string, ch view.ChapterRowView, cols []view.TableColum
 				@chapterColumnCell(col.Key, ch)
 			}
 		}
-		<td class="w-28 px-4 py-2 text-right whitespace-nowrap">
-			<div class="inline-flex items-center justify-end gap-1">
-				<form method="post" action={ templ.SafeURL("/series/" + seriesID + "/search/auto") } hx-post={ "/series/" + seriesID + "/search/auto" } hx-swap="none" class="inline-block">
+		<td class="w-20 px-3 py-1.5 text-right whitespace-nowrap">
+			<div class="inline-flex items-center justify-end gap-0.5">
+				<form method="post" action={ templ.SafeURL("/series/" + seriesID + "/search/auto") } hx-post={ "/series/" + seriesID + "/search/auto" } hx-swap="none" class="inline-flex">
 					<input type="hidden" name="chapter_id" value={ ch.ID }/>
 					<button
 						type="submit"
-						class="cap min-h-7 bg-paper-soft px-2 text-[10px] text-ink hover:bg-powder-soft"
-						title={ "Automatic search for Ch. " + ch.NumberDisplay }
+						class="icon-action icon-action--spin"
+						title={ "Automatic Search — Ch. " + ch.NumberDisplay }
 						aria-label={ "Automatic search for chapter " + ch.NumberDisplay }
 					>
-						Auto
+						<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
 					</button>
 				</form>
 				<button
@@ -1034,11 +1132,11 @@ templ ChapterRow(seriesID string, ch view.ChapterRowView, cols []view.TableColum
 					hx-get={ "/series/" + seriesID + "/search?chapter_id=" + ch.ID }
 					hx-target="#interactive-search-body"
 					hx-indicator="#interactive-search-dialog"
-					class="cap min-h-7 bg-paper-soft px-2 text-ink hover:bg-powder-soft"
-					title={ "Interactive search for Ch. " + ch.NumberDisplay }
+					class="icon-action"
+					title={ "Interactive Search — Ch. " + ch.NumberDisplay }
 					aria-label={ "Interactive search for chapter " + ch.NumberDisplay }
 				>
-					<svg class="size-3.5 shrink-0" width="14" height="14" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
+					<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#user"></use></svg>
 				</button>
 			</div>
 		</td>
@@ -1098,18 +1196,41 @@ templ chapterColumnCell(key string, ch view.ChapterRowView) {
 					—
 				}
 			</td>
+		case "score":
+			<td class="px-3 py-2 text-xs font-bold whitespace-nowrap tabular-nums text-muted">
+				if ch.HasScore {
+					@components.ScoreBadge(ch.Score, "chip font-mono tabular-nums text-ink", ch.ScoreBreakdown, ch.ScoreRejections)
+				} else {
+					—
+				}
+			</td>
 		case "status":
 			<td class="px-3 py-2 whitespace-nowrap">
 				<div class="inline-flex flex-wrap items-center gap-1.5">
+					if ch.DownloadState != "" {
+						<div class="inline-flex flex-col gap-1">
+							<span class={ chapterDownloadBadgeClass(ch.DownloadState) }>
+								<span class="size-1.5 animate-pulse rounded-full bg-ink" aria-hidden="true"></span>
+								<span>{ ch.DownloadLabel }</span>
+							</span>
+							if ch.DownloadState == "downloading" {
+								<div class="h-1.5 w-24 overflow-hidden rounded-full border border-ink bg-paper-deep">
+									<div class="h-full bg-leaf" style={ fmt.Sprintf("width:%d%%", ch.DownloadPct) }></div>
+								</div>
+							}
+						</div>
+					}
 					if ch.Owned {
 						if ch.ViaVolumeLabel != "" {
 							<span class="rounded-full border border-ink bg-powder-soft px-2 py-0.5 font-display text-[11px] font-extrabold text-ink">{ ch.ViaVolumeLabel }</span>
 						}
 						<span class="rounded-full border border-ink bg-leaf-soft px-2 py-0.5 font-display text-[11px] font-extrabold text-ink">{ ch.StatusLabel }</span>
-					} else if ch.Monitored {
-						<span class="rounded-full border border-ink bg-butter-soft px-2.5 py-0.5 font-display text-[11px] font-extrabold text-ink">Missing</span>
-					} else {
-						<span class="chip">Unmonitored</span>
+					} else if ch.DownloadState == "" {
+						if ch.Monitored {
+							<span class="rounded-full border border-ink bg-butter-soft px-2.5 py-0.5 font-display text-[11px] font-extrabold text-ink">Missing</span>
+						} else {
+							<span class="chip">Unmonitored</span>
+						}
 					}
 				</div>
 			</td>
@@ -1145,6 +1266,73 @@ templ VolumeGroupSwapResponse(seriesID string, grp view.VolumeGroupView, tablePr
 	if oob.ToastMsg != "" {
 		@components.ToastOOB(oob.ToastMsg)
 	}
+}
+
+// SeriesEditDialog renders the native popover modal for editing Series profiles, library, and monitoring.
+templ SeriesEditDialog(data view.SeriesDetailView) {
+	<div
+		id="edit-series-dialog"
+		popover="auto"
+		class="site-dialog surface w-full max-w-md rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg"
+		role="dialog"
+		aria-label="Edit series settings"
+	>
+		<div class="flex items-center justify-between gap-2 border-b-2 border-line pb-3">
+			<div>
+				<p class="eyebrow text-ink">Series Settings</p>
+				<h2 class="font-display text-xl font-black text-ink">Edit { data.TitleCanonical }</h2>
+			</div>
+			<button type="button" popovertarget="edit-series-dialog" popovertargetaction="hide" class="cap min-h-8 bg-paper px-3 text-xs text-ink">
+				Close
+			</button>
+		</div>
+		<form method="post" action={ templ.SafeURL("/series/" + data.ID + "/edit") } class="mt-4 flex flex-col gap-3.5">
+			<label class="inline-flex cursor-pointer items-center gap-2.5 rounded-xl border-2 border-line bg-paper p-3 text-xs font-extrabold text-ink">
+				<input type="checkbox" name="monitored" value="true" checked?={ data.Monitored }/>
+				<span>Monitored (track new chapters &amp; automatic searches)</span>
+			</label>
+			<div class="flex flex-col gap-1">
+				<label for="edit-series-qp" class="text-[11px] font-extrabold text-muted uppercase">Quality Profile</label>
+				<select id="edit-series-qp" name="quality_profile_id" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
+					for _, opt := range data.QualityProfileOptions {
+						<option value={ opt.ID } selected?={ opt.ID == data.QualityProfileID }>{ opt.Label }</option>
+					}
+				</select>
+			</div>
+			<div class="flex flex-col gap-1">
+				<label for="edit-series-rp" class="text-[11px] font-extrabold text-muted uppercase">Release Profile</label>
+				<select id="edit-series-rp" name="release_profile_id" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
+					<option value="" selected?={ data.ReleaseProfileID == "" }>
+						if data.LibraryDefaultReleaseProfileName != "" {
+							Library Default ({ data.LibraryDefaultReleaseProfileName })
+						} else {
+							Library Default (None)
+						}
+					</option>
+					for _, opt := range data.ReleaseProfileOptions {
+						<option value={ opt.ID } selected?={ opt.ID == data.ReleaseProfileID }>{ opt.Label }</option>
+					}
+				</select>
+			</div>
+			<div class="flex flex-col gap-1">
+				<label for="edit-series-lib" class="text-[11px] font-extrabold text-muted uppercase">Library</label>
+				<select id="edit-series-lib" name="library_id" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
+					for _, opt := range data.LibraryOptions {
+						<option value={ opt.ID } selected?={ opt.ID == data.LibraryID }>{ opt.Label }</option>
+					}
+				</select>
+				<p class="text-[11px] font-semibold text-muted">Updates database assignment without moving files on disk.</p>
+			</div>
+			<div class="mt-2 flex items-center justify-end gap-2">
+				<button type="button" popovertarget="edit-series-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">
+					Cancel
+				</button>
+				<button type="submit" class="cap min-h-9 bg-leaf px-4 text-xs text-ink">
+					Save Changes
+				</button>
+			</div>
+		</form>
+	</div>
 }
 
 // SeriesMonitoringDialog renders the bulk monitoring popover; passing oob=true replaces and closes an open popover via HTMX.
@@ -1311,7 +1499,7 @@ templ InteractiveSearchResults(v view.InteractiveSearchView) {
 					</thead>
 					<tbody class="divide-y divide-line">
 						for _, c := range v.Candidates {
-							<tr class="hover:bg-paper-soft">
+							<tr>
 								<td class="px-3 py-2 whitespace-nowrap">
 									<span class="chip uppercase">{ c.Protocol }</span>
 									<p class="mt-0.5 text-[10px] font-bold text-muted">{ c.IndexerName }</p>
@@ -1342,14 +1530,16 @@ templ InteractiveSearchResults(v view.InteractiveSearchView) {
 								</td>
 								<td class="px-3 py-2 whitespace-nowrap font-display font-black tabular-nums">
 									if c.Accepted {
-										<span class="rounded-full border border-ink bg-leaf-soft px-2 py-0.5 text-ink">{ fmt.Sprintf("%d", c.Score) }</span>
+										@components.ScoreBadge(c.Score, "rounded-full border border-ink bg-leaf-soft px-2 py-0.5 text-ink", c.ScoreBreakdown, c.Rejections)
 									} else {
-										<span class="rounded-full border border-ink bg-candy-soft px-2 py-0.5 text-danger">{ fmt.Sprintf("%d", c.Score) }</span>
+										@components.ScoreBadge(c.Score, "rounded-full border border-ink bg-candy-soft px-2 py-0.5 text-danger", c.ScoreBreakdown, c.Rejections)
 									}
 								</td>
 								<td class="px-3 py-2 text-right whitespace-nowrap">
 									<form method="post" action={ templ.SafeURL("/series/" + v.SeriesID + "/grab") } hx-post={ "/series/" + v.SeriesID + "/grab" } hx-swap="none" class="inline-block">
 										<input type="hidden" name="chapter_id" value={ v.ChapterID }/>
+										<input type="hidden" name="volume_id" value={ v.VolumeID }/>
+										<input type="hidden" name="indexer_id" value={ c.IndexerID }/>
 										<input type="hidden" name="release_title" value={ c.Title }/>
 										<input type="hidden" name="indexer_name" value={ c.IndexerName }/>
 										<input type="hidden" name="protocol" value={ c.Protocol }/>
@@ -1385,12 +1575,48 @@ templ SeriesRefreshSwapResponse(data view.SeriesDetailView, wantedCount int, toa
 	}
 }
 
-func monitorCapClass(monitored bool) string {
-	if monitored {
-		return "cap min-h-7 bg-leaf-soft px-2.5 text-[11px] text-ink"
+func chapterSortHeader(seriesID string, col view.TableColumnView, prefs view.TablePrefsView) view.SortHeader {
+	activeCol := prefs.SortCol
+	activeDir := prefs.SortDir
+	if activeCol == "" {
+		activeCol = "chapter"
+		activeDir = "asc"
 	}
+	defaultDir := "asc"
+	if col.Key == "released" || col.Key == "pages" || col.Key == "size" || col.Key == "score" {
+		defaultDir = "desc"
+	}
+	return view.SortHeader{
+		Label:     col.Label,
+		Column:    col.Key,
+		ActiveCol: activeCol,
+		ActiveDir: activeDir,
+		Href:      view.SortURL("/series/"+seriesID, [][2]string{{"tab", "chapters"}}, col.Key, activeCol, activeDir, defaultDir),
+		Class:     chapterColHeaderClass(col.Key),
+		HXTarget:  "#series-tab-panel",
+		HXSwap:    "innerHTML",
+		HXPushURL: true,
+	}
+}
 
-	return "cap min-h-7 bg-paper px-2.5 text-[11px] text-muted"
+func filesSortHeader(data view.SeriesDetailView, label, col, defaultDir, class string) view.SortHeader {
+	activeCol := data.FilesSort
+	activeDir := data.FilesSortDir
+	if activeCol == "" {
+		activeCol = "path"
+		activeDir = "asc"
+	}
+	return view.SortHeader{
+		Label:     label,
+		Column:    col,
+		ActiveCol: activeCol,
+		ActiveDir: activeDir,
+		Href:      view.SortURL("/series/"+data.ID, [][2]string{{"tab", "files"}}, col, activeCol, activeDir, defaultDir),
+		Class:     class,
+		HXTarget:  "#series-tab-panel",
+		HXSwap:    "innerHTML",
+		HXPushURL: true,
+	}
 }
 
 func chapterColHeaderClass(key string) string {
@@ -1399,6 +1625,14 @@ func chapterColHeaderClass(key string) string {
 	}
 
 	return "px-3 py-2 whitespace-nowrap"
+}
+
+func chapterDownloadBadgeClass(state string) string {
+	if state == "import_pending" {
+		return "inline-flex items-center gap-1.5 rounded-full border border-ink bg-butter px-2 py-0.5 font-display text-[11px] font-black text-ink"
+	}
+
+	return "inline-flex items-center gap-1.5 rounded-full border border-ink bg-powder-soft px-2 py-0.5 font-display text-[11px] font-black text-ink"
 }
 
 func manageFilesScope(inDialog bool) string {

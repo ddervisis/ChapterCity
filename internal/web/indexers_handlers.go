@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -217,29 +218,35 @@ func handleIndexersDelete(acq AcquisitionService) echo.HandlerFunc {
 }
 
 func handleIndexersTest(acq AcquisitionService) echo.HandlerFunc {
-	return func(c echo.Context) error {
-		SetVaryHTMX(c)
+	return handleIDTestAction("/settings/indexers", "Indexer test passed.", func(ctx context.Context, id uuid.UUID) error {
 		if acq == nil {
 			return domain.ErrNotFound
 		}
+		return acq.TestIndexer(ctx, id)
+	})
+}
+
+func handleIDTestAction(redirectPath, successMsg string, testFn func(ctx context.Context, id uuid.UUID) error) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
 		id, err := uuid.Parse(c.Param("id"))
 		if err != nil {
 			return domain.ErrNotFound
 		}
 
-		testErr := acq.TestIndexer(c.Request().Context(), id)
+		testErr := testFn(c.Request().Context(), id)
 		if IsHTMXPartial(c.Request()) {
 			c.Response().Header().Set("HX-Reswap", "none")
 			if testErr != nil {
 				return Render(c, http.StatusOK, components.ToastErrorOOB("Test failed: "+indexer.RedactURLError(testErr).Error()))
 			}
-			return Render(c, http.StatusOK, components.ToastOOB("Indexer test passed."))
+			return Render(c, http.StatusOK, components.ToastOOB(successMsg))
 		}
 
 		if testErr != nil {
-			return redirectWithError(c, "/settings/indexers", "Test failed: "+indexer.RedactURLError(testErr).Error())
+			return redirectWithError(c, redirectPath, "Test failed: "+indexer.RedactURLError(testErr).Error())
 		}
-		return redirectWithNotice(c, "/settings/indexers", "Indexer test passed.")
+		return redirectWithNotice(c, redirectPath, successMsg)
 	}
 }
 

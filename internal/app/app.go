@@ -18,6 +18,7 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/config"
 	ccrypto "github.com/ddervisis/ChapterCity/internal/crypto"
 	"github.com/ddervisis/ChapterCity/internal/db"
+	"github.com/ddervisis/ChapterCity/internal/importer"
 	"github.com/ddervisis/ChapterCity/internal/jobs"
 	"github.com/ddervisis/ChapterCity/internal/library"
 	"github.com/ddervisis/ChapterCity/internal/media"
@@ -41,6 +42,7 @@ var (
 	_ do.ShutdownerWithContextAndError = (*db.Store)(nil)
 	_ do.ShutdownerWithContextAndError = (*media.CoverCache)(nil)
 	_ do.ShutdownerWithContextAndError = (*jobs.Queue)(nil)
+	_ do.ShutdownerWithContextAndError = (*acquisition.Service)(nil)
 	_ do.ShutdownerWithContextAndError = (*web.Server)(nil)
 )
 
@@ -163,15 +165,31 @@ func provideAppServices(ctx context.Context, injector do.Injector) {
 		return library.NewService(ctx, store, metaSvc, covers, logger)
 	})
 
+	do.Provide(injector, func(i do.Injector) (*importer.Service, error) {
+		store := do.MustInvoke[*db.Store](i)
+		libSvc := do.MustInvokeAs[importer.LibraryAccess](i)
+		logger := do.MustInvoke[*slog.Logger](i)
+
+		return importer.NewService(store, libSvc, logger), nil
+	})
+
 	do.Provide(injector, func(i do.Injector) (*acquisition.Service, error) {
 		cfg := do.MustInvoke[*config.Config](i)
 		store := do.MustInvoke[*db.Store](i)
 		cipher := do.MustInvoke[*ccrypto.Cipher](i)
+		impSvc := do.MustInvokeAs[acquisition.DownloadImporter](i)
 		pubClient := do.MustInvokeNamed[*http.Client](i, "http-public")
 		localClient := do.MustInvokeNamed[*http.Client](i, "http-local")
 		logger := do.MustInvoke[*slog.Logger](i)
 
-		return acquisition.NewService(store, cipher, cfg.ConfigDir, pubClient, localClient, logger)
+		svc, err := acquisition.NewService(store, cipher, cfg.ConfigDir, pubClient, localClient, impSvc, logger)
+		if err != nil {
+			return nil, err
+		}
+		if err := svc.StartDownloadManager(context.Background()); err != nil { //nolint:contextcheck // manager lifecycle is owned by svc.Shutdown.
+			return nil, err
+		}
+		return svc, nil
 	})
 
 	do.Provide(injector, func(i do.Injector) (*jobs.Queue, error) {

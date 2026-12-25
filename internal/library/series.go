@@ -15,10 +15,12 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/domain"
 	"github.com/ddervisis/ChapterCity/internal/ent"
 	"github.com/ddervisis/ChapterCity/internal/ent/chapter"
+	"github.com/ddervisis/ChapterCity/internal/ent/command"
 	"github.com/ddervisis/ChapterCity/internal/ent/mediafile"
 	"github.com/ddervisis/ChapterCity/internal/ent/predicate"
 	"github.com/ddervisis/ChapterCity/internal/ent/series"
 	"github.com/ddervisis/ChapterCity/internal/ent/seriesalias"
+	"github.com/ddervisis/ChapterCity/internal/ent/trackeddownload"
 	"github.com/ddervisis/ChapterCity/internal/ent/volume"
 	"github.com/ddervisis/ChapterCity/internal/media"
 	"github.com/ddervisis/ChapterCity/internal/metadata"
@@ -86,6 +88,8 @@ type SeriesDetail struct {
 	Aliases          []*ent.SeriesAlias
 	VolumeGroups     []VolumeGroup
 	MediaFiles       []*ent.MediaFile
+	ActiveDownloads  []*ent.TrackedDownload
+	ActiveSearches   []*ent.Command
 	UnmatchedFiles   int
 	OwnedChapters    int
 	TotalChapters    int
@@ -223,6 +227,13 @@ func collectExternalIDs(results []metadata.SearchResult) (alIDs []int, mdIDs []s
 func (s *Service) AddSeries(ctx context.Context, in AddSeriesInput) (*ent.Series, error) {
 	if in.LibraryID == uuid.Nil || in.QualityProfileID == uuid.Nil {
 		return nil, fmt.Errorf("%w: library and quality profile are required", domain.ErrInvalidInput)
+	}
+
+	if in.ReleaseProfileID == nil {
+		if lib, libErr := s.store.ReadClient().Library.Get(ctx, in.LibraryID); libErr == nil && lib.DefaultReleaseProfileID != nil {
+			rpID := *lib.DefaultReleaseProfileID
+			in.ReleaseProfileID = &rpID
+		}
 	}
 
 	resolved, err := s.resolveForAdd(ctx, in)
@@ -541,7 +552,9 @@ func sortSeriesListItems(items []SeriesListItem, sortKey string) {
 func (s *Service) GetSeriesDetail(ctx context.Context, id uuid.UUID) (*SeriesDetail, error) {
 	row, err := s.store.ReadClient().Series.Query().
 		Where(series.IDEQ(id)).
-		WithLibrary().
+		WithLibrary(func(lq *ent.LibraryQuery) {
+			lq.WithDefaultReleaseProfile()
+		}).
 		WithQualityProfile().
 		WithReleaseProfile().
 		WithAliases(func(aq *ent.SeriesAliasQuery) {
@@ -552,10 +565,19 @@ func (s *Service) GetSeriesDetail(ctx context.Context, id uuid.UUID) (*SeriesDet
 		}).
 		WithChapters(func(cq *ent.ChapterQuery) {
 			cq.WithMediaFile().
-				Order(ent.Desc(chapter.FieldNumberNumeric))
+				Order(ent.Asc(chapter.FieldNumberNumeric))
 		}).
 		WithMediaFiles(func(mq *ent.MediaFileQuery) {
 			mq.Order(ent.Asc(mediafile.FieldRelativePath))
+		}).
+		WithTrackedDownloads(func(tq *ent.TrackedDownloadQuery) {
+			tq.Where(trackeddownload.StateIn(
+				trackeddownload.StateQueued,
+				trackeddownload.StateDownloading,
+				trackeddownload.StateCompleted,
+				trackeddownload.StateImporting,
+				trackeddownload.StateImportPending,
+			)).Order(ent.Desc(trackeddownload.FieldGrabbedAt))
 		}).
 		Only(ctx)
 	if err != nil {
@@ -608,19 +630,50 @@ func (s *Service) GetSeriesDetail(ctx context.Context, id uuid.UUID) (*SeriesDet
 		})
 	}
 
+	activeSearches := s.loadActiveSeriesSearchCommands(ctx, row.ID)
+
+	effectiveRP := row.Edges.ReleaseProfile
+	if effectiveRP == nil && row.Edges.Library != nil {
+		effectiveRP = row.Edges.Library.Edges.DefaultReleaseProfile
+	}
+
 	return &SeriesDetail{
 		Series:           row,
 		Library:          row.Edges.Library,
 		QualityProfile:   row.Edges.QualityProfile,
-		ReleaseProfile:   row.Edges.ReleaseProfile,
+		ReleaseProfile:   effectiveRP,
 		Aliases:          row.Edges.Aliases,
 		VolumeGroups:     groups,
 		MediaFiles:       row.Edges.MediaFiles,
+		ActiveDownloads:  row.Edges.TrackedDownloads,
+		ActiveSearches:   activeSearches,
 		UnmatchedFiles:   unmatched,
 		OwnedChapters:    owned,
 		TotalChapters:    len(row.Edges.Chapters),
 		MissingMonitored: missingMonitored,
 	}, nil
+}
+
+func (s *Service) loadActiveSeriesSearchCommands(ctx context.Context, seriesID uuid.UUID) []*ent.Command {
+	rows, err := s.store.ReadClient().Command.Query().
+		Where(
+			command.NameIn(command.NameSeriesSearch, command.NameVolumeSearch, command.NameChapterSearch),
+			command.StatusIn(command.StatusQueued, command.StatusStarted),
+		).
+		All(ctx)
+	if err != nil {
+		return nil
+	}
+
+	want := seriesID.String()
+	var matched []*ent.Command
+	for _, r := range rows {
+		if sid, ok := r.BodyJSON["series_id"].(string); ok && sid == want {
+			matched = append(matched, r)
+		}
+	}
+
+	return matched
 }
 
 // ToggleSeriesMonitored flips Series.monitored and returns the updated state.
@@ -679,6 +732,51 @@ func mapNotFound(entity string, err error) error {
 	}
 
 	return fmt.Errorf("get %s: %w", entity, err)
+}
+
+// UpdateSeriesInput holds editable series-level settings from the Series Detail Edit dialog.
+type UpdateSeriesInput struct {
+	LibraryID        uuid.UUID
+	QualityProfileID uuid.UUID
+	ReleaseProfileID *uuid.UUID // nil clears explicit override (falls back to Library default)
+	Monitored        bool
+}
+
+// UpdateSeries updates a series' Library, Quality Profile, Release Profile, and Monitored flag in SQLite
+// without mutating or moving existing files on disk.
+func (s *Service) UpdateSeries(ctx context.Context, seriesID uuid.UUID, in UpdateSeriesInput) error {
+	if in.LibraryID == uuid.Nil || in.QualityProfileID == uuid.Nil {
+		return fmt.Errorf("%w: library and quality profile are required", domain.ErrInvalidInput)
+	}
+
+	if _, err := s.store.ReadClient().Library.Get(ctx, in.LibraryID); err != nil {
+		return mapNotFound("library", err)
+	}
+	if _, err := s.store.ReadClient().QualityProfile.Get(ctx, in.QualityProfileID); err != nil {
+		return mapNotFound("quality profile", err)
+	}
+	if in.ReleaseProfileID != nil && *in.ReleaseProfileID != uuid.Nil {
+		if _, err := s.store.ReadClient().ReleaseProfile.Get(ctx, *in.ReleaseProfileID); err != nil {
+			return mapNotFound("release profile", err)
+		}
+	}
+
+	upd := s.store.WriteClient().Series.UpdateOneID(seriesID).
+		SetLibraryID(in.LibraryID).
+		SetQualityProfileID(in.QualityProfileID).
+		SetMonitored(in.Monitored)
+
+	if in.ReleaseProfileID != nil && *in.ReleaseProfileID != uuid.Nil {
+		upd.SetReleaseProfileID(*in.ReleaseProfileID)
+	} else {
+		upd.ClearReleaseProfile()
+	}
+
+	if _, err := upd.Save(ctx); err != nil {
+		return mapNotFound("series", err)
+	}
+
+	return nil
 }
 
 // SetDisplayTitle overrides Series.title_canonical and locks it across future metadata refreshes.
@@ -748,6 +846,24 @@ func (s *Service) CountMissingMonitored(ctx context.Context) (int, error) {
 		Count(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("count missing monitored chapters: %w", err)
+	}
+
+	return count, nil
+}
+
+// CountActiveDownloads returns total active or import_pending downloads across all series (for sidebar badge).
+func (s *Service) CountActiveDownloads(ctx context.Context) (int, error) {
+	count, err := s.store.ReadClient().TrackedDownload.Query().
+		Where(trackeddownload.StateIn(
+			trackeddownload.StateQueued,
+			trackeddownload.StateDownloading,
+			trackeddownload.StateCompleted,
+			trackeddownload.StateImporting,
+			trackeddownload.StateImportPending,
+		)).
+		Count(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("count active downloads: %w", err)
 	}
 
 	return count, nil

@@ -101,23 +101,7 @@ func newTestServerWithMeta(t *testing.T, method domain.AuthMethod, healthErr err
 		t.Fatalf("library.NewService: %v", err)
 	}
 
-	key, err := ccrypto.LoadOrGenerateKey(dir, "")
-	if err != nil {
-		t.Fatalf("LoadOrGenerateKey: %v", err)
-	}
-	cipher, err := ccrypto.NewCipher(key)
-	if err != nil {
-		t.Fatalf("NewCipher: %v", err)
-	}
-
-	taskQueue, err := jobs.NewQueue(t.Context(), store, slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatalf("jobs.NewQueue: %v", err)
-	}
-	acqSvc, err := acquisition.NewService(store, cipher, dir, &http.Client{}, &http.Client{}, slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatalf("acquisition.NewService: %v", err)
-	}
+	taskQueue, acqSvc := newTestJobsAndAcq(t, dir, store)
 
 	logger := slog.New(slog.DiscardHandler)
 	srv := web.NewServer(web.ServerDeps{
@@ -132,6 +116,31 @@ func newTestServerWithMeta(t *testing.T, method domain.AuthMethod, healthErr err
 	})
 
 	return srv, cfg, authSvc, libSvc
+}
+
+func newTestJobsAndAcq(t *testing.T, dir string, store *db.Store) (*jobs.Queue, *acquisition.Service) {
+	t.Helper()
+	key, err := ccrypto.LoadOrGenerateKey(dir, "")
+	if err != nil {
+		t.Fatalf("LoadOrGenerateKey: %v", err)
+	}
+	cipher, err := ccrypto.NewCipher(key)
+	if err != nil {
+		t.Fatalf("NewCipher: %v", err)
+	}
+	taskQueue, err := jobs.NewQueue(t.Context(), store, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("jobs.NewQueue: %v", err)
+	}
+	acqSvc, err := acquisition.NewService(store, cipher, dir, &http.Client{}, &http.Client{}, nil, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("acquisition.NewService: %v", err)
+	}
+	if err := acqSvc.EnsureDefaultCBZClient(t.Context()); err != nil {
+		t.Fatalf("EnsureDefaultCBZClient: %v", err)
+	}
+
+	return taskQueue, acqSvc
 }
 
 func TestHealthzAndReadyz(t *testing.T) {
@@ -665,6 +674,23 @@ func TestM2MediaManagementImportExistingAndRescanFlow(t *testing.T) {
 	assertHTMXMonitorSwaps(t, srv, libSvc, seriesPath)
 	assertTableOptionsFlow(t, srv, seriesPath)
 	assertManageFilesManualMapping(t, srv, libSvc, libRoot, seriesPath)
+
+	// Verify Edit Series popover modal updates profiles/monitoring cleanly.
+	rps, err := libSvc.ListReleaseProfiles(ctx)
+	if err != nil || len(rps) == 0 {
+		t.Fatalf("ListReleaseProfiles: %v", err)
+	}
+	assertGETContains(t, srv, seriesPath, `id="edit-series-dialog"`, qps[0].Name)
+	editRec := postSameOriginForm(t, srv, seriesPath+"/edit", url.Values{
+		"library_id":         {lib.ID.String()},
+		"quality_profile_id": {qps[0].ID.String()},
+		"release_profile_id": {rps[0].ID.String()},
+		"monitored":          {"true"},
+	})
+	if editRec.Code != http.StatusSeeOther || editRec.Header().Get("Location") != seriesPath {
+		t.Fatalf("POST /edit = %d (%q), want 303 %q", editRec.Code, editRec.Header().Get("Location"), seriesPath)
+	}
+	assertGETContains(t, srv, seriesPath, rps[0].Name)
 }
 
 func assertFlashCookieAndHTMXRefresh(t *testing.T, srv *web.Server, impRec *httptest.ResponseRecorder) string {
@@ -892,8 +918,11 @@ func assertTableOptionsDefaultAndMove(t *testing.T, srv *web.Server, seriesPath 
 	if !strings.Contains(defaultBody, `popovertarget="table-options-chapters"`) || !strings.Contains(defaultBody, `id="table-options-chapters"`) {
 		t.Fatal("series detail missing Table Options trigger or dialog")
 	}
-	if strings.Contains(defaultBody, ">Pages</th>") {
-		t.Fatal("Pages column should be hidden by default")
+	if strings.Contains(defaultBody, "sort=pages") || strings.Contains(defaultBody, "sort=score") {
+		t.Fatal("Pages and Score columns should be hidden by default")
+	}
+	if !strings.Contains(defaultBody, `value="score"`) {
+		t.Fatal("Table Options dialog missing selectable Score column")
 	}
 
 	moveForm := url.Values{
@@ -930,8 +959,8 @@ func assertTableOptionsSave(t *testing.T, srv *web.Server, seriesPath string) *h
 		"dialog_id":      {"table-options-chapters"},
 		testFormReturnTo: {seriesPath},
 		testFormAction:   {"save"},
-		"col_order":      {testColStatus, testColPages, testColChapter, "source", "released", "size", "language", "group"},
-		"visible_cols":   {testColStatus, testColPages, testColChapter},
+		"col_order":      {testColStatus, testColPages, "score", testColChapter, "source", "released", "size", "language", "group"},
+		"visible_cols":   {testColStatus, testColPages, "score", testColChapter},
 	})
 	if saveRec.Code != http.StatusSeeOther || saveRec.Header().Get("Location") != seriesPath {
 		t.Fatalf("POST /preferences/table save = %d (%q), want 303 %q", saveRec.Code, saveRec.Header().Get("Location"), seriesPath)
@@ -953,10 +982,15 @@ func assertTableOptionsCookieAndReset(t *testing.T, srv *web.Server, seriesPath 
 	customRec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(customRec, customReq)
 	customBody := customRec.Body.String()
-	if !strings.Contains(customBody, ">Pages</th>") || strings.Contains(customBody, ">Source</th>") {
-		t.Fatal("custom table cookie did not toggle Pages/Source headers")
+	for _, want := range []string{"sort=pages", "sort=score", `aria-sort="ascending"`, `hx-swap="innerHTML"`, `class="icon-action`, `/static/icons.svg#user`, `class="score-hover-card surface"`} {
+		if !strings.Contains(customBody, want) {
+			t.Fatalf("custom series detail missing %q", want)
+		}
 	}
-	if strings.Index(customBody, ">Status</th>") > strings.Index(customBody, ">Chapter</th>") {
+	if strings.Contains(customBody, "sort=source") {
+		t.Fatal("custom table cookie did not hide Source header")
+	}
+	if strings.Index(customBody, "sort=status") > strings.Index(customBody, "sort=chapter") {
 		t.Fatal("custom table cookie did not reorder Status before Chapter")
 	}
 
@@ -1069,7 +1103,7 @@ func assertM3SearchAndGrab(t *testing.T, srv *web.Server, libSvc *library.Servic
 	autoReq.Header.Set("Sec-Fetch-Site", "same-origin")
 	autoRec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(autoRec, autoReq)
-	if autoRec.Code != http.StatusOK || !strings.Contains(autoRec.Body.String(), "Queued automatic series search.") {
+	if autoRec.Code != http.StatusOK || !strings.Contains(autoRec.Body.String(), "Queued automatic series search.") || !strings.Contains(autoRec.Body.String(), `hx-trigger="every 2s"`) {
 		t.Fatalf("POST /search/auto = %d, body=%s", autoRec.Code, autoRec.Body.String())
 	}
 
@@ -1085,7 +1119,16 @@ func assertM3SearchAndGrab(t *testing.T, srv *web.Server, libSvc *library.Servic
 	grabReq.Header.Set("Sec-Fetch-Site", "same-origin")
 	grabRec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(grabRec, grabReq)
-	if grabRec.Code != http.StatusOK || !strings.Contains(grabRec.Body.String(), "Grabbed") {
+	if grabRec.Code != http.StatusOK || !strings.Contains(grabRec.Body.String(), "Grabbed") || !strings.Contains(grabRec.Body.String(), `id="nav-badge-queue" hx-swap-oob="outerHTML"`) || !strings.Contains(grabRec.Body.String(), `id="series-chapters" hx-swap-oob="outerHTML"`) {
 		t.Fatalf("POST /grab = %d, body=%s", grabRec.Code, grabRec.Body.String())
 	}
+
+	// Series Detail live chapters poll renders active download state and OOB queue badge.
+	assertGETContains(t, srv, seriesPath+"/chapters-poll", `hx-trigger="every 2s"`, `id="nav-badge-queue" hx-swap-oob="outerHTML"`)
+
+	// M4: Settings -> Download Clients & Activity triad (Queue, History, Blocklist).
+	assertGETContains(t, srv, "/settings/downloaders", "Download Clients", "Built-in CBZ Downloader")
+	assertGETContains(t, srv, "/activity/queue", "Download Queue", "Starlight Almanac Ch.1 [Test Direct]")
+	assertGETContains(t, srv, "/activity/history", "History", "Starlight Almanac Ch.1 [Test Direct]", "grabbed")
+	assertGETContains(t, srv, "/activity/blocklist", "Blocklist")
 }

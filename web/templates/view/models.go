@@ -192,6 +192,7 @@ type SeriesIndexView struct {
 	LibraryID  string
 	Status     string
 	Sort       string
+	SortDir    string
 	ViewMode   string // "grid" | "table"
 	Libraries  []SelectOption
 	Series     []SeriesCardView
@@ -218,26 +219,43 @@ type TablePrefsView struct {
 	TableKey string
 	DialogID string
 	ReturnTo string
+	SortCol  string
+	SortDir  string
 	Columns  []TableColumnView
+}
+
+// ScoreFactorView represents one positive score factor pill in a Score hover breakdown.
+type ScoreFactorView struct {
+	Label  string
+	Points int
 }
 
 // ChapterRowView represents one chapter row in the Series Detail chapter table.
 type ChapterRowView struct {
-	ID             string
-	Kind           string
-	NumberDisplay  string
-	Title          string
-	Monitored      bool
-	Owned          bool
-	StatusLabel    string
-	ViaVolumeLabel string
-	Source         string
-	ReleasedAt     string
-	PageCount      int
-	SizeLabel      string
-	Language       string
-	Group          string
-	FileLabel      string
+	ID              string
+	Kind            string
+	NumberNumeric   float64
+	NumberDisplay   string
+	Title           string
+	Monitored       bool
+	Owned           bool
+	StatusLabel     string
+	ViaVolumeLabel  string
+	DownloadState   string // "", "queued", "downloading", "completed", "importing", "import_pending"
+	DownloadLabel   string // e.g. "Queued", "Downloading 8/14", "Importing…"
+	DownloadPct     int
+	Source          string
+	ReleasedAt      string
+	PageCount       int
+	SizeBytes       int64
+	SizeLabel       string
+	Language        string
+	Group           string
+	HasScore        bool
+	Score           int
+	ScoreBreakdown  []ScoreFactorView
+	ScoreRejections []string
+	FileLabel       string
 }
 
 // MediaManagementView backs Settings -> Media Management.
@@ -317,6 +335,7 @@ type VolumeGroupView struct {
 	VolumeDisplay string
 	Heading       string
 	Monitored     bool
+	DefaultOpen   bool
 	OwnedCount    int
 	TotalCount    int
 	Chapters      []ChapterRowView
@@ -327,6 +346,7 @@ type MediaFileRowView struct {
 	ID             string
 	Filename       string
 	RelativePath   string
+	SizeBytes      int64
 	SizeLabel      string
 	PageCount      int
 	Format         string
@@ -345,46 +365,58 @@ type MediaFileRowView struct {
 
 // SeriesDetailView backs the full-width Servarr-style Series Detail page (/series/{id}).
 type SeriesDetailView struct {
-	ID                 string
-	ActiveTab          string // "chapters" | "files" | "details"
-	TitleCanonical     string
-	TitleRomaji        string
-	TitleNative        string
-	LibraryName        string
-	DiskPath           string
-	DiskSizeLabel      string
-	QualityProfileName string
-	ReleaseProfileName string
-	MediaType          string
-	ReadingMode        string
-	PublicationStatus  string
-	StartDate          string
-	Monitored          bool
-	IsAdult            bool
-	CoverURL           string
-	Synopsis           string
-	Genres             []string
-	Authors            []string
-	Artists            []string
-	Themes             []string
-	FormatTags         []string
-	ExternalLinks      []domain.ExternalLink
-	AniListURL         string
-	MangaDexURL        string
-	MangaUpdatesURL    string
-	AniListScore       string
-	Aliases            []AliasView
-	VolumeGroups       []VolumeGroupView
-	ChapterTablePrefs  TablePrefsView
-	MediaFiles         []MediaFileRowView
-	UnmatchedFiles     int
-	VolumeOptions      []SelectOption
-	ChapterOptions     []SelectOption
-	QualityTierOptions []SelectOption
-	LanguageOptions    []SelectOption
-	OwnedChapters      int
-	TotalChapters      int
-	MissingMonitored   int
+	ID                               string
+	ActiveTab                        string // "chapters" | "files" | "details"
+	TitleCanonical                   string
+	TitleRomaji                      string
+	TitleNative                      string
+	LibraryID                        string
+	LibraryName                      string
+	DiskPath                         string
+	DiskSizeLabel                    string
+	QualityProfileID                 string
+	QualityProfileName               string
+	ReleaseProfileID                 string
+	ReleaseProfileName               string
+	LibraryDefaultReleaseProfileName string
+	LibraryOptions                   []SelectOption
+	QualityProfileOptions            []SelectOption
+	ReleaseProfileOptions            []SelectOption
+	MediaType                        string
+	ReadingMode                      string
+	PublicationStatus                string
+	StartDate                        string
+	Monitored                        bool
+	IsAdult                          bool
+	CoverURL                         string
+	Synopsis                         string
+	Genres                           []string
+	Authors                          []string
+	Artists                          []string
+	Themes                           []string
+	FormatTags                       []string
+	ExternalLinks                    []domain.ExternalLink
+	AniListURL                       string
+	MangaDexURL                      string
+	MangaUpdatesURL                  string
+	AniListScore                     string
+	Aliases                          []AliasView
+	VolumeGroups                     []VolumeGroupView
+	ChapterTablePrefs                TablePrefsView
+	MediaFiles                       []MediaFileRowView
+	UnmatchedFiles                   int
+	VolumeOptions                    []SelectOption
+	ChapterOptions                   []SelectOption
+	QualityTierOptions               []SelectOption
+	LanguageOptions                  []SelectOption
+	OwnedChapters                    int
+	TotalChapters                    int
+	MissingMonitored                 int
+	HasActiveDownloads               bool
+	ChapterSort                      string
+	ChapterSortDir                   string
+	FilesSort                        string
+	FilesSortDir                     string
 }
 
 // ScheduledTaskView represents one periodic task row on System -> Tasks.
@@ -410,6 +442,8 @@ type CommandRowView struct {
 // TasksPageView backs System -> Tasks (/system/tasks).
 type TasksPageView struct {
 	HasActive      bool
+	SortCol        string
+	SortDir        string
 	ScheduledTasks []ScheduledTaskView
 	RecentCommands []CommandRowView
 }
@@ -473,6 +507,7 @@ type IndexersPageView struct {
 type SearchCandidateView struct {
 	GUID           string
 	Title          string
+	IndexerID      string
 	IndexerName    string
 	Protocol       string
 	DownloadURL    string
@@ -487,6 +522,7 @@ type SearchCandidateView struct {
 	Seeders        int
 	PageCount      int
 	Score          int
+	ScoreBreakdown []ScoreFactorView
 	Accepted       bool
 	Rejections     []string
 }
@@ -495,9 +531,104 @@ type SearchCandidateView struct {
 type InteractiveSearchView struct {
 	SeriesID        string
 	ChapterID       string
+	VolumeID        string
 	SeriesTitle     string
 	TargetLabel     string
 	EnabledIndexers int
 	Candidates      []SearchCandidateView
 	Warnings        []string
+}
+
+// DownloadClientRowView represents one configured DownloadClient on Settings -> Download Clients.
+type DownloadClientRowView struct {
+	ID                     string
+	Name                   string
+	Kind                   string
+	KindLabel              string
+	Enabled                bool
+	Priority               int
+	Host                   string
+	Port                   int
+	UseSSL                 bool
+	URLBase                string
+	Username               string
+	HasPassword            bool
+	HasAPIKey              bool
+	Category               string
+	RemotePathFrom         string
+	RemotePathTo           string
+	MaxConcurrentDownloads int
+	PageDelayMS            int
+}
+
+// DownloadClientsPageView backs Settings -> Download Clients (/settings/downloaders).
+type DownloadClientsPageView struct {
+	Clients []DownloadClientRowView
+}
+
+// QueueRowView represents one TrackedDownload row on Activity -> Queue.
+type QueueRowView struct {
+	ID             string
+	SeriesID       string
+	SeriesTitle    string
+	ClientName     string
+	ReleaseTitle   string
+	Protocol       string
+	QualityLabel   string
+	State          string
+	ProgressPct    int
+	ProgressLabel  string
+	SizeLabel      string
+	StatusMessage  string
+	GrabbedAt      string
+	VolumeOptions  []SelectOption
+	ChapterOptions []SelectOption
+}
+
+// QueuePageView backs Activity -> Queue (/activity/queue).
+type QueuePageView struct {
+	HasActive bool
+	SortCol   string
+	SortDir   string
+	Items     []QueueRowView
+}
+
+// HistoryRowView represents one audit entry on Activity -> History.
+type HistoryRowView struct {
+	ID           string
+	SeriesID     string
+	SeriesTitle  string
+	EventType    string
+	ReleaseTitle string
+	SourceName   string
+	QualityLabel string
+	Language     string
+	OccurredAt   string
+}
+
+// HistoryPageView backs Activity -> History (/activity/history).
+type HistoryPageView struct {
+	ActiveFilter string
+	SortCol      string
+	SortDir      string
+	Items        []HistoryRowView
+}
+
+// BlocklistItemView represents one blocked release on Activity -> Blocklist.
+type BlocklistItemView struct {
+	ID           string
+	SeriesID     string
+	SeriesTitle  string
+	ReleaseTitle string
+	IndexerName  string
+	Protocol     string
+	Reason       string
+	BlockedAt    string
+}
+
+// BlocklistPageView backs Activity -> Blocklist (/activity/blocklist).
+type BlocklistPageView struct {
+	SortCol string
+	SortDir string
+	Items   []BlocklistItemView
 }

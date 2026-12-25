@@ -140,36 +140,36 @@ type bulkFileEditSpec struct {
 func parseBulkFileEditSpec(c echo.Context) (bulkFileEditSpec, error) {
 	field := strings.ToLower(strings.TrimSpace(c.FormValue("field")))
 	switch field {
-	case "language":
+	case colKeyLanguage:
 		code := domain.NormalizeLanguage(c.FormValue("language_code"))
 		lbl := domain.LanguageLabel(code)
 		return bulkFileEditSpec{
-			field:     "language",
+			field:     colKeyLanguage,
 			value:     code,
 			label:     lbl,
 			toastVerb: "language set to " + lbl,
 			upd:       library.BulkFileUpdate{LanguageCode: &code},
 		}, nil
-	case "quality":
+	case colKeyQuality:
 		qt, err := domain.ParseQualityTier(c.FormValue("quality_tier"))
 		if err != nil {
 			return bulkFileEditSpec{}, err
 		}
 		return bulkFileEditSpec{
-			field:     "quality",
+			field:     colKeyQuality,
 			value:     string(qt),
 			label:     qt.Label(),
 			toastVerb: "quality set to " + qt.Label(),
 			upd:       library.BulkFileUpdate{QualityTier: &qt},
 		}, nil
-	case "group":
+	case colKeyGroup:
 		grp := strings.TrimSpace(c.FormValue("scanlator_group"))
 		lbl := grp
 		if lbl == "" {
 			lbl = "(cleared)"
 		}
 		return bulkFileEditSpec{
-			field:     "group",
+			field:     colKeyGroup,
 			value:     grp,
 			label:     lbl,
 			toastVerb: "release group updated",
@@ -345,8 +345,12 @@ func handleChapterDeleteFile(libSvc LibraryService) echo.HandlerFunc {
 		}
 
 		if detail, wanted, ok := loadDetailForHTMX(c, libSvc); ok {
-			groups := mapVolumeGroupsToView(detail.VolumeGroups)
+			chCol, chDir := parseChapterTableSort(c)
+			groups := mapVolumeGroupsWithActivity(detail)
+			sortVolumeGroupChapters(groups, chCol, chDir)
 			tablePrefs := ReadTablePrefs(c.Request(), tableKeyChapters, chaptersTableDialogID, target)
+			tablePrefs.SortCol = chCol
+			tablePrefs.SortDir = chDir
 			oob := view.ChapterSwapOOB{
 				WantedCount: wanted,
 				Owned:       detail.OwnedChapters,

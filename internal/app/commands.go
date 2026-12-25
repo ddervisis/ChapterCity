@@ -144,9 +144,15 @@ func buildAutoSearchHandler(store *db.Store, acqSvc *acquisition.Service) jobs.H
 			if !cand.Score.Accepted {
 				continue
 			}
+			var idxUUID *uuid.UUID
+			if parsedIdx, pErr := uuid.Parse(cand.Release.IndexerID); pErr == nil {
+				idxUUID = &parsedIdx
+			}
 			if gErr := acqSvc.GrabRelease(ctx, acquisition.GrabInput{
 				SeriesID:       seriesID,
 				ChapterID:      req.ChapterID,
+				VolumeID:       req.VolumeID,
+				IndexerID:      idxUUID,
 				ReleaseTitle:   cand.Release.Title,
 				IndexerName:    cand.Release.IndexerName,
 				Protocol:       cand.Release.Protocol,
