@@ -1,0 +1,120 @@
+package pages
+
+import (
+	"github.com/ddervisis/ChapterCity/web/templates/layouts"
+	"github.com/ddervisis/ChapterCity/web/templates/view"
+)
+
+// CalendarPage renders the 7-day Week or Month release schedule (/calendar) with actual & estimated drops.
+templ CalendarPage(meta view.PageMeta, data view.CalendarPageView) {
+	@layouts.AppShell(meta) {
+		<section class="flex w-full flex-col gap-5 p-4 md:p-6">
+			<div class="surface flex flex-wrap items-center justify-between gap-4 rounded-[22px] border-2 border-ink bg-lilac-soft p-6 shadow-key-sm">
+				<div>
+					<p class="eyebrow text-ink">Release Schedule</p>
+					<h1 class="mt-1 font-display text-3xl font-black text-ink">{ data.Heading }</h1>
+				</div>
+				<div class="flex flex-wrap items-center gap-2">
+					<div class="cap-group">
+						<a href={ templ.SafeURL(data.PrevURL) } class="cap min-h-9 bg-paper-soft px-3 text-xs text-ink no-underline">← Prev</a>
+						<a href={ templ.SafeURL(data.TodayURL) } class="cap min-h-9 bg-paper-soft px-3 text-xs text-ink no-underline">Today</a>
+						<a href={ templ.SafeURL(data.NextURL) } class="cap min-h-9 bg-paper-soft px-3 text-xs text-ink no-underline">Next →</a>
+					</div>
+					<a href={ templ.SafeURL(data.SwitchURL) } class="cap min-h-9 bg-butter px-3.5 text-xs text-ink no-underline">
+						if data.ViewMode == "week" {
+							Month View
+						} else {
+							7-Day Week
+						}
+					</a>
+				</div>
+			</div>
+			<div class="surface flex flex-wrap items-center gap-3 rounded-2xl border-2 border-ink bg-paper-soft px-4 py-2.5 text-[11px] font-extrabold text-ink shadow-key-sm">
+				<span class="text-muted uppercase">Legend:</span>
+				<span class="rounded-md border border-ink bg-leaf-soft px-2 py-0.5">Owned</span>
+				<span class="rounded-md border border-ink bg-powder-soft px-2 py-0.5">Downloading</span>
+				<span class="rounded-md border border-ink bg-butter-soft px-2 py-0.5">Missing Monitored</span>
+				<span class="rounded-md border border-dashed border-ink bg-lilac-soft px-2 py-0.5">Estimated Upcoming</span>
+				<span class="chip">Unmonitored</span>
+			</div>
+			<div class="surface overflow-hidden rounded-[22px] border-2 border-ink bg-paper-soft shadow-key-sm">
+				<div class="hidden grid-cols-7 border-b-2 border-ink bg-paper-deep text-center font-display text-xs font-black text-ink uppercase md:grid">
+					<div class="py-2">Mon</div>
+					<div class="py-2">Tue</div>
+					<div class="py-2">Wed</div>
+					<div class="py-2">Thu</div>
+					<div class="py-2">Fri</div>
+					<div class="py-2">Sat</div>
+					<div class="py-2">Sun</div>
+				</div>
+				<div class="grid grid-cols-1 divide-y divide-line md:grid-cols-7 md:divide-x md:divide-y">
+					for _, day := range data.Days {
+						<div class={ calendarDayClass(day) }>
+							<div class="flex items-center justify-between gap-1">
+								<span class="font-display text-xs font-black text-ink md:hidden">{ day.DayLabel }</span>
+								<span class={ calendarDateBadgeClass(day.IsToday) }>
+									{ day.MonthShort } { day.DayNumber }
+								</span>
+							</div>
+							if len(day.Items) > 0 {
+								<ul class="mt-2 flex flex-col gap-1.5">
+									for _, it := range day.Items {
+										<li>
+											<a
+												href={ templ.SafeURL("/series/" + it.SeriesID) }
+												class={ calendarEntryClass(it.Status) }
+												title={ it.SeriesTitle + " — " + it.NumberDisplay }
+											>
+												<span class="block truncate font-display text-[11px] font-black text-ink">{ it.SeriesTitle }</span>
+												<span class="block truncate text-[10px] font-bold text-ink-soft">
+													{ it.NumberDisplay }
+													if it.Estimated {
+														· Est.
+													}
+												</span>
+											</a>
+										</li>
+									}
+								</ul>
+							}
+						</div>
+					}
+				</div>
+			</div>
+		</section>
+	}
+}
+
+func calendarDayClass(day view.CalendarDayView) string {
+	base := "min-h-28 p-2.5"
+	if day.IsToday {
+		return base + " bg-powder-soft/45"
+	}
+	if !day.InFocusMonth {
+		return base + " bg-paper-deep/40 opacity-65"
+	}
+	return base + " bg-paper-soft"
+}
+
+func calendarDateBadgeClass(isToday bool) string {
+	if isToday {
+		return "rounded-full border border-ink bg-butter px-2 py-0.5 font-display text-[11px] font-black text-ink"
+	}
+	return "font-display text-xs font-extrabold tabular-nums text-muted"
+}
+
+func calendarEntryClass(status string) string {
+	base := "block rounded-lg px-2 py-1 no-underline transition-transform hover:-translate-y-0.5"
+	switch status {
+	case "owned":
+		return base + " border border-ink bg-leaf-soft"
+	case "downloading":
+		return base + " border border-ink bg-powder-soft"
+	case "missing":
+		return base + " border border-ink bg-butter-soft"
+	case "estimated":
+		return base + " border border-dashed border-ink bg-lilac-soft"
+	default:
+		return base + " border border-line bg-paper"
+	}
+}

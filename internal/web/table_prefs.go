@@ -27,7 +27,7 @@ type tableColumnDef struct {
 
 var tableDefinitions = map[string][]tableColumnDef{
 	tableKeyChapters: {
-		{key: "chapter", label: "Chapter", defaultVisible: true},
+		{key: colKeyChapter, label: "Chapter", defaultVisible: true},
 		{key: "source", label: "Source", defaultVisible: true},
 		{key: "released", label: "Release Date", defaultVisible: true},
 		{key: "pages", label: "Pages", defaultVisible: false},

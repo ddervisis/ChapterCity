@@ -26,10 +26,14 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/library"
 	"github.com/ddervisis/ChapterCity/internal/media"
 	"github.com/ddervisis/ChapterCity/internal/metadata"
+	"github.com/ddervisis/ChapterCity/internal/notify"
 	"github.com/ddervisis/ChapterCity/internal/web"
 )
 
-const testSampleMDID = "md-sample"
+const (
+	testSampleMDID      = "md-sample"
+	testSeriesStarlight = "Starlight Almanac"
+)
 
 type stubHealth struct {
 	err error
@@ -101,7 +105,7 @@ func newTestServerWithMeta(t *testing.T, method domain.AuthMethod, healthErr err
 		t.Fatalf("library.NewService: %v", err)
 	}
 
-	taskQueue, acqSvc := newTestJobsAndAcq(t, dir, store)
+	taskQueue, acqSvc, notifySvc := newTestJobsAndAcq(t, dir, store)
 
 	logger := slog.New(slog.DiscardHandler)
 	srv := web.NewServer(web.ServerDeps{
@@ -113,12 +117,13 @@ func newTestServerWithMeta(t *testing.T, method domain.AuthMethod, healthErr err
 		Covers:      covers,
 		Tasks:       taskQueue,
 		Acquisition: acqSvc,
+		Notify:      notifySvc,
 	})
 
 	return srv, cfg, authSvc, libSvc
 }
 
-func newTestJobsAndAcq(t *testing.T, dir string, store *db.Store) (*jobs.Queue, *acquisition.Service) {
+func newTestJobsAndAcq(t *testing.T, dir string, store *db.Store) (*jobs.Queue, *acquisition.Service, *notify.Service) {
 	t.Helper()
 	key, err := ccrypto.LoadOrGenerateKey(dir, "")
 	if err != nil {
@@ -132,7 +137,8 @@ func newTestJobsAndAcq(t *testing.T, dir string, store *db.Store) (*jobs.Queue, 
 	if err != nil {
 		t.Fatalf("jobs.NewQueue: %v", err)
 	}
-	acqSvc, err := acquisition.NewService(store, cipher, dir, &http.Client{}, &http.Client{}, nil, slog.New(slog.DiscardHandler))
+	notifySvc := notify.NewService(db.NewConnectionRepository(store), cipher, &http.Client{}, &http.Client{}, slog.New(slog.DiscardHandler))
+	acqSvc, err := acquisition.NewService(store, cipher, dir, &http.Client{}, &http.Client{}, nil, notifySvc, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatalf("acquisition.NewService: %v", err)
 	}
@@ -140,7 +146,7 @@ func newTestJobsAndAcq(t *testing.T, dir string, store *db.Store) (*jobs.Queue, 
 		t.Fatalf("EnsureDefaultCBZClient: %v", err)
 	}
 
-	return taskQueue, acqSvc
+	return taskQueue, acqSvc, notifySvc
 }
 
 func TestHealthzAndReadyz(t *testing.T) {
@@ -484,7 +490,7 @@ func TestM1LibraryProfilesAddSeriesAndDetailFlow(t *testing.T) {
 	}
 
 	libRec := postSameOriginForm(t, srv, "/settings/libraries", url.Values{
-		"name":                       {"Manga"},
+		testFormName:                 {"Manga"},
 		"root_path":                  {t.TempDir()},
 		"default_quality_profile_id": {qps[0].ID.String()},
 	})
@@ -615,7 +621,7 @@ func TestM2MediaManagementImportExistingAndRescanFlow(t *testing.T) {
 
 	binDir := t.TempDir()
 	saveMediaRec := postSameOriginForm(t, srv, "/settings/media", url.Values{
-		"use_hardlinks":            {"true"},
+		"use_hardlinks":            {testBoolTrue},
 		"recycle_bin_path":         {binDir},
 		"recycle_bin_cleanup_days": {"14"},
 		"chapter_template":         {"{Series Title}/Ch.{Chapter:000}.cbz"},
@@ -639,7 +645,7 @@ func TestM2MediaManagementImportExistingAndRescanFlow(t *testing.T) {
 	img.Set(0, 0, color.RGBA{R: 100, G: 150, B: 200, A: 255})
 	_ = png.Encode(&pngBuf, img)
 	if err := media.PackageCBZ(libRoot, "Starlight Almanac/Ch.001.cbz", []media.PageInput{{Extension: ".png", Data: pngBuf.Bytes()}}, media.PackageOptions{
-		ComicInfo: &media.ComicInfo{Series: "Starlight Almanac", Number: "1", Volume: "1"},
+		ComicInfo: &media.ComicInfo{Series: testSeriesStarlight, Number: "1", Volume: "1"},
 	}); err != nil {
 		t.Fatalf("PackageCBZ: %v", err)
 	}
@@ -843,19 +849,34 @@ func assertBulkFileHTMX(t *testing.T, srv *web.Server, seriesPath string, form u
 	}
 }
 
+func postHTMXMonitor(t *testing.T, srv *web.Server, target string, form url.Values) *httptest.ResponseRecorder {
+	t.Helper()
+	var body *strings.Reader
+	if form != nil {
+		body = strings.NewReader(form.Encode())
+	} else {
+		body = strings.NewReader("")
+	}
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, target, body)
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	req.Header.Set("HX-Request", "true")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	return rec
+}
+
 func assertHTMXMonitorSwaps(t *testing.T, srv *web.Server, libSvc *library.Service, seriesPath string) {
 	t.Helper()
 
 	ctx := t.Context()
 	seriesIDStr := strings.TrimPrefix(seriesPath, "/series/")
 
-	hxMonitorReq := httptest.NewRequestWithContext(ctx, http.MethodPost, seriesPath+"/monitor", nil)
-	hxMonitorReq.Header.Set("HX-Request", "true")
-	hxMonitorReq.Header.Set("Sec-Fetch-Site", "same-origin")
-	hxMonitorRec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(hxMonitorRec, hxMonitorReq)
-	if hxMonitorRec.Code != http.StatusOK || !strings.Contains(hxMonitorRec.Body.String(), "Unmonitored") || strings.Contains(hxMonitorRec.Body.String(), "<!doctype html>") {
-		t.Fatalf("HTMX series monitor = %d (%q), want 200 partial Unmonitored", hxMonitorRec.Code, hxMonitorRec.Body.String())
+	hxMonitorRec := postHTMXMonitor(t, srv, seriesPath+"/monitor", nil)
+	if hxMonitorRec.Code != http.StatusOK || !strings.Contains(hxMonitorRec.Body.String(), "Cannot toggle monitored state when series is unmonitored") || strings.Contains(hxMonitorRec.Body.String(), "<!doctype html>") {
+		t.Fatalf("HTMX series monitor = %d (%q), want 200 partial Unmonitored with locked chapters", hxMonitorRec.Code, hxMonitorRec.Body.String())
 	}
 	if !strings.Contains(hxMonitorRec.Header().Get("Vary"), "HX-Request") {
 		t.Fatal("HTMX series monitor missing Vary: HX-Request")
@@ -865,25 +886,26 @@ func assertHTMXMonitorSwaps(t *testing.T, srv *web.Server, libSvc *library.Servi
 	detail, _ := libSvc.GetSeriesDetail(ctx, allSeries[0].ID)
 	chID := detail.VolumeGroups[0].Chapters[0].ID.String()
 
+	// While Series is unmonitored, chapter monitor toggle is rejected cleanly.
 	chForm := url.Values{"series_id": {seriesIDStr}}
-	hxChReq := httptest.NewRequestWithContext(ctx, http.MethodPost, "/chapters/"+chID+"/monitor", strings.NewReader(chForm.Encode()))
-	hxChReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	hxChReq.Header.Set("HX-Request", "true")
-	hxChReq.Header.Set("Sec-Fetch-Site", "same-origin")
-	hxChRec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(hxChRec, hxChReq)
+	lockedRec := postHTMXMonitor(t, srv, "/chapters/"+chID+"/monitor", chForm)
+	if lockedRec.Code != http.StatusBadRequest || !strings.Contains(lockedRec.Body.String(), "cannot toggle monitored state when series is unmonitored") {
+		t.Fatalf("HTMX chapter monitor while unmonitored = %d (%q), want 400", lockedRec.Code, lockedRec.Body.String())
+	}
+
+	// Re-monitor the Series so chapter monitor toggle succeeds.
+	if reMonRec := postHTMXMonitor(t, srv, seriesPath+"/monitor", nil); reMonRec.Code != http.StatusOK {
+		t.Fatalf("re-monitor series = %d", reMonRec.Code)
+	}
+
+	hxChRec := postHTMXMonitor(t, srv, "/chapters/"+chID+"/monitor", chForm)
 	if hxChRec.Code != http.StatusOK || !strings.Contains(hxChRec.Body.String(), `id="chapter-row-`+chID+`"`) || !strings.Contains(hxChRec.Body.String(), `id="nav-badge-wanted" hx-swap-oob="outerHTML"`) {
 		t.Fatalf("HTMX chapter monitor = %d, unexpected body: %s", hxChRec.Code, hxChRec.Body.String())
 	}
 
 	// HTMX bulk monitoring preset swaps #series-tab-panel + OOB toast & badge.
 	bulkForm := url.Values{"preset": {"none"}, "tab": {testTableKeyChapters}}
-	hxBulkReq := httptest.NewRequestWithContext(ctx, http.MethodPost, seriesPath+"/monitoring", strings.NewReader(bulkForm.Encode()))
-	hxBulkReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	hxBulkReq.Header.Set("HX-Request", "true")
-	hxBulkReq.Header.Set("Sec-Fetch-Site", "same-origin")
-	hxBulkRec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(hxBulkRec, hxBulkReq)
+	hxBulkRec := postHTMXMonitor(t, srv, seriesPath+"/monitoring", bulkForm)
 	if hxBulkRec.Code != http.StatusOK || !strings.Contains(hxBulkRec.Body.String(), "Monitoring updated (0 chapter(s) monitored).") {
 		t.Fatalf("HTMX bulk monitor = %d, unexpected body", hxBulkRec.Code)
 	}
@@ -1131,4 +1153,130 @@ func assertM3SearchAndGrab(t *testing.T, srv *web.Server, libSvc *library.Servic
 	assertGETContains(t, srv, "/activity/queue", "Download Queue", "Starlight Almanac Ch.1 [Test Direct]")
 	assertGETContains(t, srv, "/activity/history", "History", "Starlight Almanac Ch.1 [Test Direct]", "grabbed")
 	assertGETContains(t, srv, "/activity/blocklist", "Blocklist")
+}
+
+func TestM5WantedCalendarConnectionsAndOPDS(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	srv, _, _, libSvc := newTestServerWithMeta(t, domain.AuthNone, nil, newSampleStubMeta())
+
+	libRoot := filepath.Join(t.TempDir(), "manga")
+	if err := os.MkdirAll(filepath.Join(libRoot, testSeriesStarlight), 0o750); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	rootFS, err := os.OpenRoot(libRoot)
+	if err != nil {
+		t.Fatalf("OpenRoot: %v", err)
+	}
+	t.Cleanup(func() { _ = rootFS.Close() })
+	var pngBuf bytes.Buffer
+	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
+	img.Set(0, 0, color.RGBA{R: 100, G: 150, B: 200, A: 255})
+	_ = png.Encode(&pngBuf, img)
+	if err := media.PackageCBZ(rootFS, "Starlight Almanac/Ch.001.cbz", []media.PageInput{{Extension: ".png", Data: pngBuf.Bytes()}}, media.PackageOptions{
+		ComicInfo: &media.ComicInfo{Series: testSeriesStarlight, Number: "1", Volume: "1"},
+	}); err != nil {
+		t.Fatalf("PackageCBZ: %v", err)
+	}
+
+	qps, err := libSvc.ListQualityProfiles(ctx)
+	if err != nil || len(qps) == 0 {
+		t.Fatalf("ListQualityProfiles: %v", err)
+	}
+	lib, err := libSvc.CreateLibrary(ctx, library.CreateInput{
+		Name:                  "Manga",
+		RootPath:              libRoot,
+		DefaultQualityProfile: qps[0].ID,
+	})
+	if err != nil {
+		t.Fatalf("CreateLibrary: %v", err)
+	}
+	ser, _, err := libSvc.ImportExistingFolder(ctx, library.ImportExistingInput{
+		AddSeriesInput: library.AddSeriesInput{
+			LibraryID:        lib.ID,
+			AniListID:        new(100001),
+			MangaDexID:       testSampleMDID,
+			QualityProfileID: qps[0].ID,
+			MonitoringMode:   domain.MonitoringAll,
+		},
+		FolderName: testSeriesStarlight,
+	})
+	if err != nil {
+		t.Fatalf("ImportExistingFolder: %v", err)
+	}
+
+	assertM5ToolbarWantedAndCalendar(t, srv)
+	assertM5ConnectionsFlow(t, srv)
+
+	detail, err := libSvc.GetSeriesDetail(ctx, ser.ID)
+	if err != nil || len(detail.MediaFiles) == 0 {
+		t.Fatalf("GetSeriesDetail media files = %v", err)
+	}
+	assertM5OPDSFlow(t, srv, ser.ID.String(), detail.MediaFiles[0].ID.String())
+}
+
+func assertM5ToolbarWantedAndCalendar(t *testing.T, srv *web.Server) {
+	t.Helper()
+
+	// Series Index toolbar RSS Sync & Update All trigger toast-only HTMX enqueue.
+	assertGETContains(t, srv, "/", "Update All", "RSS Sync", "/static/icons.svg#rss")
+	rssRec := postHTMXMonitor(t, srv, "/system/tasks/run", url.Values{
+		"task":       {"RssSync"},
+		"return_to":  {"/"},
+		"toast_only": {testBoolTrue},
+	})
+	if rssRec.Code != http.StatusOK || !strings.Contains(rssRec.Body.String(), "RSS Sync queued.") {
+		t.Fatalf("POST /system/tasks/run rss_sync = %d (%q)", rssRec.Code, rssRec.Body.String())
+	}
+
+	// Wanted Missing & Cutoff Unmet + filter toggle + bulk search enqueue.
+	assertGETContains(t, srv, "/wanted/missing", "Missing Chapters", testSeriesStarlight)
+	assertGETContains(t, srv, "/wanted/missing?filter=all", "Missing Chapters", testSeriesStarlight)
+	assertGETContains(t, srv, "/wanted/cutoff", "Cutoff Unmet")
+	searchRec := postSameOriginForm(t, srv, "/wanted/search", url.Values{
+		"tab":    {"missing"},
+		"action": {"all"},
+	})
+	if searchRec.Code != http.StatusSeeOther || !strings.HasPrefix(searchRec.Header().Get("Location"), "/wanted/missing") {
+		t.Fatalf("POST /wanted/search = %d (%q)", searchRec.Code, searchRec.Header().Get("Location"))
+	}
+
+	// Calendar month & 7-day week views.
+	assertGETContains(t, srv, "/calendar", "Release Schedule", "7-Day Week")
+	assertGETContains(t, srv, "/calendar?view=week", "Release Schedule", "Month View")
+}
+
+func assertM5ConnectionsFlow(t *testing.T, srv *web.Server) {
+	t.Helper()
+	assertGETContains(t, srv, "/settings/connections", "Connections", "+ Add Connection")
+	connRec := postSameOriginForm(t, srv, "/settings/connections", url.Values{
+		testFormName: {"Home Komga"},
+		"kind":       {"komga"},
+		"url":        {"http://komga:25600"},
+		"enabled":    {testBoolTrue},
+		"on_import":  {testBoolTrue},
+		"on_upgrade": {testBoolTrue},
+	})
+	if connRec.Code != http.StatusSeeOther || connRec.Header().Get("Location") != "/settings/connections" {
+		t.Fatalf("POST /settings/connections = %d (%q)", connRec.Code, connRec.Header().Get("Location"))
+	}
+	assertGETContains(t, srv, "/settings/connections", "Home Komga", "Komga")
+}
+
+func assertM5OPDSFlow(t *testing.T, srv *web.Server, seriesID, fileID string) {
+	t.Helper()
+	ctx := t.Context()
+
+	assertGETContains(t, srv, "/opds", "Chapter City", "/opds/series", "/opds/libraries")
+	assertGETContains(t, srv, "/opds/search.xml", "OpenSearchDescription", "/opds/series?q={searchTerms}")
+	assertGETContains(t, srv, "/opds/libraries", "Manga")
+	assertGETContains(t, srv, "/opds/series", testSeriesStarlight)
+	assertGETContains(t, srv, "/opds/series/"+seriesID, "http://opds-spec.org/acquisition", "application/vnd.comicbook+zip")
+
+	dlRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(dlRec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/opds/download/"+fileID, nil))
+	if dlRec.Code != http.StatusOK || dlRec.Header().Get("Content-Type") != "application/vnd.comicbook+zip" || dlRec.Body.Len() == 0 {
+		t.Fatalf("GET /opds/download = %d ct=%q len=%d", dlRec.Code, dlRec.Header().Get("Content-Type"), dlRec.Body.Len())
+	}
 }

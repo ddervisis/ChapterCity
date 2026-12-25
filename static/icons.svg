@@ -178,4 +178,10 @@
     <circle cx="12" cy="7.5" r="4.25" />
     <path d="M4.25 19.75a7.75 7.75 0 0 1 15.5 0c0 .69-.56 1.25-1.25 1.25h-13c-.69 0-1.25-.56-1.25-1.25Z" />
   </symbol>
+
+  <symbol id="rss" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 11a9 9 0 0 1 9 9" />
+    <path d="M4 4a16 16 0 0 1 16 16" />
+    <circle cx="5" cy="19" r="1.5" fill="currentColor" stroke="none" />
+  </symbol>
 </svg>

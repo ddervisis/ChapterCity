@@ -775,6 +775,7 @@ func mapAliasesToView(rows []*ent.SeriesAlias) []view.AliasView {
 
 func mapVolumeGroupsWithActivity(d *library.SeriesDetail) []view.VolumeGroupView {
 	dlByCh, dlByVol := indexActiveDownloads(d.ActiveDownloads)
+	failByCh, failByVol := indexActiveDownloads(d.FailedDownloads)
 	searchCh, searchVol, searchAll := indexActiveSearches(d.ActiveSearches)
 	qpSpec := library.QualityProfileToSpec(d.QualityProfile)
 	rpSpec := library.ReleaseProfileToSpec(d.ReleaseProfile)
@@ -785,11 +786,13 @@ func mapVolumeGroupsWithActivity(d *library.SeriesDetail) []view.VolumeGroupView
 	out := make([]view.VolumeGroupView, 0, len(d.VolumeGroups))
 	for i, g := range d.VolumeGroups {
 		vg := view.VolumeGroupView{
-			Heading:     "Unassigned Chapters",
-			DefaultOpen: i == 0,
+			Heading:         "Unassigned Chapters",
+			SeriesMonitored: d.Series.Monitored,
+			DefaultOpen:     i == 0,
 		}
 		var (
 			volDL        *ent.TrackedDownload
+			volFail      *ent.TrackedDownload
 			volSearching bool
 		)
 		if g.Volume != nil {
@@ -798,20 +801,14 @@ func mapVolumeGroupsWithActivity(d *library.SeriesDetail) []view.VolumeGroupView
 			vg.Heading = "Volume " + g.Volume.VolumeDisplay
 			vg.Monitored = g.Volume.Monitored
 			volDL = dlByVol[g.Volume.ID]
+			volFail = failByVol[g.Volume.ID]
 			volSearching = searchVol[g.Volume.ID]
 		}
 
 		for _, ch := range g.Chapters {
 			row := mapChapterRowToView(ch, qpSpec, rpSpec, mediaFileBatchCoverage(ch, mfChapterCount))
-			switch {
-			case dlByCh[ch.ID] != nil:
-				applyDownloadToChapterRow(&row, dlByCh[ch.ID])
-			case volDL != nil:
-				applyDownloadToChapterRow(&row, volDL)
-			case searchCh[ch.ID] || volSearching || (searchAll && ch.Monitored && !row.Owned):
-				row.DownloadState = "searching"
-				row.DownloadLabel = "Searching…"
-			}
+			row.SeriesMonitored = d.Series.Monitored
+			applyChapterActivity(&row, dlByCh[ch.ID], volDL, failByCh[ch.ID], volFail, searchCh[ch.ID] || volSearching || (searchAll && ch.Monitored && !row.Owned))
 			if row.Owned {
 				vg.OwnedCount++
 			}
@@ -822,6 +819,22 @@ func mapVolumeGroupsWithActivity(d *library.SeriesDetail) []view.VolumeGroupView
 	}
 
 	return out
+}
+
+func applyChapterActivity(row *view.ChapterRowView, chDL, volDL, chFail, volFail *ent.TrackedDownload, searching bool) {
+	switch {
+	case chDL != nil:
+		applyDownloadToChapterRow(row, chDL)
+	case volDL != nil:
+		applyDownloadToChapterRow(row, volDL)
+	case searching:
+		row.DownloadState = "searching"
+		row.DownloadLabel = "Searching…"
+	case !row.Owned && chFail != nil:
+		applyDownloadToChapterRow(row, chFail)
+	case !row.Owned && volFail != nil:
+		applyDownloadToChapterRow(row, volFail)
+	}
 }
 
 func countChaptersPerMediaFile(groups []library.VolumeGroup) map[uuid.UUID]int {
@@ -893,6 +906,9 @@ func applyDownloadToChapterRow(row *view.ChapterRowView, td *ent.TrackedDownload
 		row.DownloadLabel = "Queued"
 	case trackeddownload.StateDownloading:
 		switch {
+		case isVerifyingStatus(td.StatusMessage):
+			row.DownloadState = "verifying"
+			row.DownloadLabel = "Verifying…"
 		case td.PagesTotal > 0:
 			row.DownloadLabel = fmt.Sprintf("Downloading %d/%d", td.PagesDone, td.PagesTotal)
 		case pct > 0:
@@ -901,12 +917,38 @@ func applyDownloadToChapterRow(row *view.ChapterRowView, td *ent.TrackedDownload
 			row.DownloadLabel = "Downloading…"
 		}
 	case trackeddownload.StateCompleted, trackeddownload.StateImporting:
-		row.DownloadLabel = "Importing…"
+		if isVerifyingStatus(td.StatusMessage) {
+			row.DownloadState = "verifying"
+			row.DownloadLabel = "Verifying…"
+		} else {
+			row.DownloadLabel = "Importing…"
+		}
 	case trackeddownload.StateImportPending:
 		row.DownloadLabel = "Import Pending"
-	case trackeddownload.StateImported, trackeddownload.StateFailed, trackeddownload.StateCanceled:
+	case trackeddownload.StateFailed:
+		row.DownloadError = td.StatusMessage
+		if isIntegrityFailure(td.StatusMessage) {
+			row.DownloadLabel = "Check Failed"
+		} else {
+			row.DownloadLabel = "Failed"
+		}
+	case trackeddownload.StateImported, trackeddownload.StateCanceled:
 		row.DownloadLabel = string(td.State)
 	}
+}
+
+func isVerifyingStatus(msg string) bool {
+	return strings.Contains(strings.ToLower(msg), "verifying")
+}
+
+func isIntegrityFailure(msg string) bool {
+	lower := strings.ToLower(msg)
+	return strings.Contains(lower, "invalid image") ||
+		strings.Contains(lower, "integrity") ||
+		strings.Contains(lower, "sanity check") ||
+		strings.Contains(lower, "verify assembled cbz") ||
+		strings.Contains(lower, "0 image") ||
+		strings.Contains(lower, "truncated")
 }
 
 func mapChapterRowToView(ch *ent.Chapter, qp domain.QualityProfileSpec, rp *domain.ReleaseProfileSpec, batchCoverage int) view.ChapterRowView {
@@ -1003,7 +1045,7 @@ func mapScoreBreakdown(parts []domain.ScoreComponent) []view.ScoreFactorView {
 }
 
 func applySeriesDetailSort(c echo.Context, vd *view.SeriesDetailView) {
-	chCol, chDir := "chapter", sortDirAsc
+	chCol, chDir := colKeyChapter, sortDirAsc
 	filesCol, filesDir := "path", sortDirAsc
 
 	if vd.ActiveTab == "files" {

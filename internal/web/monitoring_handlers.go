@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -29,7 +30,16 @@ func handleSeriesToggleMonitor(libSvc LibraryService) echo.HandlerFunc {
 		}
 
 		if IsHTMXPartial(c.Request()) {
-			return Render(c, http.StatusOK, pages.SeriesMonitorForm(id.String(), monitored))
+			ctx := c.Request().Context()
+			wanted, _ := libSvc.CountMissingMonitored(ctx)
+			var vd *view.SeriesDetailView
+			if detail, dErr := libSvc.GetSeriesDetail(ctx, id); dErr == nil {
+				tablePrefs := ReadTablePrefs(c.Request(), tableKeyChapters, chaptersTableDialogID, "/series/"+id.String())
+				mapped := mapSeriesDetailToView(detail, "chapters", tablePrefs)
+				applySeriesDetailSort(c, &mapped)
+				vd = &mapped
+			}
+			return Render(c, http.StatusOK, pages.SeriesMonitorSwapResponse(vd, id.String(), monitored, wanted))
 		}
 
 		return c.Redirect(http.StatusSeeOther, "/series/"+id.String())
@@ -116,6 +126,13 @@ func handleChildMonitorToggle(
 			return domain.ErrNotFound
 		}
 		if _, err := toggleFn(c.Request().Context(), id); err != nil {
+			if errors.Is(err, domain.ErrInvalidInput) {
+				if IsHTMXPartial(c.Request()) {
+					c.Response().Header().Set("HX-Reswap", "none")
+					return Render(c, http.StatusBadRequest, components.ToastErrorOOB(err.Error()))
+				}
+				return redirectWithError(c, seriesReturnPath(c.FormValue("series_id")), err.Error())
+			}
 			return err
 		}
 

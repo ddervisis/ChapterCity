@@ -18,13 +18,15 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/media"
 )
 
-// MediaManagementSettings configures hardlinking, Recycle Bin, and global default naming templates persisted in AppSetting.
+// MediaManagementSettings configures hardlinking, Recycle Bin, CBZ image format, and default naming templates persisted in AppSetting.
 type MediaManagementSettings struct {
 	UseHardlinks           bool
 	RecycleBinPath         string
 	RecycleBinCleanupDays  int
 	DefaultChapterTemplate string
 	DefaultVolumeTemplate  string
+	CBZImageFormat         domain.CBZImageFormat
+	CBZImageQuality        int
 }
 
 // ImportFileOptions describes a safe file placement from srcRoot/srcRel into dstRoot/dstRel.
@@ -57,6 +59,8 @@ func (s *Service) GetMediaManagementSettings(ctx context.Context) (MediaManageme
 		RecycleBinCleanupDays:  7,
 		DefaultChapterTemplate: domain.DefaultChapterNamingTemplate,
 		DefaultVolumeTemplate:  domain.DefaultVolumeNamingTemplate,
+		CBZImageFormat:         domain.CBZImageFormatOriginal,
+		CBZImageQuality:        85,
 	}
 
 	row, err := s.store.ReadClient().AppSetting.Query().
@@ -78,6 +82,10 @@ func (s *Service) GetMediaManagementSettings(ctx context.Context) (MediaManageme
 	if volTmpl == "" {
 		volTmpl = defaults.DefaultVolumeTemplate
 	}
+	imgQual := row.CbzImageQuality
+	if imgQual < 50 || imgQual > 100 {
+		imgQual = 85
+	}
 
 	return MediaManagementSettings{
 		UseHardlinks:           row.UseHardlinks,
@@ -85,34 +93,16 @@ func (s *Service) GetMediaManagementSettings(ctx context.Context) (MediaManageme
 		RecycleBinCleanupDays:  row.RecycleBinCleanupDays,
 		DefaultChapterTemplate: chTmpl,
 		DefaultVolumeTemplate:  volTmpl,
+		CBZImageFormat:         domain.ParseCBZImageFormat(row.CbzImageFormat),
+		CBZImageQuality:        imgQual,
 	}, nil
 }
 
-// UpdateMediaManagementSettings validates and persists hardlink, Recycle Bin, and default naming templates.
+// UpdateMediaManagementSettings validates and persists hardlink, Recycle Bin, CBZ image format, and naming templates.
 func (s *Service) UpdateMediaManagementSettings(ctx context.Context, in MediaManagementSettings) error {
-	cleanPath := strings.TrimSpace(in.RecycleBinPath)
-	if cleanPath != "" {
-		if !filepath.IsAbs(cleanPath) {
-			return fmt.Errorf("%w: recycle bin path must be an absolute path", domain.ErrInvalidInput)
-		}
-		cleanPath = filepath.Clean(cleanPath)
-		if err := validateWritableDir(cleanPath); err != nil {
-			return err
-		}
-	}
-
-	cleanupDays := in.RecycleBinCleanupDays
-	if cleanupDays < 0 || cleanupDays > 3650 {
-		return fmt.Errorf("%w: recycle bin cleanup days must be between 0 and 3650", domain.ErrInvalidInput)
-	}
-
-	chTmpl := strings.TrimSpace(in.DefaultChapterTemplate)
-	if chTmpl == "" {
-		chTmpl = domain.DefaultChapterNamingTemplate
-	}
-	volTmpl := strings.TrimSpace(in.DefaultVolumeTemplate)
-	if volTmpl == "" {
-		volTmpl = domain.DefaultVolumeNamingTemplate
+	clean, err := validateMediaManagementSettings(in)
+	if err != nil {
+		return err
 	}
 
 	row, err := s.store.WriteClient().AppSetting.Query().
@@ -125,11 +115,13 @@ func (s *Service) UpdateMediaManagementSettings(ctx context.Context, in MediaMan
 
 		if _, cErr := s.store.WriteClient().AppSetting.Create().
 			SetSingletonKey(defaultSingletonKey).
-			SetUseHardlinks(in.UseHardlinks).
-			SetRecycleBinPath(cleanPath).
-			SetRecycleBinCleanupDays(cleanupDays).
-			SetDefaultChapterTemplate(chTmpl).
-			SetDefaultVolumeTemplate(volTmpl).
+			SetUseHardlinks(clean.UseHardlinks).
+			SetRecycleBinPath(clean.RecycleBinPath).
+			SetRecycleBinCleanupDays(clean.RecycleBinCleanupDays).
+			SetDefaultChapterTemplate(clean.DefaultChapterTemplate).
+			SetDefaultVolumeTemplate(clean.DefaultVolumeTemplate).
+			SetCbzImageFormat(string(clean.CBZImageFormat)).
+			SetCbzImageQuality(clean.CBZImageQuality).
 			Save(ctx); cErr != nil {
 			return fmt.Errorf("create media management settings: %w", cErr)
 		}
@@ -138,16 +130,62 @@ func (s *Service) UpdateMediaManagementSettings(ctx context.Context, in MediaMan
 	}
 
 	if _, uErr := s.store.WriteClient().AppSetting.UpdateOneID(row.ID).
-		SetUseHardlinks(in.UseHardlinks).
-		SetRecycleBinPath(cleanPath).
-		SetRecycleBinCleanupDays(cleanupDays).
-		SetDefaultChapterTemplate(chTmpl).
-		SetDefaultVolumeTemplate(volTmpl).
+		SetUseHardlinks(clean.UseHardlinks).
+		SetRecycleBinPath(clean.RecycleBinPath).
+		SetRecycleBinCleanupDays(clean.RecycleBinCleanupDays).
+		SetDefaultChapterTemplate(clean.DefaultChapterTemplate).
+		SetDefaultVolumeTemplate(clean.DefaultVolumeTemplate).
+		SetCbzImageFormat(string(clean.CBZImageFormat)).
+		SetCbzImageQuality(clean.CBZImageQuality).
 		Save(ctx); uErr != nil {
 		return fmt.Errorf("update media management settings: %w", uErr)
 	}
 
 	return nil
+}
+
+func validateMediaManagementSettings(in MediaManagementSettings) (MediaManagementSettings, error) {
+	cleanPath := strings.TrimSpace(in.RecycleBinPath)
+	if cleanPath != "" {
+		if !filepath.IsAbs(cleanPath) {
+			return MediaManagementSettings{}, fmt.Errorf("%w: recycle bin path must be an absolute path", domain.ErrInvalidInput)
+		}
+		cleanPath = filepath.Clean(cleanPath)
+		if err := validateWritableDir(cleanPath); err != nil {
+			return MediaManagementSettings{}, err
+		}
+	}
+
+	if in.RecycleBinCleanupDays < 0 || in.RecycleBinCleanupDays > 3650 {
+		return MediaManagementSettings{}, fmt.Errorf("%w: recycle bin cleanup days must be between 0 and 3650", domain.ErrInvalidInput)
+	}
+
+	chTmpl := strings.TrimSpace(in.DefaultChapterTemplate)
+	if chTmpl == "" {
+		chTmpl = domain.DefaultChapterNamingTemplate
+	}
+	volTmpl := strings.TrimSpace(in.DefaultVolumeTemplate)
+	if volTmpl == "" {
+		volTmpl = domain.DefaultVolumeNamingTemplate
+	}
+
+	imgQuality := in.CBZImageQuality
+	if imgQuality == 0 {
+		imgQuality = 85
+	}
+	if imgQuality < 50 || imgQuality > 100 {
+		return MediaManagementSettings{}, fmt.Errorf("%w: CBZ image quality must be between 50 and 100", domain.ErrInvalidInput)
+	}
+
+	return MediaManagementSettings{
+		UseHardlinks:           in.UseHardlinks,
+		RecycleBinPath:         cleanPath,
+		RecycleBinCleanupDays:  in.RecycleBinCleanupDays,
+		DefaultChapterTemplate: chTmpl,
+		DefaultVolumeTemplate:  volTmpl,
+		CBZImageFormat:         domain.ParseCBZImageFormat(string(in.CBZImageFormat)),
+		CBZImageQuality:        imgQuality,
+	}, nil
 }
 
 // ImportFile places SrcRoot/SrcRelPath into DstRoot/DstRelPath safely:

@@ -89,6 +89,7 @@ type SeriesDetail struct {
 	VolumeGroups     []VolumeGroup
 	MediaFiles       []*ent.MediaFile
 	ActiveDownloads  []*ent.TrackedDownload
+	FailedDownloads  []*ent.TrackedDownload
 	ActiveSearches   []*ent.Command
 	UnmatchedFiles   int
 	OwnedChapters    int
@@ -577,6 +578,7 @@ func (s *Service) GetSeriesDetail(ctx context.Context, id uuid.UUID) (*SeriesDet
 				trackeddownload.StateCompleted,
 				trackeddownload.StateImporting,
 				trackeddownload.StateImportPending,
+				trackeddownload.StateFailed,
 			)).Order(ent.Desc(trackeddownload.FieldGrabbedAt))
 		}).
 		Only(ctx)
@@ -630,6 +632,7 @@ func (s *Service) GetSeriesDetail(ctx context.Context, id uuid.UUID) (*SeriesDet
 		})
 	}
 
+	activeDLs, failedDLs := splitSeriesDownloads(row.Edges.TrackedDownloads)
 	activeSearches := s.loadActiveSeriesSearchCommands(ctx, row.ID)
 
 	effectiveRP := row.Edges.ReleaseProfile
@@ -645,13 +648,25 @@ func (s *Service) GetSeriesDetail(ctx context.Context, id uuid.UUID) (*SeriesDet
 		Aliases:          row.Edges.Aliases,
 		VolumeGroups:     groups,
 		MediaFiles:       row.Edges.MediaFiles,
-		ActiveDownloads:  row.Edges.TrackedDownloads,
+		ActiveDownloads:  activeDLs,
+		FailedDownloads:  failedDLs,
 		ActiveSearches:   activeSearches,
 		UnmatchedFiles:   unmatched,
 		OwnedChapters:    owned,
 		TotalChapters:    len(row.Edges.Chapters),
 		MissingMonitored: missingMonitored,
 	}, nil
+}
+
+func splitSeriesDownloads(rows []*ent.TrackedDownload) (active, failed []*ent.TrackedDownload) {
+	for _, td := range rows {
+		if td.State == trackeddownload.StateFailed {
+			failed = append(failed, td)
+		} else {
+			active = append(active, td)
+		}
+	}
+	return active, failed
 }
 
 func (s *Service) loadActiveSeriesSearchCommands(ctx context.Context, seriesID uuid.UUID) []*ent.Command {
@@ -697,6 +712,9 @@ func (s *Service) ToggleVolumeMonitored(ctx context.Context, volumeID uuid.UUID)
 	if err != nil {
 		return false, mapNotFound("volume", err)
 	}
+	if err := s.ensureSeriesMonitored(ctx, vol.SeriesID); err != nil {
+		return false, err
+	}
 
 	next := !vol.Monitored
 	if _, err := s.store.WriteClient().Volume.UpdateOneID(volumeID).SetMonitored(next).Save(ctx); err != nil {
@@ -718,12 +736,26 @@ func (s *Service) ToggleChapterMonitored(ctx context.Context, chapterID uuid.UUI
 	if err != nil {
 		return false, mapNotFound("chapter", err)
 	}
+	if err := s.ensureSeriesMonitored(ctx, ch.SeriesID); err != nil {
+		return false, err
+	}
 	next := !ch.Monitored
 	if _, err := s.store.WriteClient().Chapter.UpdateOneID(chapterID).SetMonitored(next).Save(ctx); err != nil {
 		return false, fmt.Errorf("toggle chapter monitored: %w", err)
 	}
 
 	return next, nil
+}
+
+func (s *Service) ensureSeriesMonitored(ctx context.Context, seriesID uuid.UUID) error {
+	ser, err := s.store.ReadClient().Series.Get(ctx, seriesID)
+	if err != nil {
+		return mapNotFound("series", err)
+	}
+	if !ser.Monitored {
+		return fmt.Errorf("%w: cannot toggle monitored state when series is unmonitored", domain.ErrInvalidInput)
+	}
+	return nil
 }
 
 func mapNotFound(entity string, err error) error {
@@ -839,10 +871,14 @@ func (s *Service) DeleteSeries(ctx context.Context, seriesID uuid.UUID, deleteFi
 	return nil
 }
 
-// CountMissingMonitored returns total monitored chapters lacking a MediaFile (for sidebar badge).
+// CountMissingMonitored returns total monitored chapters lacking a MediaFile across monitored series (for sidebar badge).
 func (s *Service) CountMissingMonitored(ctx context.Context) (int, error) {
 	count, err := s.store.ReadClient().Chapter.Query().
-		Where(chapter.MonitoredEQ(true), chapter.MediaFileIDIsNil()).
+		Where(
+			chapter.MonitoredEQ(true),
+			chapter.MediaFileIDIsNil(),
+			chapter.HasSeriesWith(series.MonitoredEQ(true)),
+		).
 		Count(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("count missing monitored chapters: %w", err)

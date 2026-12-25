@@ -1264,6 +1264,19 @@
     outline-offset: 2px;
   }
 
+  .icon-action:disabled,
+  .icon-action[aria-disabled="true"] {
+    opacity: 0.38;
+    cursor: not-allowed;
+  }
+
+  .icon-action:disabled:hover,
+  .icon-action:disabled:active {
+    color: var(--color-muted);
+    background-color: transparent;
+    transform: none;
+  }
+
   .icon-action.htmx-request,
   form.htmx-request .icon-action {
     opacity: 0.55;
@@ -1455,6 +1468,14 @@
     .score-hover-card {
       transition: none;
     }
+  }
+
+  /* Zero-JS conditional disable for Wanted bulk Search Selected button */
+  .wanted-bulk-form:not(:has(input[name="chapter_targets"]:checked)) .wanted-bulk-selected {
+    opacity: 0.45;
+    pointer-events: none;
+    cursor: not-allowed;
+    box-shadow: none;
   }
 
   /* Zero-JS conditional disable for Manage Files bulk actions + selected row highlight */

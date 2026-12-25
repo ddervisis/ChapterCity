@@ -4,12 +4,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/labstack/echo/v4"
 
 	"github.com/ddervisis/ChapterCity/internal/domain"
 	"github.com/ddervisis/ChapterCity/internal/ent"
 	"github.com/ddervisis/ChapterCity/internal/ent/mediafile"
+	"github.com/ddervisis/ChapterCity/internal/ent/trackeddownload"
 	"github.com/ddervisis/ChapterCity/internal/library"
 	"github.com/ddervisis/ChapterCity/web/templates/view"
 )
@@ -195,5 +197,69 @@ func TestChapterScoreCalculationFairness(t *testing.T) {
 	emptyRes := scoreOwnedChapterFile(emptyLangMF, qp, rp, 1)
 	if emptyRes.Score != 3000 || len(emptyRes.Breakdown) != 1 {
 		t.Fatalf("empty language score = (%d, %+v), want 3000 with 1 breakdown factor", emptyRes.Score, emptyRes.Breakdown)
+	}
+}
+
+func TestFormatRelativeTimeAndTimestampView(t *testing.T) {
+	t.Parallel()
+
+	base := time.Date(2026, 12, 25, 18, 0, 0, 0, time.UTC)
+	cases := []struct {
+		offset time.Duration
+		want   string
+	}{
+		{0, "now"},
+		{-20 * time.Second, "a few seconds ago"},
+		{-60 * time.Second, "a minute ago"},
+		{-15 * time.Minute, "15 minutes ago"},
+		{-3 * time.Hour, "3 hours ago"},
+		{-3 * 24 * time.Hour, "3 days ago"},
+		{20 * time.Second, "in a few seconds"},
+		{60 * time.Second, "in a minute"},
+		{33 * time.Minute, "in 33 minutes"},
+		{4 * time.Hour, "in 4 hours"},
+		{4 * 24 * time.Hour, "in 4 days"},
+	}
+	for _, tc := range cases {
+		if got := formatRelativeTime(base, base.Add(tc.offset)); got != tc.want {
+			t.Fatalf("formatRelativeTime(%v) = %q, want %q", tc.offset, got, tc.want)
+		}
+	}
+
+	past := base.Add(-2 * time.Hour)
+	tv := toTimestampView(base, &past, "Never")
+	if tv.Relative != "2 hours ago" || tv.Exact == "" || tv.Unix != past.Unix() {
+		t.Fatalf("toTimestampView = %+v", tv)
+	}
+	if empty := toTimestampView(base, nil, "Never"); empty.Relative != "Never" || empty.Exact != "" {
+		t.Fatalf("toTimestampView(nil) = %+v", empty)
+	}
+}
+
+func TestIntegrityStatusMappingAndHistoryLabel(t *testing.T) {
+	t.Parallel()
+
+	var verifyingRow view.ChapterRowView
+	applyDownloadToChapterRow(&verifyingRow, &ent.TrackedDownload{
+		State:         trackeddownload.StateDownloading,
+		StatusMessage: "Verifying CBZ integrity…",
+		PagesDone:     14,
+		PagesTotal:    14,
+	})
+	if verifyingRow.DownloadState != "verifying" || verifyingRow.DownloadLabel != "Verifying…" {
+		t.Fatalf("verifying row = (%q, %q), want (verifying, Verifying…)", verifyingRow.DownloadState, verifyingRow.DownloadLabel)
+	}
+
+	var failedRow view.ChapterRowView
+	applyDownloadToChapterRow(&failedRow, &ent.TrackedDownload{
+		State:         trackeddownload.StateFailed,
+		StatusMessage: "download page 1/14: invalid image payload: not a supported image (detected text/html)",
+	})
+	if failedRow.DownloadState != "failed" || failedRow.DownloadLabel != "Check Failed" || failedRow.DownloadError == "" {
+		t.Fatalf("failed integrity row = %+v", failedRow)
+	}
+
+	if lbl := formatHistoryVerifiedLabel(map[string]any{"verified": true, "page_count": float64(14)}); lbl != "Verified · 14 pages" {
+		t.Fatalf("formatHistoryVerifiedLabel = %q, want Verified · 14 pages", lbl)
 	}
 }

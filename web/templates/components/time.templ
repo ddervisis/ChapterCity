@@ -1,0 +1,12 @@
+package components
+
+import "github.com/ddervisis/ChapterCity/web/templates/view"
+
+// RelativeTime renders a Sonarr-style relative timestamp with the exact local datetime in a native title tooltip.
+templ RelativeTime(ts view.TimestampView) {
+	if ts.Exact != "" {
+		<time datetime={ ts.ISO } title={ ts.Exact } class="cursor-help">{ ts.Relative }</time>
+	} else {
+		<span>{ ts.Relative }</span>
+	}
+}

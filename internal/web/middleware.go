@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
@@ -19,6 +20,7 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/indexer/scanlator"
 	"github.com/ddervisis/ChapterCity/internal/jobs"
 	"github.com/ddervisis/ChapterCity/internal/library"
+	"github.com/ddervisis/ChapterCity/internal/notify"
 )
 
 const (
@@ -85,6 +87,19 @@ type LibraryService interface {
 	ImportExistingFolder(ctx context.Context, in library.ImportExistingInput) (*ent.Series, *library.ScanResult, error)
 	CountMissingMonitored(ctx context.Context) (int, error)
 	CountActiveDownloads(ctx context.Context) (int, error)
+	ListWantedMissing(ctx context.Context, page, pageSize int, includeUnmonitoredSeries bool, sortCol, sortDir string) ([]library.WantedChapterItem, int, error)
+	ListWantedCutoffUnmet(ctx context.Context, page, pageSize int, includeUnmonitoredSeries bool, sortCol, sortDir string) ([]library.WantedChapterItem, int, error)
+	ListCalendarEntries(ctx context.Context, from, to time.Time) ([]library.CalendarEntry, error)
+	GetMediaFileForOPDS(ctx context.Context, fileID uuid.UUID) (*library.OPDSFileInfo, error)
+}
+
+// NotifyService exposes Connection CRUD and connectivity testing to Settings -> Connections.
+type NotifyService interface {
+	ListConnections(ctx context.Context) ([]notify.ConnectionSummary, error)
+	CreateConnection(ctx context.Context, in notify.ConnectionInput) (*notify.ConnectionSummary, error)
+	UpdateConnection(ctx context.Context, id uuid.UUID, in notify.ConnectionInput) (*notify.ConnectionSummary, error)
+	DeleteConnection(ctx context.Context, id uuid.UUID) error
+	TestConnection(ctx context.Context, id uuid.UUID) error
 }
 
 // CoverReader opens locally cached WebP cover files for /media/covers/:key.

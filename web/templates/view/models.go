@@ -238,11 +238,13 @@ type ChapterRowView struct {
 	NumberDisplay   string
 	Title           string
 	Monitored       bool
+	SeriesMonitored bool
 	Owned           bool
 	StatusLabel     string
 	ViaVolumeLabel  string
-	DownloadState   string // "", "queued", "downloading", "completed", "importing", "import_pending"
-	DownloadLabel   string // e.g. "Queued", "Downloading 8/14", "Importing…"
+	DownloadState   string // "", "searching", "queued", "downloading", "verifying", "completed", "importing", "import_pending", "failed"
+	DownloadLabel   string // e.g. "Queued", "Downloading 8/14", "Verifying…", "Importing…", "Check Failed"
+	DownloadError   string // failure tooltip when DownloadState == "failed"
 	DownloadPct     int
 	Source          string
 	ReleasedAt      string
@@ -265,6 +267,8 @@ type MediaManagementView struct {
 	RecycleBinCleanupDays int
 	ChapterTemplate       string
 	VolumeTemplate        string
+	CBZImageFormat        string
+	CBZImageQuality       int
 	Preview               NamingPreviewView
 }
 
@@ -331,14 +335,15 @@ type ManageFilesBulkSwapView struct {
 
 // VolumeGroupView groups chapters under one collapsible Volume (or Unassigned).
 type VolumeGroupView struct {
-	VolumeID      string
-	VolumeDisplay string
-	Heading       string
-	Monitored     bool
-	DefaultOpen   bool
-	OwnedCount    int
-	TotalCount    int
-	Chapters      []ChapterRowView
+	VolumeID        string
+	VolumeDisplay   string
+	Heading         string
+	Monitored       bool
+	SeriesMonitored bool
+	DefaultOpen     bool
+	OwnedCount      int
+	TotalCount      int
+	Chapters        []ChapterRowView
 }
 
 // MediaFileRowView represents one physical archive file on disk in the Manage Files dialog & tab.
@@ -419,13 +424,21 @@ type SeriesDetailView struct {
 	FilesSortDir                     string
 }
 
+// TimestampView carries a relative display string, an exact local-TZ hover tooltip, and a sortable Unix epoch.
+type TimestampView struct {
+	Relative string
+	Exact    string
+	ISO      string
+	Unix     int64
+}
+
 // ScheduledTaskView represents one periodic task row on System -> Tasks.
 type ScheduledTaskView struct {
 	Name            string
 	IntervalLabel   string
-	LastExecutionAt string
+	LastExecutionAt TimestampView
 	LastDuration    string
-	NextExecutionAt string
+	NextExecutionAt TimestampView
 }
 
 // CommandRowView represents one durable SQLite Command Queue entry on System -> Tasks.
@@ -435,8 +448,8 @@ type CommandRowView struct {
 	Lane      string
 	Status    string
 	Message   string
-	CreatedAt string
-	EndedAt   string
+	CreatedAt TimestampView
+	EndedAt   TimestampView
 }
 
 // TasksPageView backs System -> Tasks (/system/tasks).
@@ -595,15 +608,16 @@ type QueuePageView struct {
 
 // HistoryRowView represents one audit entry on Activity -> History.
 type HistoryRowView struct {
-	ID           string
-	SeriesID     string
-	SeriesTitle  string
-	EventType    string
-	ReleaseTitle string
-	SourceName   string
-	QualityLabel string
-	Language     string
-	OccurredAt   string
+	ID            string
+	SeriesID      string
+	SeriesTitle   string
+	EventType     string
+	ReleaseTitle  string
+	SourceName    string
+	QualityLabel  string
+	Language      string
+	VerifiedLabel string
+	OccurredAt    TimestampView
 }
 
 // HistoryPageView backs Activity -> History (/activity/history).
@@ -623,7 +637,7 @@ type BlocklistItemView struct {
 	IndexerName  string
 	Protocol     string
 	Reason       string
-	BlockedAt    string
+	BlockedAt    TimestampView
 }
 
 // BlocklistPageView backs Activity -> Blocklist (/activity/blocklist).
@@ -631,4 +645,89 @@ type BlocklistPageView struct {
 	SortCol string
 	SortDir string
 	Items   []BlocklistItemView
+}
+
+// WantedRowView represents one missing or cutoff-unmet chapter row on Wanted.
+type WantedRowView struct {
+	ChapterID       string
+	SeriesID        string
+	SeriesTitle     string
+	SeriesMonitored bool
+	LibraryName     string
+	VolumeDisplay   string
+	NumberNumeric   float64
+	NumberDisplay   string
+	ChapterTitle    string
+	ReleasedAt      string
+	CurrentQuality  string
+	CutoffQuality   string
+	DownloadState   string
+	DownloadLabel   string
+}
+
+// WantedPageView backs Wanted -> Missing (/wanted/missing) and Wanted -> Cutoff Unmet (/wanted/cutoff).
+type WantedPageView struct {
+	Tab        string // "missing" | "cutoff"
+	Filter     string // "monitored" | "all"
+	SortCol    string
+	SortDir    string
+	Page       int
+	TotalPages int
+	TotalCount int
+	Items      []WantedRowView
+}
+
+// CalendarItemView represents one chapter drop or estimated upcoming drop inside a Calendar day cell.
+type CalendarItemView struct {
+	SeriesID      string
+	SeriesTitle   string
+	NumberDisplay string
+	ChapterTitle  string
+	Status        string // "owned" | "downloading" | "missing" | "unmonitored" | "estimated"
+	Estimated     bool
+}
+
+// CalendarDayView represents one calendar day tile in the Week or Month grid.
+type CalendarDayView struct {
+	DateISO      string
+	DayLabel     string // e.g. "Mon"
+	DayNumber    string // e.g. "25"
+	MonthShort   string // e.g. "Dec"
+	IsToday      bool
+	InFocusMonth bool
+	Items        []CalendarItemView
+}
+
+// CalendarPageView backs Calendar (/calendar).
+type CalendarPageView struct {
+	ViewMode  string // "week" | "month"
+	Heading   string
+	PrevURL   string
+	TodayURL  string
+	NextURL   string
+	SwitchURL string
+	Days      []CalendarDayView
+}
+
+// ConnectionRowView represents one configured Connection on Settings -> Connections.
+type ConnectionRowView struct {
+	ID            string
+	Name          string
+	Kind          string
+	KindLabel     string
+	Enabled       bool
+	OnGrab        bool
+	OnImport      bool
+	OnUpgrade     bool
+	OnHealthIssue bool
+	URL           string
+	LibraryID     string
+	Topic         string
+	Username      string
+	HasSecret     bool
+}
+
+// ConnectionsPageView backs Settings -> Connections (/settings/connections).
+type ConnectionsPageView struct {
+	Connections []ConnectionRowView
 }

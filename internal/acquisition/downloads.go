@@ -16,6 +16,7 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/domain"
 	"github.com/ddervisis/ChapterCity/internal/download"
 	"github.com/ddervisis/ChapterCity/internal/ent"
+	"github.com/ddervisis/ChapterCity/internal/ent/appsetting"
 	"github.com/ddervisis/ChapterCity/internal/ent/blocklistitem"
 	"github.com/ddervisis/ChapterCity/internal/ent/downloadclient"
 	"github.com/ddervisis/ChapterCity/internal/ent/historyevent"
@@ -803,12 +804,7 @@ func (s *Service) processCBZDownload(jobCtx context.Context, trackedID uuid.UUID
 	if td.Edges.DownloadClient != nil {
 		delayMS = td.Edges.DownloadClient.PageDelayMs
 	}
-	transcodeWebP := false
-	webpQuality := 85
-	if td.Edges.Series != nil && td.Edges.Series.Edges.Library != nil {
-		transcodeWebP = td.Edges.Series.Edges.Library.TranscodeWebp
-		webpQuality = td.Edges.Series.Edges.Library.WebpQuality
-	}
+	imgFormat, imgQuality := s.resolveCBZImageSettings(jobCtx, td)
 
 	relOut := path.Join(trackedID.String(), "chapter.cbz")
 	dlRes, err := download.ChapterCBZ(jobCtx, download.CBZDownloadRequest{
@@ -816,8 +812,8 @@ func (s *Service) processCBZDownload(jobCtx context.Context, trackedID uuid.UUID
 		OutputRelPath: relOut,
 		Pages:         pages,
 		PageDelayMS:   delayMS,
-		TranscodeWebP: transcodeWebP,
-		WebPQuality:   webpQuality,
+		ImageFormat:   imgFormat,
+		ImageQuality:  imgQuality,
 		ComicInfo:     buildDownloadComicInfo(td, len(pages)),
 		PublicHTTP:    s.publicHTTP,
 		OnProgress: func(done, total int) {
@@ -830,6 +826,11 @@ func (s *Service) processCBZDownload(jobCtx context.Context, trackedID uuid.UUID
 				SetPagesTotal(total).
 				SetProgressPct(pct).
 				SetStatusMessage(fmt.Sprintf("Downloading %d/%d pages", done, total)).
+				Save(jobCtx)
+		},
+		OnStage: func(stage string) {
+			_, _ = s.store.WriteClient().TrackedDownload.UpdateOneID(trackedID).
+				SetStatusMessage(stage).
 				Save(jobCtx)
 		},
 	})
@@ -858,6 +859,27 @@ func (s *Service) processCBZDownload(jobCtx context.Context, trackedID uuid.UUID
 			s.logger.Warn("completed cbz import failed", slog.String("id", trackedID.String()), slog.String("error", impErr.Error()))
 		}
 	}
+}
+
+func (s *Service) resolveCBZImageSettings(ctx context.Context, td *ent.TrackedDownload) (domain.CBZImageFormat, int) {
+	format := domain.CBZImageFormatOriginal
+	quality := 85
+	if row, err := s.store.ReadClient().AppSetting.Query().
+		Where(appsetting.SingletonKeyEQ(defaultSingletonKey)).
+		Only(ctx); err == nil {
+		format = domain.ParseCBZImageFormat(row.CbzImageFormat)
+		if row.CbzImageQuality >= 50 && row.CbzImageQuality <= 100 {
+			quality = row.CbzImageQuality
+		}
+	}
+	// Honor legacy per-library WebP override when global setting is left at original.
+	if format == domain.CBZImageFormatOriginal && td.Edges.Series != nil && td.Edges.Series.Edges.Library != nil && td.Edges.Series.Edges.Library.TranscodeWebp {
+		format = domain.CBZImageFormatWebP
+		if td.Edges.Series.Edges.Library.WebpQuality >= 50 && td.Edges.Series.Edges.Library.WebpQuality <= 100 {
+			quality = td.Edges.Series.Edges.Library.WebpQuality
+		}
+	}
+	return format, quality
 }
 
 func (s *Service) fetchDirectChapterPages(ctx context.Context, td *ent.TrackedDownload) ([]indexer.ChapterPage, error) {

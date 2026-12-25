@@ -17,7 +17,7 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 					<p class="eyebrow text-ink">Settings</p>
 					<h1 class="mt-1 font-display text-3xl font-black text-ink">Indexers &amp; YAML Scanlator Sources</h1>
 					<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
-						Connect Torznab/Newznab trackers (Prowlarr, Jackett, Nyaa), MangaDex API, or hot-reloadable YAML scanlator definitions stored under <code class="font-mono">/config/sources/</code>.
+						Connect Torznab/Newznab indexers (Prowlarr, Jackett), MangaDex API, or hot-reloadable YAML scanlator definitions stored under <code class="font-mono">/config/sources/</code>.
 					</p>
 				</div>
 				<div class="flex flex-wrap items-center gap-2">
@@ -261,7 +261,7 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 						<div class="flex flex-col gap-1">
 							<label class="font-display text-xs font-extrabold text-ink uppercase" for="idx-kind">Type</label>
 							<select id="idx-kind" name="kind" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
-								<option value="torznab">Torznab (Prowlarr / Jackett / Nyaa)</option>
+								<option value="torznab">Torznab (Prowlarr / Jackett)</option>
 								<option value="newznab">Newznab (Usenet)</option>
 								<option value="direct_mangadex">MangaDex Direct API</option>
 								<option value="direct_yaml">Direct YAML Scanlator</option>

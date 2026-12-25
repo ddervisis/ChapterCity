@@ -409,8 +409,6 @@ func indexerKindLabel(k entindexer.Kind) string {
 		return "MangaDex API"
 	case entindexer.KindDirectYaml:
 		return "YAML Scanlator"
-	case entindexer.KindDirectAsurascans, entindexer.KindDirectFlamecomics, entindexer.KindDirectGenztoons:
-		return "Legacy Direct"
 	default:
 		return string(k)
 	}

@@ -54,7 +54,7 @@ templ TasksContentFragment(data view.TasksPageView) {
 							<th class="px-3 py-2.5">Last Execution</th>
 							<th class="px-3 py-2.5">Duration</th>
 							<th class="px-3 py-2.5">Next Execution</th>
-							<th class="w-28 px-3.5 py-2.5 text-right">Action</th>
+							<th class="w-12 px-3.5 py-2.5 text-right"><span class="sr-only">Run</span></th>
 						</tr>
 					</thead>
 					<tbody class="divide-y divide-line">
@@ -62,14 +62,23 @@ templ TasksContentFragment(data view.TasksPageView) {
 							<tr>
 								<td class="px-3.5 py-2.5 font-display font-black text-ink">{ t.Name }</td>
 								<td class="px-3 py-2.5 font-bold text-ink-soft">{ t.IntervalLabel }</td>
-								<td class="px-3 py-2.5 font-mono text-[11px] font-semibold text-muted">{ t.LastExecutionAt }</td>
+								<td class="px-3 py-2.5 text-xs font-semibold whitespace-nowrap text-muted">
+									@components.RelativeTime(t.LastExecutionAt)
+								</td>
 								<td class="px-3 py-2.5 font-mono text-[11px] font-bold tabular-nums text-ink-soft">{ t.LastDuration }</td>
-								<td class="px-3 py-2.5 font-mono text-[11px] font-semibold text-muted">{ t.NextExecutionAt }</td>
-								<td class="px-3.5 py-2 text-right">
-									<form method="post" action="/system/tasks/run" hx-post="/system/tasks/run" hx-target="#tasks-panel" hx-swap="outerHTML" class="inline-block">
+								<td class="px-3 py-2.5 text-xs font-semibold whitespace-nowrap text-muted">
+									@components.RelativeTime(t.NextExecutionAt)
+								</td>
+								<td class="px-3.5 py-1.5 text-right">
+									<form method="post" action="/system/tasks/run" hx-post="/system/tasks/run" hx-target="#tasks-panel" hx-swap="outerHTML" class="inline-flex">
 										<input type="hidden" name="task" value={ t.Name }/>
-										<button type="submit" class="cap min-h-8 bg-paper-soft px-3 text-[11px] text-ink hover:bg-powder-soft">
-											Run Now
+										<button
+											type="submit"
+											class="icon-action icon-action--spin"
+											title={ "Run " + t.Name + " now" }
+											aria-label={ "Run " + t.Name + " now" }
+										>
+											<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#refresh"></use></svg>
 										</button>
 									</form>
 								</td>
@@ -111,8 +120,12 @@ templ TasksContentFragment(data view.TasksPageView) {
 											—
 										}
 									</td>
-									<td class="px-3 py-2.5 font-mono text-[11px] whitespace-nowrap text-muted">{ cmd.CreatedAt }</td>
-									<td class="px-3.5 py-2.5 font-mono text-[11px] whitespace-nowrap text-muted">{ cmd.EndedAt }</td>
+									<td class="px-3 py-2.5 text-xs font-semibold whitespace-nowrap text-muted">
+										@components.RelativeTime(cmd.CreatedAt)
+									</td>
+									<td class="px-3.5 py-2.5 text-xs font-semibold whitespace-nowrap text-muted">
+										@components.RelativeTime(cmd.EndedAt)
+									</td>
 								</tr>
 							}
 						</tbody>

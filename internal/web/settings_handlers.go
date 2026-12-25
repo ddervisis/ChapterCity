@@ -473,6 +473,8 @@ func handleMediaManagementGet(authSvc AuthService, libSvc LibraryService) echo.H
 			RecycleBinCleanupDays: settings.RecycleBinCleanupDays,
 			ChapterTemplate:       settings.DefaultChapterTemplate,
 			VolumeTemplate:        settings.DefaultVolumeTemplate,
+			CBZImageFormat:        string(settings.CBZImageFormat),
+			CBZImageQuality:       settings.CBZImageQuality,
 			Preview:               buildNamingPreview(settings.DefaultChapterTemplate, settings.DefaultVolumeTemplate),
 		}
 
@@ -487,6 +489,10 @@ func handleMediaManagementPost(libSvc LibraryService) echo.HandlerFunc {
 		if err != nil {
 			days = 7
 		}
+		imgQual, err := strconv.Atoi(strings.TrimSpace(c.FormValue("cbz_image_quality")))
+		if err != nil {
+			imgQual = 85
+		}
 
 		err = libSvc.UpdateMediaManagementSettings(c.Request().Context(), library.MediaManagementSettings{
 			UseHardlinks:           c.FormValue("use_hardlinks") == boolTrue,
@@ -494,6 +500,8 @@ func handleMediaManagementPost(libSvc LibraryService) echo.HandlerFunc {
 			RecycleBinCleanupDays:  days,
 			DefaultChapterTemplate: c.FormValue("chapter_template"),
 			DefaultVolumeTemplate:  c.FormValue("volume_template"),
+			CBZImageFormat:         domain.ParseCBZImageFormat(c.FormValue("cbz_image_format")),
+			CBZImageQuality:        imgQual,
 		})
 		if err != nil {
 			if errors.Is(err, domain.ErrInvalidInput) {

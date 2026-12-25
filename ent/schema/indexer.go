@@ -33,9 +33,6 @@ func (Indexer) Fields() []ent.Field {
 				"torznab",
 				"newznab",
 				"direct_yaml",
-				"direct_asurascans",
-				"direct_flamecomics",
-				"direct_genztoons",
 				"direct_mangadex",
 			),
 		field.String("definition_id").

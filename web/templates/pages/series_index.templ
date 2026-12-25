@@ -22,6 +22,25 @@ templ SeriesIndexPage(meta view.PageMeta, data view.SeriesIndexView) {
 					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#upload"></use></svg>
 					<span>Import</span>
 				</a>
+				<span class="mx-0.5 hidden h-9 w-0.5 bg-line sm:block" aria-hidden="true"></span>
+				<form method="post" action="/system/tasks/run" hx-post="/system/tasks/run" hx-swap="none" hx-disabled-elt="find button" class="inline-flex">
+					<input type="hidden" name="task" value="RefreshSeries"/>
+					<input type="hidden" name="return_to" value="/"/>
+					<input type="hidden" name="toast_only" value="true"/>
+					<button type="submit" class="cap flex min-h-12 min-w-22 flex-col items-center justify-center gap-1 bg-paper px-3 py-1.5 text-[11px] leading-none text-ink hover:bg-powder-soft disabled:opacity-55" title="Refresh metadata for all tracked series">
+						<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#refresh"></use></svg>
+						<span>Update All</span>
+					</button>
+				</form>
+				<form method="post" action="/system/tasks/run" hx-post="/system/tasks/run" hx-swap="none" hx-disabled-elt="find button" class="inline-flex">
+					<input type="hidden" name="task" value="RssSync"/>
+					<input type="hidden" name="return_to" value="/"/>
+					<input type="hidden" name="toast_only" value="true"/>
+					<button type="submit" class="cap flex min-h-12 min-w-20 flex-col items-center justify-center gap-1 bg-paper px-3 py-1.5 text-[11px] leading-none text-ink hover:bg-powder-soft disabled:opacity-55" title="Poll enabled RSS feeds and scanlators for new releases">
+						<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#rss"></use></svg>
+						<span>RSS Sync</span>
+					</button>
+				</form>
 			</div>
 			<span class="mx-1 hidden h-9 w-0.5 bg-line sm:block" aria-hidden="true"></span>
 			<form

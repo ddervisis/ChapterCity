@@ -40,6 +40,11 @@ func handleSystemTaskRunNow(tasks TaskQueueService) echo.HandlerFunc {
 		}
 
 		name := strings.TrimSpace(c.FormValue("task"))
+		returnTo := "/system/tasks"
+		if rawRet := strings.TrimSpace(c.FormValue("return_to")); rawRet != "" {
+			returnTo = sanitizeReturnPath(rawRet)
+		}
+
 		_, created, err := tasks.RunTaskNow(c.Request().Context(), name)
 		if err != nil {
 			if errors.Is(err, domain.ErrInvalidInput) {
@@ -47,17 +52,22 @@ func handleSystemTaskRunNow(tasks TaskQueueService) echo.HandlerFunc {
 					c.Response().Header().Set("HX-Reswap", "none")
 					return Render(c, http.StatusBadRequest, components.ToastErrorOOB(err.Error()))
 				}
-				return redirectWithError(c, "/system/tasks", err.Error())
+				return redirectWithError(c, returnTo, err.Error())
 			}
 			return err
 		}
 
-		msg := fmt.Sprintf("Task %s queued.", name)
+		label := taskDisplayLabel(name)
+		msg := label + " queued."
 		if !created {
-			msg = fmt.Sprintf("Task %s is already queued or running.", name)
+			msg = label + " is already queued or running."
 		}
 
 		if IsHTMXPartial(c.Request()) {
+			if c.FormValue("toast_only") == boolTrue {
+				c.Response().Header().Set("HX-Reswap", "none")
+				return Render(c, http.StatusOK, components.ToastOOB(msg))
+			}
 			data, vErr := buildTasksPageView(c, tasks)
 			if vErr != nil {
 				return vErr
@@ -65,7 +75,18 @@ func handleSystemTaskRunNow(tasks TaskQueueService) echo.HandlerFunc {
 			return Render(c, http.StatusOK, pages.TasksSwapResponse(data, msg))
 		}
 
-		return redirectWithNotice(c, "/system/tasks", msg)
+		return redirectWithNotice(c, returnTo, msg)
+	}
+}
+
+func taskDisplayLabel(name string) string {
+	switch name {
+	case "RssSync":
+		return "RSS Sync"
+	case "RefreshSeries":
+		return "Update All"
+	default:
+		return "Task " + name
 	}
 }
 
@@ -84,16 +105,9 @@ func buildTasksPageView(c echo.Context, tasks TaskQueueService) (view.TasksPageV
 		return view.TasksPageView{}, err
 	}
 
+	now := time.Now()
 	sched := make([]view.ScheduledTaskView, 0, len(schedRows))
 	for _, r := range schedRows {
-		lastRun := "Never"
-		if r.LastExecutionAt != nil {
-			lastRun = r.LastExecutionAt.UTC().Format("2006-01-02 15:04 UTC")
-		}
-		nextRun := "Scheduled"
-		if r.NextExecutionAt != nil {
-			nextRun = r.NextExecutionAt.UTC().Format("2006-01-02 15:04 UTC")
-		}
 		dur := "—"
 		if r.LastDurationMs > 0 {
 			dur = (time.Duration(r.LastDurationMs) * time.Millisecond).Round(time.Millisecond).String()
@@ -101,26 +115,23 @@ func buildTasksPageView(c echo.Context, tasks TaskQueueService) (view.TasksPageV
 		sched = append(sched, view.ScheduledTaskView{
 			Name:            r.Name,
 			IntervalLabel:   formatTaskInterval(r.IntervalMinutes),
-			LastExecutionAt: lastRun,
+			LastExecutionAt: toTimestampView(now, r.LastExecutionAt, "Never"),
 			LastDuration:    dur,
-			NextExecutionAt: nextRun,
+			NextExecutionAt: toTimestampView(now, r.NextExecutionAt, "Scheduled"),
 		})
 	}
 
 	cmds := make([]view.CommandRowView, 0, len(cmdRows))
 	for _, r := range cmdRows {
-		ended := "—"
-		if r.EndedAt != nil {
-			ended = r.EndedAt.UTC().Format("15:04:05 UTC")
-		}
+		created := r.CreatedAt
 		cmds = append(cmds, view.CommandRowView{
 			ID:        r.ID.String(),
 			Name:      string(r.Name),
 			Lane:      string(r.Lane),
 			Status:    string(r.Status),
 			Message:   r.Message,
-			CreatedAt: r.CreatedAt.UTC().Format("2006-01-02 15:04:05 UTC"),
-			EndedAt:   ended,
+			CreatedAt: toTimestampView(now, &created, "—"),
+			EndedAt:   toTimestampView(now, r.EndedAt, "—"),
 		})
 	}
 

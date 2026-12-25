@@ -24,6 +24,7 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/media"
 	"github.com/ddervisis/ChapterCity/internal/metadata"
 	"github.com/ddervisis/ChapterCity/internal/netutil"
+	"github.com/ddervisis/ChapterCity/internal/notify"
 	"github.com/ddervisis/ChapterCity/internal/web"
 )
 
@@ -165,12 +166,27 @@ func provideAppServices(ctx context.Context, injector do.Injector) {
 		return library.NewService(ctx, store, metaSvc, covers, logger)
 	})
 
+	do.Provide(injector, func(i do.Injector) (*db.ConnectionRepository, error) {
+		return db.NewConnectionRepository(do.MustInvoke[*db.Store](i)), nil
+	})
+
+	do.Provide(injector, func(i do.Injector) (*notify.Service, error) {
+		repo := do.MustInvokeAs[notify.Repository](i)
+		cipher := do.MustInvoke[*ccrypto.Cipher](i)
+		pubClient := do.MustInvokeNamed[*http.Client](i, "http-public")
+		localClient := do.MustInvokeNamed[*http.Client](i, "http-local")
+		logger := do.MustInvoke[*slog.Logger](i)
+
+		return notify.NewService(repo, cipher, pubClient, localClient, logger), nil
+	})
+
 	do.Provide(injector, func(i do.Injector) (*importer.Service, error) {
 		store := do.MustInvoke[*db.Store](i)
 		libSvc := do.MustInvokeAs[importer.LibraryAccess](i)
+		notifier := do.MustInvokeAs[notify.Dispatcher](i)
 		logger := do.MustInvoke[*slog.Logger](i)
 
-		return importer.NewService(store, libSvc, logger), nil
+		return importer.NewService(store, libSvc, notifier, logger), nil
 	})
 
 	do.Provide(injector, func(i do.Injector) (*acquisition.Service, error) {
@@ -178,11 +194,12 @@ func provideAppServices(ctx context.Context, injector do.Injector) {
 		store := do.MustInvoke[*db.Store](i)
 		cipher := do.MustInvoke[*ccrypto.Cipher](i)
 		impSvc := do.MustInvokeAs[acquisition.DownloadImporter](i)
+		notifier := do.MustInvokeAs[notify.Dispatcher](i)
 		pubClient := do.MustInvokeNamed[*http.Client](i, "http-public")
 		localClient := do.MustInvokeNamed[*http.Client](i, "http-local")
 		logger := do.MustInvoke[*slog.Logger](i)
 
-		svc, err := acquisition.NewService(store, cipher, cfg.ConfigDir, pubClient, localClient, impSvc, logger)
+		svc, err := acquisition.NewService(store, cipher, cfg.ConfigDir, pubClient, localClient, impSvc, notifier, logger)
 		if err != nil {
 			return nil, err
 		}
@@ -196,13 +213,14 @@ func provideAppServices(ctx context.Context, injector do.Injector) {
 		store := do.MustInvoke[*db.Store](i)
 		libSvc := do.MustInvoke[*library.Service](i)
 		acqSvc := do.MustInvoke[*acquisition.Service](i)
+		notifier := do.MustInvokeAs[notify.Dispatcher](i)
 		logger := do.MustInvoke[*slog.Logger](i)
 
 		q, err := jobs.NewQueue(ctx, store, logger)
 		if err != nil {
 			return nil, err
 		}
-		registerCommandHandlers(q, store, libSvc, acqSvc)
+		registerCommandHandlers(q, store, libSvc, acqSvc, notifier)
 		q.Start(context.Background()) //nolint:contextcheck // worker lifecycle is owned by q.Shutdown during graceful app shutdown.
 		return q, nil
 	})
@@ -220,6 +238,7 @@ func provideAppServices(ctx context.Context, injector do.Injector) {
 			Covers:      do.MustInvokeAs[web.CoverReader](i),
 			Tasks:       do.MustInvokeAs[web.TaskQueueService](i),
 			Acquisition: do.MustInvokeAs[web.AcquisitionService](i),
+			Notify:      do.MustInvokeAs[web.NotifyService](i),
 		}), nil
 	})
 }

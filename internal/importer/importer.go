@@ -28,6 +28,7 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/ent/volume"
 	"github.com/ddervisis/ChapterCity/internal/library"
 	"github.com/ddervisis/ChapterCity/internal/media"
+	"github.com/ddervisis/ChapterCity/internal/notify"
 )
 
 // ManualTarget overrides automatic matching during Manual Import from Activity -> Queue.
@@ -53,21 +54,23 @@ type LibraryAccess interface {
 
 // Service handles automatic and manual import of completed TrackedDownloads into Libraries.
 type Service struct {
-	store  *db.Store
-	libSvc LibraryAccess
-	logger *slog.Logger
+	store    *db.Store
+	libSvc   LibraryAccess
+	notifier notify.Dispatcher
+	logger   *slog.Logger
 }
 
 // NewService constructs the Completed Download Importer service.
-func NewService(store *db.Store, libSvc LibraryAccess, logger *slog.Logger) *Service {
+func NewService(store *db.Store, libSvc LibraryAccess, notifier notify.Dispatcher, logger *slog.Logger) *Service {
 	if logger == nil {
 		logger = slog.Default()
 	}
 
 	return &Service{
-		store:  store,
-		libSvc: libSvc,
-		logger: logger,
+		store:    store,
+		libSvc:   libSvc,
+		notifier: notifier,
+		logger:   logger,
 	}
 }
 
@@ -94,7 +97,7 @@ func (s *Service) ImportTrackedDownload(ctx context.Context, trackedID uuid.UUID
 
 	_, _ = s.store.WriteClient().TrackedDownload.UpdateOneID(td.ID).
 		SetState(trackeddownload.StateImporting).
-		SetStatusMessage("Inspecting completed files…").
+		SetStatusMessage("Verifying archive integrity…").
 		Save(ctx)
 
 	candidates, srcRoot, fromUnpacked, cleanup, err := discoverDownloadArchives(td.OutputPath)
@@ -107,6 +110,10 @@ func (s *Service) ImportTrackedDownload(ctx context.Context, trackedID uuid.UUID
 		msg := "no supported .cbz/.cbr/.epub/.pdf files found in download output"
 		return &ImportResult{PendingManual: true, Message: msg}, s.markImportPending(ctx, td, msg)
 	}
+
+	_, _ = s.store.WriteClient().TrackedDownload.UpdateOneID(td.ID).
+		SetStatusMessage("Importing verified archive(s) into library…").
+		Save(ctx)
 
 	return s.importCandidates(ctx, td, srcRoot, fromUnpacked, candidates, manual)
 }
@@ -171,8 +178,16 @@ func discoverSingleOutputFile(cleanPath string, limits media.ArchiveLimits) (fou
 			unpackCleanup()
 		}
 	}
+	if isImageArchiveFormat(info.Format) && info.PageCount == 0 {
+		_ = root.Close()
+		return nil, nil, false, func() {}, fmt.Errorf("archive %q contains 0 image pages", base)
+	}
 
 	return []discoveredArchive{{relPath: base, info: info}}, root, false, func() { _ = root.Close() }, nil
+}
+
+func isImageArchiveFormat(f domain.FileFormat) bool {
+	return f == domain.FileFormatCBZ || f == domain.FileFormatCBR
 }
 
 func isContainerExt(name string) bool {
@@ -196,8 +211,8 @@ func walkRootArchives(root *os.Root, limits media.ArchiveLimits) []discoveredArc
 		if err != nil {
 			return nil //nolint:nilerr // skip unreadable non-comic files while walking download output.
 		}
-		// Skip empty page-less container .zip/.rar files so nested batch unpack handles them.
-		if info.PageCount == 0 && isContainerExt(d.Name()) {
+		// Skip empty/0-page .cbz/.cbr archives (and let nested .zip/.rar batch unpack handle container archives).
+		if isImageArchiveFormat(info.Format) && info.PageCount == 0 {
 			return nil
 		}
 		found = append(found, discoveredArchive{relPath: rel, info: info})
@@ -309,6 +324,7 @@ func (s *Service) importCandidates(
 	if res.ImportedFiles > 0 && lib.WriteSidecarMetadata {
 		s.libSvc.WriteSidecarsBestEffort(libRoot, ser)
 	}
+	s.dispatchImportNotification(ctx, ser, lib, td, res)
 
 	if unmatched > 0 {
 		msg := fmt.Sprintf("could not match %d archive(s) to canonical chapters/volumes; use Manual Import", unmatched)
@@ -333,6 +349,29 @@ func (s *Service) importCandidates(
 		Save(ctx)
 
 	return res, nil
+}
+
+func (s *Service) dispatchImportNotification(ctx context.Context, ser *ent.Series, lib *ent.Library, td *ent.TrackedDownload, res *ImportResult) {
+	if res.ImportedFiles == 0 || s.notifier == nil {
+		return
+	}
+	kind := notify.EventImport
+	alsoImported := false
+	if res.UpgradedFiles > 0 {
+		kind = notify.EventUpgrade
+		// Ensure OnImport-only connections (e.g. Komga/Kavita library scans) still fire once without double-sending.
+		alsoImported = true
+	}
+	s.notifier.Dispatch(ctx, notify.Event{
+		Kind:         kind,
+		AlsoImported: alsoImported,
+		SeriesID:     ser.ID.String(),
+		SeriesTitle:  ser.TitleCanonical,
+		ReleaseTitle: td.ReleaseTitle,
+		QualityLabel: domain.QualityTier(td.QualityTier).Label(),
+		LibraryName:  lib.Name,
+		Message:      fmt.Sprintf("Imported %d file(s) for %s", res.ImportedFiles, ser.TitleCanonical),
+	})
 }
 
 type resolvedTarget struct {
@@ -518,7 +557,7 @@ func (s *Service) placeAndRecordArchive(
 	}
 
 	upgraded = s.cleanupSupersededFiles(ctx, libRoot, ser.FolderName, oldFiles)
-	s.recordImportHistory(ctx, ser.ID, td, target, dstRel, upgraded)
+	s.recordImportHistory(ctx, ser.ID, td, target, dstRel, cand.info.PageCount, upgraded)
 
 	return upgraded, nil
 }
@@ -759,7 +798,7 @@ func (s *Service) cleanupSupersededFiles(ctx context.Context, libRoot *os.Root, 
 	return upgraded
 }
 
-func (s *Service) recordImportHistory(ctx context.Context, seriesID uuid.UUID, td *ent.TrackedDownload, target resolvedTarget, dstRel string, upgraded bool) {
+func (s *Service) recordImportHistory(ctx context.Context, seriesID uuid.UUID, td *ent.TrackedDownload, target resolvedTarget, dstRel string, pageCount int, upgraded bool) {
 	evType := historyevent.EventTypeImported
 	if upgraded {
 		evType = historyevent.EventTypeUpgraded
@@ -772,6 +811,8 @@ func (s *Service) recordImportHistory(ctx context.Context, seriesID uuid.UUID, t
 		SetLanguageCode(td.LanguageCode).
 		SetDetailsJSON(map[string]any{
 			"relative_path": dstRel,
+			"verified":      true,
+			"page_count":    pageCount,
 			"protocol":      string(td.Protocol),
 		})
 	if len(target.chapters) == 1 && !target.isVolumePack {

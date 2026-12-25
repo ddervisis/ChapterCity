@@ -22,7 +22,10 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/media"
 )
 
-const testExtPNG = ".png"
+const (
+	testExtPNG      = ".png"
+	testSeriesTitle = "Starlight Almanac"
+)
 
 func makeTestPNG(t *testing.T) []byte {
 	t.Helper()
@@ -96,7 +99,7 @@ func newImporterFixture(t *testing.T) importerTestFixture {
 
 	return importerTestFixture{
 		store:    store,
-		impSvc:   importer.NewService(store, libSvc, nil),
+		impSvc:   importer.NewService(store, libSvc, nil, nil),
 		libDir:   libDir,
 		dlDir:    dlDir,
 		dlRoot:   dlRoot,
@@ -122,7 +125,7 @@ func assertDirectMoveImport(t *testing.T, f importerTestFixture, pngBytes []byte
 	ctx := t.Context()
 
 	if err := media.PackageCBZ(f.dlRoot, "direct-ch1.cbz", []media.PageInput{{Extension: testExtPNG, Data: pngBytes}}, media.PackageOptions{
-		ComicInfo: &media.ComicInfo{Series: "Starlight Almanac", Number: "1", Volume: "1"},
+		ComicInfo: &media.ComicInfo{Series: testSeriesTitle, Number: "1", Volume: "1"},
 	}); err != nil {
 		t.Fatalf("PackageCBZ direct: %v", err)
 	}
@@ -149,7 +152,7 @@ func assertTorrentHardlinkUpgrade(t *testing.T, f importerTestFixture, pngBytes 
 	ctx := t.Context()
 
 	if err := media.PackageCBZ(f.dlRoot, "Starlight Almanac Vol.01 (Digital).cbz", []media.PageInput{{Extension: testExtPNG, Data: pngBytes}}, media.PackageOptions{
-		ComicInfo: &media.ComicInfo{Series: "Starlight Almanac", Volume: "1"},
+		ComicInfo: &media.ComicInfo{Series: testSeriesTitle, Volume: "1"},
 	}); err != nil {
 		t.Fatalf("PackageCBZ vol1: %v", err)
 	}
@@ -281,5 +284,33 @@ func TestImportNestedZipBatchPartialPendingAndSidecars(t *testing.T) {
 	}
 	if _, err := os.Stat(batchZipPath); err != nil {
 		t.Fatalf("expected original seeding batch zip untouched: %v", err)
+	}
+}
+
+func TestImportRejectsZeroPageCBZ(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	f := newImporterFixture(t)
+
+	// Build a 0-page CBZ containing only ComicInfo.xml and no image pages.
+	if err := media.PackageCBZ(f.dlRoot, "empty_chapter.cbz", nil, media.PackageOptions{
+		ComicInfo: &media.ComicInfo{Series: testSeriesTitle, Number: "1"},
+	}); err != nil {
+		t.Fatalf("PackageCBZ empty: %v", err)
+	}
+
+	td, err := f.store.WriteClient().TrackedDownload.Create().
+		SetDownloadClientID(f.clientID).SetExternalID("empty-1").SetSeriesID(f.seriesID).SetChapterID(f.ch1ID).
+		SetReleaseTitle("Starlight Almanac Ch.1 [Broken]").SetProtocol(trackeddownload.ProtocolDirect).
+		SetQualityTier(trackeddownload.QualityTierDirectWebChapter).
+		SetOutputPath(filepath.Join(f.dlDir, "empty_chapter.cbz")).SetState(trackeddownload.StateCompleted).Save(ctx)
+	if err != nil {
+		t.Fatalf("create empty tracked: %v", err)
+	}
+
+	res, err := f.impSvc.ImportTrackedDownload(ctx, td.ID, nil)
+	if err != nil || !res.PendingManual || res.ImportedFiles != 0 {
+		t.Fatalf("expected 0-page CBZ rejected as PendingManual with 0 imported, got %+v, err=%v", res, err)
 	}
 }

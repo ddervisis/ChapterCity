@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
@@ -111,6 +112,7 @@ func handleActivityHistoryGet(authSvc AuthService, libSvc LibraryService, acq Ac
 		SetVaryHTMX(c)
 		filter := strings.ToLower(strings.TrimSpace(c.QueryParam("event")))
 
+		now := time.Now()
 		var items []view.HistoryRowView
 		if acq != nil {
 			rows, err := acq.ListHistory(c.Request().Context(), filter, 100)
@@ -123,16 +125,18 @@ func handleActivityHistoryGet(authSvc AuthService, libSvc LibraryService, acq Ac
 				if qt, qErr := domain.ParseQualityTier(e.QualityTier); qErr == nil {
 					qLabel = qt.Label()
 				}
+				occ := e.OccurredAt
 				items = append(items, view.HistoryRowView{
-					ID:           e.ID.String(),
-					SeriesID:     e.SeriesID.String(),
-					SeriesTitle:  r.SeriesName,
-					EventType:    string(e.EventType),
-					ReleaseTitle: e.ReleaseTitle,
-					SourceName:   e.SourceName,
-					QualityLabel: qLabel,
-					Language:     domain.LanguageLabel(e.LanguageCode),
-					OccurredAt:   e.OccurredAt.UTC().Format("2006-01-02 15:04 UTC"),
+					ID:            e.ID.String(),
+					SeriesID:      e.SeriesID.String(),
+					SeriesTitle:   r.SeriesName,
+					EventType:     string(e.EventType),
+					ReleaseTitle:  e.ReleaseTitle,
+					SourceName:    e.SourceName,
+					QualityLabel:  qLabel,
+					Language:      domain.LanguageLabel(e.LanguageCode),
+					VerifiedLabel: formatHistoryVerifiedLabel(e.DetailsJSON),
+					OccurredAt:    toTimestampView(now, &occ, "—"),
 				})
 			}
 		}
@@ -153,6 +157,7 @@ func handleActivityHistoryGet(authSvc AuthService, libSvc LibraryService, acq Ac
 func handleActivityBlocklistGet(authSvc AuthService, libSvc LibraryService, acq AcquisitionService) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		SetVaryHTMX(c)
+		now := time.Now()
 		var items []view.BlocklistItemView
 		if acq != nil {
 			rows, err := acq.ListBlocklist(c.Request().Context())
@@ -161,6 +166,7 @@ func handleActivityBlocklistGet(authSvc AuthService, libSvc LibraryService, acq 
 			}
 			for _, r := range rows {
 				e := r.Entity
+				blk := e.BlockedAt
 				items = append(items, view.BlocklistItemView{
 					ID:           e.ID.String(),
 					SeriesID:     e.SeriesID.String(),
@@ -169,7 +175,7 @@ func handleActivityBlocklistGet(authSvc AuthService, libSvc LibraryService, acq 
 					IndexerName:  e.IndexerName,
 					Protocol:     string(e.Protocol),
 					Reason:       e.Reason,
-					BlockedAt:    e.BlockedAt.UTC().Format("2006-01-02 15:04 UTC"),
+					BlockedAt:    toTimestampView(now, &blk, "—"),
 				})
 			}
 		}
@@ -236,6 +242,27 @@ func buildQueuePageView(c echo.Context, libSvc LibraryService, acq AcquisitionSe
 	}, nil
 }
 
+func formatHistoryVerifiedLabel(details map[string]any) string {
+	if details == nil {
+		return ""
+	}
+	v, ok := details["verified"].(bool)
+	if !ok || !v {
+		return ""
+	}
+	switch n := details["page_count"].(type) {
+	case float64:
+		if int(n) > 0 {
+			return fmt.Sprintf("Verified · %d pages", int(n))
+		}
+	case int:
+		if n > 0 {
+			return fmt.Sprintf("Verified · %d pages", n)
+		}
+	}
+	return "Verified"
+}
+
 func isQueueStateActive(st trackeddownload.State) bool {
 	return st == trackeddownload.StateQueued || st == trackeddownload.StateDownloading || st == trackeddownload.StateCompleted || st == trackeddownload.StateImporting
 }
@@ -253,6 +280,14 @@ func mapQueueRow(ctx context.Context, r acquisition.QueueItem, libSvc LibrarySer
 		sizeLabel = formatByteSize(e.SizeBytes)
 	}
 
+	stateStr := string(e.State)
+	switch {
+	case (e.State == trackeddownload.StateDownloading || e.State == trackeddownload.StateImporting) && isVerifyingStatus(e.StatusMessage):
+		stateStr = "verifying"
+	case e.State == trackeddownload.StateFailed && isIntegrityFailure(e.StatusMessage):
+		stateStr = "check_failed"
+	}
+
 	row := view.QueueRowView{
 		ID:            e.ID.String(),
 		SeriesID:      e.SeriesID.String(),
@@ -261,7 +296,7 @@ func mapQueueRow(ctx context.Context, r acquisition.QueueItem, libSvc LibrarySer
 		ReleaseTitle:  e.ReleaseTitle,
 		Protocol:      string(e.Protocol),
 		QualityLabel:  domain.QualityTier(e.QualityTier).Label(),
-		State:         string(e.State),
+		State:         stateStr,
 		ProgressPct:   pct,
 		ProgressLabel: progLabel,
 		SizeLabel:     sizeLabel,

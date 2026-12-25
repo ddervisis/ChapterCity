@@ -14,6 +14,7 @@ import (
 const (
 	sortDirAsc     = "asc"
 	sortDirDesc    = "desc"
+	colKeyChapter  = "chapter"
 	colKeyLanguage = "language"
 	colKeyQuality  = "quality"
 	colKeyGroup    = "group"
@@ -23,7 +24,7 @@ const (
 
 // parseChapterTableSort parses the Chapter table's allowed sort columns with default chapter asc.
 func parseChapterTableSort(c echo.Context) (col, dir string) {
-	return parseTableSort(c, "chapter", sortDirAsc, "chapter", "source", "released", "pages", "size", colKeyLanguage, colKeyGroup, colKeyScore, jsonKeyStatus)
+	return parseTableSort(c, colKeyChapter, sortDirAsc, colKeyChapter, "source", "released", "pages", "size", colKeyLanguage, colKeyGroup, colKeyScore, jsonKeyStatus)
 }
 
 // parseTableSort extracts and validates ?sort=<col>&dir=<asc|desc> against an allowlist,
@@ -230,7 +231,7 @@ func sortHistoryRows(rows []view.HistoryRowView, col, dir string) {
 		case colKeyLanguage:
 			order = cmpFold(a.Language, b.Language)
 		default: // "date"
-			order = cmp.Compare(a.OccurredAt, b.OccurredAt)
+			order = cmp.Compare(a.OccurredAt.Unix, b.OccurredAt.Unix)
 		}
 		return applySortDir(order, dir)
 	})
@@ -253,7 +254,7 @@ func sortBlocklistRows(rows []view.BlocklistItemView, col, dir string) {
 		case "reason":
 			order = cmpFold(a.Reason, b.Reason)
 		default: // "blocked"
-			order = cmp.Compare(a.BlockedAt, b.BlockedAt)
+			order = cmp.Compare(a.BlockedAt.Unix, b.BlockedAt.Unix)
 		}
 		return applySortDir(order, dir)
 	})
@@ -273,9 +274,9 @@ func sortCommandRows(rows []view.CommandRowView, col, dir string) {
 		case "message":
 			order = cmpFold(a.Message, b.Message)
 		case "ended":
-			order = cmp.Compare(a.EndedAt, b.EndedAt)
+			order = cmp.Compare(a.EndedAt.Unix, b.EndedAt.Unix)
 		default: // "queued"
-			order = cmp.Compare(a.CreatedAt, b.CreatedAt)
+			order = cmp.Compare(a.CreatedAt.Unix, b.CreatedAt.Unix)
 		}
 		return applySortDir(order, dir)
 	})

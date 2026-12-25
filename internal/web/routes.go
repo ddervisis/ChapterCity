@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/labstack/echo/v4"
@@ -46,6 +47,7 @@ type ServerDeps struct {
 	Covers      CoverReader
 	Tasks       TaskQueueService
 	Acquisition AcquisitionService
+	Notify      NotifyService
 }
 
 // NewServer builds and wires Echo routes, middleware, static assets, Web UI, /api/v1, and /opds.
@@ -58,6 +60,7 @@ func NewServer(deps ServerDeps) *Server {
 	covers := deps.Covers
 	tasks := deps.Tasks
 	acq := deps.Acquisition
+	notifySvc := deps.Notify
 	e := echo.New()
 	e.HideBanner = true
 	e.HidePort = true
@@ -114,7 +117,7 @@ func NewServer(deps ServerDeps) *Server {
 		return c.HTML(http.StatusOK, "")
 	})
 	ui.GET("/media/covers/:key", handleCoverServe(covers))
-	registerShellRoutes(ui, cfg, authSvc, libSvc, tasks, acq)
+	registerShellRoutes(ui, cfg, authSvc, libSvc, tasks, acq, notifySvc)
 
 	// Versioned JSON API (/api/v1/*) — strict header-only X-Api-Key auth.
 	apiV1 := e.Group("/api/v1", apiKeyMiddleware(authSvc))
@@ -128,8 +131,17 @@ func NewServer(deps ServerDeps) *Server {
 
 	// OPDS v1.2 feed (/opds/*) — accepts X-Api-Key header or HTTP Basic auth.
 	opds := e.Group("/opds", opdsAuthMiddleware(authSvc))
-	opds.GET("", handleOPDSRoot)
-	opds.GET("/", handleOPDSRoot)
+	opdsBase := strings.TrimRight(strings.TrimSpace(cfg.Server.BaseURL), "/")
+	opds.GET("", handleOPDSRoot(opdsBase))
+	opds.GET("/", handleOPDSRoot(opdsBase))
+	opds.GET("/search.xml", handleOPDSSearchDescription(opdsBase))
+	opds.GET("/libraries", handleOPDSLibraries(libSvc, opdsBase))
+	opds.GET("/libraries/:id", handleOPDSSeriesList(libSvc, "title", opdsBase))
+	opds.GET("/series", handleOPDSSeriesList(libSvc, "title", opdsBase))
+	opds.GET("/recent", handleOPDSSeriesList(libSvc, "added", opdsBase))
+	opds.GET("/series/:id", handleOPDSSeriesAcquisitions(libSvc, opdsBase))
+	opds.GET("/covers/:key", handleCoverServe(covers))
+	opds.GET("/download/:id", handleOPDSDownload(libSvc))
 
 	httpSrv := &http.Server{
 		Addr:              cfg.Server.Addr,
@@ -169,9 +181,9 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	return s.httpSrv.Shutdown(ctx)
 }
 
-func registerShellRoutes(g *echo.Group, cfg *config.Config, authSvc AuthService, libSvc LibraryService, tasks TaskQueueService, acq AcquisitionService) {
+func registerShellRoutes(g *echo.Group, cfg *config.Config, authSvc AuthService, libSvc LibraryService, tasks TaskQueueService, acq AcquisitionService, notifySvc NotifyService) {
 	registerConsoleRoutes(g, authSvc, libSvc, tasks, acq)
-	registerSettingsRoutes(g, cfg, authSvc, libSvc, acq)
+	registerSettingsRoutes(g, cfg, authSvc, libSvc, acq, notifySvc)
 	registerSystemRoutes(g, cfg, authSvc, libSvc, tasks)
 }
 
@@ -213,21 +225,9 @@ func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibrarySer
 	g.POST("/chapters/:id/monitor", handleChapterToggleMonitor(libSvc))
 	g.POST("/chapters/:id/delete-file", handleChapterDeleteFile(libSvc))
 
-	registerWorkspaceRoute(g, authSvc, libSvc, "/wanted/missing", "Wanted — Missing", "wanted", "missing", view.WorkspaceSection{
-		Eyebrow:     "Wanted",
-		Heading:     "Missing Chapters",
-		Summary:     "Monitored chapters and volumes not yet owned in your libraries.",
-		Milestone:   "M5",
-		StatusLabel: "0 Missing",
-	})
-
-	registerWorkspaceRoute(g, authSvc, libSvc, "/wanted/cutoff", "Wanted — Cutoff Unmet", "wanted", "cutoff", view.WorkspaceSection{
-		Eyebrow:     "Wanted",
-		Heading:     "Cutoff Unmet",
-		Summary:     "Owned chapters eligible for quality or volume-pack upgrades.",
-		Milestone:   "M5",
-		StatusLabel: "0 Pending",
-	})
+	g.GET("/wanted/missing", handleWantedGet(authSvc, libSvc, "missing"))
+	g.GET("/wanted/cutoff", handleWantedGet(authSvc, libSvc, "cutoff"))
+	g.POST("/wanted/search", handleWantedSearchPost(libSvc, tasks))
 
 	g.GET("/activity/queue", handleActivityQueueGet(authSvc, libSvc, acq))
 	g.POST("/activity/queue/:id/cancel", handleActivityQueueCancel(acq))
@@ -237,15 +237,10 @@ func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibrarySer
 	g.GET("/activity/blocklist", handleActivityBlocklistGet(authSvc, libSvc, acq))
 	g.POST("/activity/blocklist/:id/delete", handleActivityBlocklistDelete(acq))
 
-	registerWorkspaceRoute(g, authSvc, libSvc, "/calendar", "Calendar", "calendar", "", view.WorkspaceSection{
-		Eyebrow:   "Schedule",
-		Heading:   "Release Calendar",
-		Summary:   "Recent and upcoming chapter and volume drops for monitored series.",
-		Milestone: "M5",
-	})
+	g.GET("/calendar", handleCalendarGet(authSvc, libSvc))
 }
 
-func registerSettingsRoutes(g *echo.Group, cfg *config.Config, authSvc AuthService, libSvc LibraryService, acq AcquisitionService) {
+func registerSettingsRoutes(g *echo.Group, cfg *config.Config, authSvc AuthService, libSvc LibraryService, acq AcquisitionService, notifySvc NotifyService) {
 	g.GET("/settings/libraries", handleLibrariesGet(authSvc, libSvc))
 	g.POST("/settings/libraries", handleLibrariesCreate(libSvc))
 	g.POST("/settings/libraries/:id", handleLibrariesUpdate(libSvc))
@@ -286,12 +281,11 @@ func registerSettingsRoutes(g *echo.Group, cfg *config.Config, authSvc AuthServi
 	g.GET("/settings/general", handleGeneralSettingsGet(cfg, authSvc, libSvc))
 	g.POST("/settings/general/nsfw", handleGeneralNSFWPost(libSvc))
 
-	registerWorkspaceRoute(g, authSvc, libSvc, "/settings/connections", "Settings — Connections", "settings", "connections", view.WorkspaceSection{
-		Eyebrow:   "Settings",
-		Heading:   "Connections",
-		Summary:   "Configure Komga/Kavita scan triggers and Discord/Ntfy/Webhook notifications.",
-		Milestone: "M5",
-	})
+	g.GET("/settings/connections", handleConnectionsGet(authSvc, libSvc, notifySvc))
+	g.POST("/settings/connections", handleConnectionsCreate(notifySvc))
+	g.POST("/settings/connections/:id/edit", handleConnectionsUpdate(notifySvc))
+	g.POST("/settings/connections/:id/delete", handleConnectionsDelete(notifySvc))
+	g.POST("/settings/connections/:id/test", handleConnectionsTest(notifySvc))
 }
 
 func registerSystemRoutes(g *echo.Group, cfg *config.Config, authSvc AuthService, libSvc LibraryService, tasks TaskQueueService) {
@@ -373,18 +367,6 @@ func buildPageMeta(c echo.Context, authSvc AuthService, libSvc LibraryService, t
 			HealthIssues: healthIssues,
 		},
 	}
-}
-
-func handleOPDSRoot(c echo.Context) error {
-	const feed = `<?xml version="1.0" encoding="UTF-8"?>
-<feed xmlns="http://www.w3.org/2005/Atom">
-  <id>urn:chaptercity:opds:root</id>
-  <title>Chapter City</title>
-  <link rel="self" href="/opds" type="application/atom+xml;profile=opds-catalog;kind=navigation"/>
-  <link rel="start" href="/opds" type="application/atom+xml;profile=opds-catalog;kind=navigation"/>
-</feed>`
-	c.Response().Header().Set(echo.HeaderContentType, "application/atom+xml;profile=opds-catalog;kind=navigation;charset=utf-8")
-	return c.String(http.StatusOK, feed)
 }
 
 var _ fs.FS = static.FS

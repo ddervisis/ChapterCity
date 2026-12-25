@@ -13,11 +13,18 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/ent/command"
 	"github.com/ddervisis/ChapterCity/internal/jobs"
 	"github.com/ddervisis/ChapterCity/internal/library"
+	"github.com/ddervisis/ChapterCity/internal/notify"
 )
 
-func registerCommandHandlers(q *jobs.Queue, store *db.Store, libSvc *library.Service, acqSvc *acquisition.Service) {
+func registerCommandHandlers(q *jobs.Queue, store *db.Store, libSvc *library.Service, acqSvc *acquisition.Service, notifier notify.Dispatcher) {
 	q.Register(command.NameCheckHealth, func(ctx context.Context, _ *ent.Command) (string, error) {
 		if err := store.HealthCheck(ctx); err != nil {
+			if notifier != nil {
+				notifier.Dispatch(ctx, notify.Event{
+					Kind:    notify.EventHealthIssue,
+					Message: "Health check failed: " + err.Error(),
+				})
+			}
 			return "", err
 		}
 		return "SQLite WAL and services healthy.", nil
@@ -46,11 +53,12 @@ func registerCommandHandlers(q *jobs.Queue, store *db.Store, libSvc *library.Ser
 	q.Register(command.NameChapterSearch, buildAutoSearchHandler(store, acqSvc))
 
 	q.Register(command.NameRssSync, func(ctx context.Context, _ *ent.Command) (string, error) {
-		indexers, err := acqSvc.ListIndexers(ctx)
+		res, err := acqSvc.RunRSSSync(ctx)
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("RSS sync checked %d configured indexer(s).", len(indexers)), nil
+		return fmt.Sprintf("RSS sync polled %d indexer(s) across %d series: grabbed %d release(s).",
+			res.IndexersPolled, res.SeriesChecked, res.ReleasesGrabbed), nil
 	})
 
 	q.Register(command.NameBackupDatabase, func(_ context.Context, _ *ent.Command) (string, error) {

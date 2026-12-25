@@ -113,7 +113,7 @@ func handleSeriesAutoSearch(libSvc LibraryService, tasks TaskQueueService) echo.
 			cmdName = command.NameChapterSearch
 			body["chapter_id"] = chID.String()
 			dedup = "search:chapter:" + chID.String()
-			label = "chapter"
+			label = colKeyChapter
 		} else if volID := parseOptionalUUID(c.FormValue("volume_id")); volID != nil {
 			cmdName = command.NameVolumeSearch
 			body["volume_id"] = volID.String()

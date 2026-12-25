@@ -31,6 +31,7 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/indexer"
 	"github.com/ddervisis/ChapterCity/internal/indexer/scanlator"
 	"github.com/ddervisis/ChapterCity/internal/library"
+	"github.com/ddervisis/ChapterCity/internal/notify"
 )
 
 const (
@@ -114,6 +115,7 @@ type Service struct {
 	engine     *scanlator.Engine
 	stagingDir string
 	importer   DownloadImporter
+	notifier   notify.Dispatcher
 	logger     *slog.Logger
 
 	dlMu          sync.Mutex
@@ -132,6 +134,7 @@ func NewService(
 	publicHTTP *http.Client,
 	localHTTP *http.Client,
 	imp DownloadImporter,
+	notifier notify.Dispatcher,
 	logger *slog.Logger,
 ) (*Service, error) {
 	if logger == nil {
@@ -152,6 +155,7 @@ func NewService(
 		engine:        scanlator.NewEngine(publicHTTP),
 		stagingDir:    filepath.Join(configDir, "staging"),
 		importer:      imp,
+		notifier:      notifier,
 		logger:        logger,
 		cbzNotify:     make(chan struct{}, 1),
 		activeCancels: make(map[uuid.UUID]context.CancelFunc),
@@ -442,7 +446,8 @@ func (s *Service) InteractiveSearch(ctx context.Context, req SearchRequest) (*Se
 // GrabRelease dispatches the release to the matching enabled DownloadClient (creating a TrackedDownload)
 // and records a grabbed HistoryEvent.
 func (s *Service) GrabRelease(ctx context.Context, in GrabInput) error {
-	if _, err := s.store.ReadClient().Series.Get(ctx, in.SeriesID); err != nil {
+	ser, err := s.store.ReadClient().Series.Get(ctx, in.SeriesID)
+	if err != nil {
 		if ent.IsNotFound(err) {
 			return fmt.Errorf("%w: series not found", domain.ErrNotFound)
 		}
@@ -474,6 +479,21 @@ func (s *Service) GrabRelease(ctx context.Context, in GrabInput) error {
 
 	if _, err := b.Save(ctx); err != nil {
 		return fmt.Errorf("record grab history event: %w", err)
+	}
+
+	if s.notifier != nil {
+		qLabel := in.QualityTier
+		if qt, qErr := domain.ParseQualityTier(in.QualityTier); qErr == nil {
+			qLabel = qt.Label()
+		}
+		s.notifier.Dispatch(ctx, notify.Event{
+			Kind:         notify.EventGrab,
+			SeriesID:     ser.ID.String(),
+			SeriesTitle:  ser.TitleCanonical,
+			ReleaseTitle: strings.TrimSpace(in.ReleaseTitle),
+			QualityLabel: qLabel,
+			Message:      fmt.Sprintf("Grabbed %s for %s", strings.TrimSpace(in.ReleaseTitle), ser.TitleCanonical),
+		})
 	}
 
 	return nil
@@ -663,9 +683,6 @@ func (s *Service) buildIndexerClient(ctx context.Context, row *ent.Indexer) (ind
 			Flare:       s.buildFlareClient(ctx),
 		}, nil
 
-	case entindexer.KindDirectAsurascans, entindexer.KindDirectFlamecomics, entindexer.KindDirectGenztoons:
-		return nil, fmt.Errorf("%w: legacy indexer kind %q migrated to direct_yaml definitions", domain.ErrInvalidInput, row.Kind)
-
 	default:
 		return nil, fmt.Errorf("%w: unsupported indexer kind %q", domain.ErrInvalidInput, row.Kind)
 	}
@@ -783,8 +800,6 @@ func (s *Service) validateIndexerKindFields(in IndexerInput) error {
 			return domain.ValidateHTTPURL(in.BaseURL)
 		}
 		return nil
-	case entindexer.KindDirectAsurascans, entindexer.KindDirectFlamecomics, entindexer.KindDirectGenztoons:
-		return fmt.Errorf("%w: use direct_yaml with a YAML definition instead of %q", domain.ErrInvalidInput, in.Kind)
 	default:
 		return fmt.Errorf("%w: unsupported indexer kind %q", domain.ErrInvalidInput, in.Kind)
 	}

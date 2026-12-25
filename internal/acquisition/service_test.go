@@ -71,7 +71,7 @@ func TestAcquisitionIndexersYAMLSearchAndGrab(t *testing.T) {
 
 	torznabSrv, scanSrv := newTestAcquisitionServers(t)
 
-	acqSvc, err := acquisition.NewService(store, cipher, tmpDir, scanSrv.Client(), torznabSrv.Client(), nil, nil)
+	acqSvc, err := acquisition.NewService(store, cipher, tmpDir, scanSrv.Client(), torznabSrv.Client(), nil, nil, nil)
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}
@@ -89,6 +89,7 @@ func TestAcquisitionIndexersYAMLSearchAndGrab(t *testing.T) {
 		BaseURL:                 torznabSrv.URL + "/api",
 		APIKey:                  "plain-secret",
 		Enabled:                 true,
+		EnableRSS:               true,
 		EnableInteractiveSearch: true,
 		EnableAutoSearch:        true,
 		Priority:                10,
@@ -108,6 +109,7 @@ func TestAcquisitionIndexersYAMLSearchAndGrab(t *testing.T) {
 		Kind:                    entindexer.KindDirectYaml,
 		DefinitionID:            "sample-scans",
 		Enabled:                 true,
+		EnableRSS:               true,
 		EnableInteractiveSearch: true,
 		EnableAutoSearch:        true,
 		Priority:                20,
@@ -151,6 +153,15 @@ func assertSearchAndGrabSeries(t *testing.T, store *db.Store, acqSvc *acquisitio
 	if err != nil {
 		t.Fatalf("create series: %v", err)
 	}
+	if _, err := store.WriteClient().Chapter.Create().
+		SetSeriesID(ser.ID).
+		SetNumberNumeric(1).
+		SetNumberDisplay("1").
+		SetTitle("Dawn").
+		SetMonitored(true).
+		Save(ctx); err != nil {
+		t.Fatalf("create chapter: %v", err)
+	}
 
 	resp, err := acqSvc.InteractiveSearch(ctx, acquisition.SearchRequest{SeriesID: ser.ID})
 	if err != nil {
@@ -188,5 +199,18 @@ func assertSearchAndGrabSeries(t *testing.T, store *db.Store, acqSvc *acquisitio
 		LanguageCode: domain.NormalizeLanguage(directCand.Parsed.LanguageCode),
 	}); err != nil {
 		t.Fatalf("GrabRelease direct: %v", err)
+	}
+
+	assertRSSSync(t, acqSvc)
+}
+
+func assertRSSSync(t *testing.T, acqSvc *acquisition.Service) {
+	t.Helper()
+	rssRes, err := acqSvc.RunRSSSync(t.Context())
+	if err != nil {
+		t.Fatalf("RunRSSSync: %v", err)
+	}
+	if rssRes.SeriesChecked == 0 || rssRes.IndexersPolled == 0 {
+		t.Fatalf("RunRSSSync unexpected stats: %+v", rssRes)
 	}
 }

@@ -93,7 +93,7 @@ templ QueueContentFragment(data view.QueuePageView) {
 									<p class="mt-1 font-mono text-[10px] font-bold tabular-nums text-ink-soft">{ item.ProgressLabel } · { item.SizeLabel }</p>
 								</td>
 								<td class="px-3 py-2.5 whitespace-nowrap">
-									<span class={ queueStateClass(item.State) }>{ item.State }</span>
+									<span class={ queueStateClass(item.State) }>{ queueStateLabel(item.State) }</span>
 								</td>
 								<td class="px-3.5 py-2 text-right whitespace-nowrap">
 									<div class="inline-flex flex-wrap items-center justify-end gap-1.5">
@@ -204,7 +204,14 @@ templ HistoryPage(meta view.PageMeta, data view.HistoryPageView) {
 							<tbody class="divide-y divide-line">
 								for _, ev := range data.Items {
 									<tr>
-										<td class="px-3.5 py-2.5 whitespace-nowrap"><span class={ historyEventClass(ev.EventType) }>{ ev.EventType }</span></td>
+										<td class="px-3.5 py-2.5 whitespace-nowrap">
+											<div class="inline-flex flex-wrap items-center gap-1">
+												<span class={ historyEventClass(ev.EventType) }>{ ev.EventType }</span>
+												if ev.VerifiedLabel != "" {
+													<span class="rounded-full border border-ink bg-lilac-soft px-2 py-0.5 font-display text-[10px] font-black text-ink" title="Archive image integrity verified">{ ev.VerifiedLabel }</span>
+												}
+											</div>
+										</td>
 										<td class="px-3 py-2.5 whitespace-nowrap">
 											<a href={ templ.SafeURL("/series/" + ev.SeriesID) } class="font-display font-black text-ink hover:underline">{ ev.SeriesTitle }</a>
 										</td>
@@ -216,7 +223,9 @@ templ HistoryPage(meta view.PageMeta, data view.HistoryPageView) {
 										</td>
 										<td class="px-3 py-2.5 whitespace-nowrap"><span class="chip">{ ev.QualityLabel }</span></td>
 										<td class="px-3 py-2.5 whitespace-nowrap font-bold text-ink-soft">{ ev.Language }</td>
-										<td class="px-3.5 py-2.5 font-mono text-[11px] whitespace-nowrap text-muted">{ ev.OccurredAt }</td>
+										<td class="px-3.5 py-2.5 text-xs font-semibold whitespace-nowrap text-muted">
+											@components.RelativeTime(ev.OccurredAt)
+										</td>
 									</tr>
 								}
 							</tbody>
@@ -284,7 +293,9 @@ templ BlocklistPage(meta view.PageMeta, data view.BlocklistPageView) {
 											}
 										</td>
 										<td class="px-3 py-2.5 font-semibold text-ink-soft">{ b.Reason }</td>
-										<td class="px-3 py-2.5 font-mono text-[11px] whitespace-nowrap text-muted">{ b.BlockedAt }</td>
+										<td class="px-3 py-2.5 text-xs font-semibold whitespace-nowrap text-muted">
+											@components.RelativeTime(b.BlockedAt)
+										</td>
 										<td class="px-3.5 py-2 text-right whitespace-nowrap">
 											<form method="post" action={ templ.SafeURL("/activity/blocklist/" + b.ID + "/delete") } class="inline-block">
 												<button type="submit" class="cap min-h-7 bg-paper-soft px-2.5 text-[11px] text-ink hover:bg-candy-soft">Remove</button>
@@ -305,14 +316,29 @@ func queueStateClass(state string) string {
 	switch state {
 	case "downloading", "importing":
 		return "rounded-full border border-ink bg-powder-soft px-2.5 py-0.5 font-display text-[10px] font-black text-ink uppercase"
+	case "verifying":
+		return "rounded-full border border-ink bg-lilac-soft px-2.5 py-0.5 font-display text-[10px] font-black text-ink uppercase"
 	case "completed", "imported":
 		return "rounded-full border border-ink bg-leaf-soft px-2.5 py-0.5 font-display text-[10px] font-black text-ink uppercase"
 	case "import_pending":
 		return "rounded-full border border-ink bg-butter px-2.5 py-0.5 font-display text-[10px] font-black text-ink uppercase"
-	case "failed":
+	case "failed", "check_failed":
 		return "rounded-full border border-ink bg-candy-soft px-2.5 py-0.5 font-display text-[10px] font-black text-danger uppercase"
 	default:
 		return "chip uppercase"
+	}
+}
+
+func queueStateLabel(state string) string {
+	switch state {
+	case "verifying":
+		return "Verifying…"
+	case "check_failed":
+		return "Check Failed"
+	case "import_pending":
+		return "Import Pending"
+	default:
+		return state
 	}
 }
 
