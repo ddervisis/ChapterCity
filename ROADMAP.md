@@ -76,14 +76,14 @@ Single source of truth for Chapter City's self-hosted Servarr-style implementati
 ### M4 — Download Clients, Tracked Downloads & Completed Download Import
 **Dependencies:** M2, M3
 
-- [ ] Implement `internal/download` clients behind a clean `DownloadClient` interface:
+- [x] Implement `internal/download` clients behind a clean `DownloadClient` interface:
   - **Built-in HTTP Image-to-CBZ Downloader**: polite per-host rate-limited sequential page downloader with bounded concurrency (configurable 1–2 simultaneous chapters), retry/resume on partial page failures, optional FlareSolverr routing, live `downloaded_pages / total_pages` progress persisted in SQLite, assembling `.cbz` + `ComicInfo.xml` (and optional WebP transcode).
   - **qBittorrent** Web API v2 client (category tagging, add torrent/magnet, poll live progress/ETA/save-path, remove/keep seeding).
   - **SABnzbd** API client (category tagging, add NZB URL, poll live queue & history, cleanup).
-- [ ] Implement **Tracked Downloads & Completed Download Handler**:
+- [x] Implement **Tracked Downloads & Completed Download Handler**:
   - Polls qBittorrent/SABnzbd + built-in CBZ downloads on a background loop; updates `TrackedDownload` rows.
   - On completion: inspects single files or nested batch/volume folders, unpacks/matches individual `.cbz`/volume files to `Chapter`/`Volume` rows, hardlinks (torrents) or moves (usenet/CBZ) into the Library using the naming template, optionally replaces lower-quality single chapters when an official Volume pack upgrades them (moving old files to Recycle Bin), and records `HistoryEvent`.
-- [ ] Build `Settings -> Download Clients` (add/edit/test qBittorrent, SABnzbd, Built-in CBZ settings) and the **Activity** triad (`Activity -> Queue` with live 2s HTMX progress bars, Cancel, Remove & Blocklist, and **Manual Import** for unmatched downloads; `Activity -> History`; `Activity -> Blocklist`).
+- [x] Build `Settings -> Download Clients` (add/edit/test qBittorrent, SABnzbd, Built-in CBZ settings) and the **Activity** triad (`Activity -> Queue` with live 2s HTMX progress bars, Cancel, Remove & Blocklist, and **Manual Import** for unmatched downloads; `Activity -> History`; `Activity -> Blocklist`).
 
 **Done when:** Grabbing a chapter from a direct scanlator downloads pages into a tagged `.cbz` with live page progress; grabbing a volume pack torrent/NZB sends it to qBittorrent/SABnzbd, tracks live progress in `Activity -> Queue`, and automatically hardlinks/imports nested chapters/volumes into the Library upon completion.
 

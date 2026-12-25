@@ -81,12 +81,12 @@ When searching (Automatic Search, Interactive Search, or scheduled RSS Sync), ev
    - Missing a `must_contain` keyword or matching a `must_not_contain` / `ignored_groups` entry.
    - Target chapters already owned at or above the profile's `cutoff_tier` (unless `upgrade_volume_over_chapters` allows a higher-ranked Volume pack to upgrade single chapters).
    - Zero seeders on torrent releases (configurable minimum seeders).
-2. **Ranking Score** (higher wins on Automatic Search & RSS Sync):
-   - Quality tier position in `QualityProfile` (highest weight).
-   - Preferred language rank in `ReleaseProfile`.
-   - Preferred scanlator group bonus.
-   - Protocol preference (`torrent` / `usenet` / `direct`) + indexer priority.
-   - Batch coverage bonus (when searching a Volume or full Series, a clean `Vol. 01-05` pack outranks grabbing 50 individual chapters one by one).
+2. **Ranking Score** (1:1 identical across Interactive Search and owned Chapter files; higher wins on Automatic Search & RSS Sync):
+   - Quality tier position in `QualityProfile` (highest weight, `rank × 1000`).
+   - Explicit language score (`+150` when defined and no `ReleaseProfile` restricts languages, or `(len - i) × 150` by rank in `ReleaseProfile.preferred_languages`; unset/empty language scores `0`).
+   - Preferred scanlator group bonus (`(len - i) × 100` in `ReleaseProfile.preferred_groups`).
+   - Batch coverage bonus (when covering multiple chapters in a volume pack, `min(chapters, 100) × 5`).
+   - Deterministic tie-breakers on equal score (never inflating numeric score): `ReleaseProfile.prefer_protocol` (`torrent` / `usenet` / `direct`), then `Indexer.priority` (`1..50`), then title.
 
 ## 4. Download Clients (`internal/download`)
 
