@@ -41,10 +41,17 @@ type ReleaseCandidate struct {
 	ExistingTier    *QualityTier
 }
 
+// ScoreComponent records one individual factor contributing to a Decision Engine score.
+type ScoreComponent struct {
+	Label  string
+	Points int
+}
+
 // ScoreResult is the deterministic evaluation output for a ReleaseCandidate.
 type ScoreResult struct {
 	Accepted   bool
 	Score      int
+	Breakdown  []ScoreComponent
 	Rejections []string
 }
 
@@ -65,9 +72,12 @@ func (q QualityProfileSpec) TierRank(tier QualityTier) (rank int, enabled bool) 
 	return 0, false
 }
 
-// EvaluateCandidate scores a candidate release and attaches transparent rejection reasons.
+// EvaluateCandidate scores a candidate release and attaches transparent breakdown and rejection reasons.
 func EvaluateCandidate(c ReleaseCandidate, qp QualityProfileSpec, rp *ReleaseProfileSpec) ScoreResult {
-	var rejections []string
+	var (
+		rejections []string
+		breakdown  []ScoreComponent
+	)
 	score := 0
 
 	if c.Blocklisted {
@@ -78,7 +88,13 @@ func EvaluateCandidate(c ReleaseCandidate, qp QualityProfileSpec, rp *ReleasePro
 	if !tierEnabled {
 		rejections = append(rejections, "quality tier disabled in profile: "+c.QualityTier.Label())
 	}
-	score += tierRank * 1000
+	if tierPts := tierRank * 1000; tierPts > 0 {
+		score += tierPts
+		breakdown = append(breakdown, ScoreComponent{
+			Label:  c.QualityTier.Label(),
+			Points: tierPts,
+		})
+	}
 
 	if c.Protocol == ProtocolTorrent && c.MinSeeders > 0 && c.Seeders < c.MinSeeders {
 		rejections = append(rejections, "insufficient seeders")
@@ -88,25 +104,36 @@ func EvaluateCandidate(c ReleaseCandidate, qp QualityProfileSpec, rp *ReleasePro
 		rejections = append(rejections, evaluateUpgrade(c.QualityTier, *c.ExistingTier, qp)...)
 	}
 
-	if rp != nil {
-		rpRejections, rpScore := evaluateReleaseProfile(c, *rp)
-		rejections = append(rejections, rpRejections...)
-		score += rpScore
+	langRej, langPts, langPart := scoreExplicitLanguage(c.LanguageCode, preferredLanguages(rp))
+	if langRej != "" {
+		rejections = append(rejections, langRej)
+	}
+	if langPart != nil {
+		score += langPts
+		breakdown = append(breakdown, *langPart)
 	}
 
-	// Indexer priority bonus (1..50 -> 50..1).
-	if c.IndexerPriority >= 1 && c.IndexerPriority <= 50 {
-		score += (51 - c.IndexerPriority) * 2
+	if rp != nil {
+		rpRejections, rpScore, rpParts := evaluateReleaseProfile(c, *rp)
+		rejections = append(rejections, rpRejections...)
+		score += rpScore
+		breakdown = append(breakdown, rpParts...)
 	}
 
 	// Batch coverage bonus favors clean volume/season packs over individual grabs.
 	if c.BatchCoverage > 1 {
-		score += min(c.BatchCoverage, 100) * 5
+		pts := min(c.BatchCoverage, 100) * 5
+		score += pts
+		breakdown = append(breakdown, ScoreComponent{
+			Label:  fmt.Sprintf("Batch (%d ch)", c.BatchCoverage),
+			Points: pts,
+		})
 	}
 
 	return ScoreResult{
 		Accepted:   len(rejections) == 0,
 		Score:      score,
+		Breakdown:  breakdown,
 		Rejections: rejections,
 	}
 }
@@ -133,27 +160,23 @@ func evaluateUpgrade(candidate, existing QualityTier, qp QualityProfileSpec) []s
 	return nil
 }
 
-func evaluateReleaseProfile(c ReleaseCandidate, rp ReleaseProfileSpec) (rejections []string, score int) {
-	langRej, langScore := scoreLanguage(c.LanguageCode, rp.PreferredLanguages)
-	if langRej != "" {
-		rejections = append(rejections, langRej)
-	}
-	score += langScore
-
+func evaluateReleaseProfile(c ReleaseCandidate, rp ReleaseProfileSpec) (rejections []string, score int, breakdown []ScoreComponent) {
 	grpRej, grpScore := scoreScanlatorGroup(c.ScanlatorGroup, rp.PreferredGroups, rp.IgnoredGroups)
 	if grpRej != "" {
 		rejections = append(rejections, grpRej)
 	}
-	score += grpScore
+	if grpScore > 0 {
+		score += grpScore
+		breakdown = append(breakdown, ScoreComponent{
+			Label:  "Group: " + strings.TrimSpace(c.ScanlatorGroup),
+			Points: grpScore,
+		})
+	}
 
 	rejections = append(rejections, checkKeywords(c.Title, rp.MustContain, rp.MustNotContain)...)
 	rejections = append(rejections, checkSizeLimits(c.SizeBytes, rp.MinSizeMB, rp.MaxSizeMB)...)
 
-	if rp.PreferProtocol != "" && rp.PreferProtocol != ProtocolAny && c.Protocol == rp.PreferProtocol {
-		score += 75
-	}
-
-	return rejections, score
+	return rejections, score, breakdown
 }
 
 func checkSizeLimits(sizeBytes int64, minMB, maxMB int) []string {
@@ -173,19 +196,39 @@ func checkSizeLimits(sizeBytes int64, minMB, maxMB int) []string {
 	return out
 }
 
-func scoreLanguage(rawLang string, preferred []string) (rejection string, score int) {
-	if len(preferred) == 0 {
-		return "", 0
+func preferredLanguages(rp *ReleaseProfileSpec) []string {
+	if rp == nil {
+		return nil
+	}
+	return rp.PreferredLanguages
+}
+
+// scoreExplicitLanguage awards consistent language points only when a language is explicitly defined
+// (empty/unset languages never fabricate "en" and score 0).
+func scoreExplicitLanguage(rawLang string, preferred []string) (rejection string, score int, part *ScoreComponent) {
+	if strings.TrimSpace(rawLang) == "" {
+		return "", 0, nil
 	}
 
 	lang := NormalizeLanguage(rawLang)
-	for i, allowed := range preferred {
-		if strings.EqualFold(NormalizeLanguage(allowed), lang) {
-			return "", (len(preferred) - i) * 150
+	if len(preferred) == 0 {
+		return "", 150, &ScoreComponent{
+			Label:  "Lang: " + strings.ToUpper(lang),
+			Points: 150,
 		}
 	}
 
-	return "language not allowed by release profile: " + lang, 0
+	for i, allowed := range preferred {
+		if strings.EqualFold(NormalizeLanguage(allowed), lang) {
+			pts := (len(preferred) - i) * 150
+			return "", pts, &ScoreComponent{
+				Label:  "Lang: " + strings.ToUpper(lang),
+				Points: pts,
+			}
+		}
+	}
+
+	return "language not allowed by release profile: " + lang, 0, nil
 }
 
 func scoreScanlatorGroup(group string, preferred, ignored []string) (rejection string, score int) {

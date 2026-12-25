@@ -1,0 +1,185 @@
+package download_test
+
+import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"sync/atomic"
+	"testing"
+
+	"github.com/ddervisis/ChapterCity/internal/download"
+	"github.com/ddervisis/ChapterCity/internal/indexer"
+	"github.com/ddervisis/ChapterCity/internal/media"
+)
+
+func TestMapRemotePath(t *testing.T) {
+	t.Parallel()
+
+	got := download.MapRemotePath("/data/completed/Starlight Vol.01.cbz", "/data/completed", "/downloads")
+	if got != "/downloads/Starlight Vol.01.cbz" {
+		t.Fatalf("MapRemotePath = %q, want /downloads/Starlight Vol.01.cbz", got)
+	}
+}
+
+func newMockQBitServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v2/auth/login":
+			http.SetCookie(w, &http.Cookie{Name: "SID", Value: "ok-session", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+			_, _ = w.Write([]byte("Ok."))
+		case "/api/v2/app/version":
+			_, _ = w.Write([]byte("v5.0.0"))
+		case "/api/v2/torrents/add":
+			_, _ = w.Write([]byte("Ok."))
+		case "/api/v2/torrents/info":
+			_, _ = w.Write([]byte(`[{"hash":"deadbeef","name":"Starlight Vol.01","category":"chaptercity","state":"uploading","progress":1,"size":1048576,"content_path":"/remote/Starlight Vol.01.cbz"}]`))
+		case "/api/v2/torrents/delete":
+			w.WriteHeader(http.StatusOK)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestQBittorrentClientFlow(t *testing.T) {
+	t.Parallel()
+
+	srv := newMockQBitServer(t)
+
+	client, err := download.NewQBittorrentClient(download.QBittorrentConfig{
+		Host:           srv.URL,
+		Username:       "admin",
+		Password:       "secret",
+		Category:       "chaptercity",
+		RemotePathFrom: "/remote",
+		RemotePathTo:   "/downloads",
+	}, srv.Client())
+	if err != nil {
+		t.Fatalf("NewQBittorrentClient: %v", err)
+	}
+
+	if err := client.Test(t.Context()); err != nil {
+		t.Fatalf("Test: %v", err)
+	}
+	extID, err := client.Add(t.Context(), download.AddRequest{
+		URL:   "magnet:?xt=urn:btih:deadbeef&dn=Starlight",
+		Title: "Starlight Vol.01",
+	})
+	if err != nil || extID != "deadbeef" {
+		t.Fatalf("Add = %q, %v; want deadbeef", extID, err)
+	}
+
+	items, err := client.List(t.Context(), "chaptercity")
+	if err != nil || len(items) != 1 || items[0].State != download.StateCompleted || items[0].OutputPath != "/downloads/Starlight Vol.01.cbz" {
+		t.Fatalf("List = %+v, err=%v", items, err)
+	}
+	if err := client.Remove(t.Context(), "deadbeef", false); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+}
+
+func TestSABnzbdClientFlow(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("mode") {
+		case "version":
+			_, _ = w.Write([]byte(`{"version":"4.4.0"}`))
+		case "addurl":
+			_, _ = w.Write([]byte(`{"status":true,"nzo_ids":["SABnzbd_nzo_123"]}`))
+		case "queue":
+			_, _ = w.Write([]byte(`{"queue":{"slots":[]}}`))
+		case "history":
+			_, _ = w.Write([]byte(`{"history":{"slots":[{"nzo_id":"SABnzbd_nzo_123","name":"Starlight Vol.01","category":"chaptercity","status":"Completed","bytes":2048,"storage":"/sab/Starlight Vol.01"}]}}`))
+		default:
+			_, _ = w.Write([]byte(`{"status":true}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	client, err := download.NewSABnzbdClient(download.SABnzbdConfig{
+		Host:           srv.URL,
+		APIKey:         "sab-key",
+		Category:       "chaptercity",
+		RemotePathFrom: "/sab",
+		RemotePathTo:   "/downloads",
+	}, srv.Client())
+	if err != nil {
+		t.Fatalf("NewSABnzbdClient: %v", err)
+	}
+
+	if err := client.Test(t.Context()); err != nil {
+		t.Fatalf("Test: %v", err)
+	}
+	id, err := client.Add(t.Context(), download.AddRequest{URL: "https://nzb.example/1.nzb", Title: "Starlight Vol.01"})
+	if err != nil || id != "SABnzbd_nzo_123" {
+		t.Fatalf("Add = %q, %v", id, err)
+	}
+	items, err := client.List(t.Context(), "chaptercity")
+	if err != nil || len(items) != 1 || items[0].OutputPath != "/downloads/Starlight Vol.01" {
+		t.Fatalf("List = %+v, err=%v", items, err)
+	}
+}
+
+func TestDownloadChapterCBZWithRetryAndComicInfo(t *testing.T) {
+	t.Parallel()
+
+	var pngBuf bytes.Buffer
+	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
+	img.Set(0, 0, color.RGBA{R: 50, G: 100, B: 150, A: 255})
+	_ = png.Encode(&pngBuf, img)
+	pngBytes := pngBuf.Bytes()
+
+	var p1Hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/p1.png" && p1Hits.Add(1) == 1 {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(pngBytes)
+	}))
+	t.Cleanup(srv.Close)
+
+	stageRoot, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatalf("OpenRoot: %v", err)
+	}
+	t.Cleanup(func() { _ = stageRoot.Close() })
+
+	var lastDone, lastTotal int
+	res, err := download.ChapterCBZ(t.Context(), download.CBZDownloadRequest{
+		StagingRoot:   stageRoot,
+		OutputRelPath: "job-1/chapter.cbz",
+		Pages: []indexer.ChapterPage{
+			{Index: 1, URL: srv.URL + "/p1.png"},
+			{Index: 2, URL: srv.URL + "/p2.png"},
+		},
+		PageDelayMS:   0,
+		TranscodeWebP: true,
+		WebPQuality:   80,
+		ComicInfo:     &media.ComicInfo{Series: "Starlight Almanac", Number: "1", Volume: "1"},
+		PublicHTTP:    srv.Client(),
+		OnProgress: func(done, total int) {
+			lastDone, lastTotal = done, total
+		},
+	})
+	if err != nil {
+		t.Fatalf("DownloadChapterCBZ: %v", err)
+	}
+	if res.PageCount != 2 || lastDone != 2 || lastTotal != 2 {
+		t.Fatalf("unexpected CBZ result: %+v (progress %d/%d)", res, lastDone, lastTotal)
+	}
+
+	info, err := media.InspectArchive(stageRoot, res.OutputRelPath, media.DefaultArchiveLimits())
+	if err != nil || info.PageCount != 2 || info.ComicInfo == nil || info.ComicInfo.Series != "Starlight Almanac" {
+		t.Fatalf("InspectArchive assembled CBZ = %+v, err=%v", info, err)
+	}
+}

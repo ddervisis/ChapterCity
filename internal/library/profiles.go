@@ -39,6 +39,43 @@ type ReleaseProfileInput struct {
 	MaxSizeMB          int
 }
 
+// QualityProfileToSpec converts an Ent QualityProfile entity into a pure domain scoring spec.
+func QualityProfileToSpec(qp *ent.QualityProfile) domain.QualityProfileSpec {
+	if qp == nil {
+		return domain.QualityProfileSpec{
+			UpgradeAllowed:            true,
+			UpgradeVolumeOverChapters: true,
+			CutoffTier:                domain.QualityTierOfficialDigitalVolume,
+			Tiers:                     domain.DefaultQualityTierOrder(),
+		}
+	}
+
+	return domain.QualityProfileSpec{
+		UpgradeAllowed:            qp.UpgradeAllowed,
+		UpgradeVolumeOverChapters: qp.UpgradeVolumeOverChapters,
+		CutoffTier:                domain.QualityTier(qp.CutoffTier),
+		Tiers:                     qp.TierOrderJSON,
+	}
+}
+
+// ReleaseProfileToSpec converts an optional Ent ReleaseProfile entity into a pure domain scoring spec.
+func ReleaseProfileToSpec(rp *ent.ReleaseProfile) *domain.ReleaseProfileSpec {
+	if rp == nil {
+		return nil
+	}
+
+	return &domain.ReleaseProfileSpec{
+		PreferredLanguages: rp.PreferredLanguagesJSON,
+		PreferredGroups:    rp.PreferredGroupsJSON,
+		IgnoredGroups:      rp.IgnoredGroupsJSON,
+		MustContain:        rp.MustContainJSON,
+		MustNotContain:     rp.MustNotContainJSON,
+		PreferProtocol:     domain.Protocol(rp.PreferProtocol),
+		MinSizeMB:          rp.MinSizeMB,
+		MaxSizeMB:          rp.MaxSizeMB,
+	}
+}
+
 // ListQualityProfiles returns all configured QualityProfiles ordered by name.
 func (s *Service) ListQualityProfiles(ctx context.Context) ([]*ent.QualityProfile, error) {
 	rows, err := s.store.ReadClient().QualityProfile.Query().

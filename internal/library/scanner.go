@@ -874,6 +874,11 @@ func (s *Service) ensureVolume(ctx context.Context, seriesID uuid.UUID, volNum f
 		Save(ctx)
 }
 
+// WriteSidecarsBestEffort writes Komga/Kavita series.json and cover.webp into a series folder inside libRoot.
+func (s *Service) WriteSidecarsBestEffort(libRoot *os.Root, ser *ent.Series) {
+	s.writeSidecarsBestEffort(libRoot, ser)
+}
+
 func (s *Service) writeSidecarsBestEffort(libRoot *os.Root, ser *ent.Series) {
 	year := 0
 	if ser.StartYear != nil {

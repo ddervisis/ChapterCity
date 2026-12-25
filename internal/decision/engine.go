@@ -56,10 +56,41 @@ func EvaluateReleases(releases []indexer.Release, ctx EvaluationContext) []Evalu
 		if a.Score.Score != b.Score.Score {
 			return b.Score.Score - a.Score.Score
 		}
+		// Tie-break equal scores by preferred protocol, then Indexer priority (1 = highest, 50 = lowest)
+		// without inflating the numeric score (keeps Chapter and Interactive Search scores 1:1).
+		if prefProto := preferredProtocolOf(ctx.ReleaseProfile); prefProto != "" {
+			aPref := a.Release.Protocol == prefProto
+			bPref := b.Release.Protocol == prefProto
+			if aPref != bPref {
+				if aPref {
+					return -1
+				}
+				return 1
+			}
+		}
+		pa := indexerPriorityOrDefault(ctx.IndexerPriorities, a.Release.IndexerID)
+		pb := indexerPriorityOrDefault(ctx.IndexerPriorities, b.Release.IndexerID)
+		if pa != pb {
+			return pa - pb
+		}
 		return strings.Compare(strings.ToLower(a.Release.Title), strings.ToLower(b.Release.Title))
 	})
 
 	return out
+}
+
+func preferredProtocolOf(rp *domain.ReleaseProfileSpec) domain.Protocol {
+	if rp == nil || rp.PreferProtocol == "" || rp.PreferProtocol == domain.ProtocolAny {
+		return ""
+	}
+	return rp.PreferProtocol
+}
+
+func indexerPriorityOrDefault(priorities map[string]int, indexerID string) int {
+	if p, ok := priorities[indexerID]; ok && p > 0 {
+		return p
+	}
+	return 25
 }
 
 func evaluateOne(rel indexer.Release, ctx EvaluationContext, blockSet map[string]struct{}) EvaluatedRelease {

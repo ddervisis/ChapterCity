@@ -152,6 +152,99 @@ func transcodeImageWebP(raw []byte, quality int) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// InjectComicInfoCBZ atomically rewrites an existing .cbz inside root, preserving all non-ComicInfo entries
+// under Zip-Slip/Zip-Bomb limits and injecting or replacing ComicInfo.xml.
+func InjectComicInfoCBZ(root *os.Root, relPath string, ci ComicInfo, limits ArchiveLimits) error {
+	cleanRel, err := ValidateArchiveEntryPath(relPath)
+	if err != nil {
+		return err
+	}
+	lim := limits.normalized()
+
+	srcFile, stat, err := openRegularFileInRoot(root, cleanRel)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = srcFile.Close() }()
+
+	zr, err := zip.NewReader(srcFile, stat.Size())
+	if err != nil {
+		return fmt.Errorf("open cbz for ComicInfo injection: %w", err)
+	}
+	if len(zr.File) > lim.MaxEntries {
+		return fmt.Errorf("%w: %d entries exceeds limit %d", ErrZipBomb, len(zr.File), lim.MaxEntries)
+	}
+
+	return WriteAtomicRoot(root, cleanRel, func(w io.Writer) error {
+		zw := zip.NewWriter(w)
+		pageCount, copyErr := copyCBZEntriesWithoutComicInfo(zw, zr, lim)
+		if copyErr != nil {
+			_ = zw.Close()
+			return copyErr
+		}
+		if err := writeCBZComicInfo(zw, pageCount, &ci); err != nil {
+			_ = zw.Close()
+			return err
+		}
+		return zw.Close()
+	})
+}
+
+func copyCBZEntriesWithoutComicInfo(zw *zip.Writer, zr *zip.Reader, lim ArchiveLimits) (int, error) {
+	var (
+		totalBytes int64
+		pageCount  int
+	)
+	for _, entry := range zr.File {
+		if err := validateZIPEntry(entry, lim, &totalBytes); err != nil {
+			return 0, err
+		}
+		if entry.FileInfo().IsDir() {
+			continue
+		}
+		cleanName, err := ValidateArchiveEntryPath(entry.Name)
+		if err != nil {
+			return 0, err
+		}
+		if isComicInfoEntry(cleanName) {
+			continue
+		}
+		if isImageEntry(cleanName) {
+			pageCount++
+		}
+		if err := copySingleZIPEntry(zw, entry, cleanName, lim.MaxEntryBytes); err != nil {
+			return 0, err
+		}
+	}
+	return pageCount, nil
+}
+
+func copySingleZIPEntry(zw *zip.Writer, entry *zip.File, cleanName string, maxBytes int64) error {
+	rc, err := entry.Open()
+	if err != nil {
+		return fmt.Errorf("open cbz entry %q: %w", cleanName, err)
+	}
+	defer func() { _ = rc.Close() }()
+
+	hdr := &zip.FileHeader{
+		Name:   cleanName,
+		Method: entry.Method,
+	}
+	dst, err := zw.CreateHeader(hdr)
+	if err != nil {
+		return fmt.Errorf("create cbz entry %q: %w", cleanName, err)
+	}
+	n, err := io.Copy(dst, io.LimitReader(rc, maxBytes+1))
+	if err != nil {
+		return fmt.Errorf("copy cbz entry %q: %w", cleanName, err)
+	}
+	if n > maxBytes {
+		return fmt.Errorf("%w: entry %q exceeds per-entry cap %d", ErrZipBomb, cleanName, maxBytes)
+	}
+
+	return nil
+}
+
 // WriteSeriesSidecars atomically writes series.json and optional cover.webp inside seriesFolder via os.Root.
 func WriteSeriesSidecars(libRoot *os.Root, seriesFolder string, meta SeriesSidecarMeta, coverWebP []byte) error {
 	cleanFolder, err := ValidateArchiveEntryPath(seriesFolder)
