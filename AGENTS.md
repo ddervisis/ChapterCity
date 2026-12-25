@@ -27,7 +27,7 @@ Read the owning document before editing its area:
 - `ROADMAP.md` — active v1 milestones (`M0`–`M6`), acceptance gates, and post-v1 phases.
 - `docs/adr/README.md` — architectural decisions (`0001`–`0009`) and trade-offs.
 - `../toonkit/docs/` (`TOKENS.md`, `COMPONENTS.md`, `AUTHORING.md`, `NEW_PROJECT.md`) — upstream Toonkit class, token, and icon reference.
-- `../ChapterCity_archived/` — archived v1 public aggregator reference for reusable Toonkit assets, AniList client, Asura/Flame/Genz parsers, `netutil`, and Echo/HTMX helpers.
+- `../ChapterCity_archived/` — archived v1 public aggregator reference for reusable Toonkit assets, AniList client, scanlator parsers, `netutil`, and Echo/HTMX helpers.
 
 ## Architectural invariants
 

@@ -61,7 +61,7 @@ Single source of truth for Chapter City's self-hosted Servarr-style implementati
   - Durable `commands` table (`queued | started | completed | failed | aborted`), bounded in-process worker lanes, deduplication, and periodic scheduler (`RSS Sync`, `Refresh Series`, `Disk Scan`, `Check Health`, `Backup`, `Housekeeping`).
   - `System -> Tasks` UI with live HTMX polling showing running commands, last run duration, next run time, and 1-click "Run Now".
 - [x] Implement unified `internal/indexer` layer ([ADR 0009](docs/adr/0009-declarative-yaml-scanlator-engine-and-definition-sync.md)):
-  - **Torznab & Newznab** client (Prowlarr / Jackett / Nyaa / Usenet compatible) supporting search (`t=search`/`t=book`), RSS sync, category filtering, and release range parsing (individual chapters + volume/season batch packs).
+  - **Torznab & Newznab** client (Prowlarr / Jackett / Usenet compatible) supporting search (`t=search`/`t=book`), RSS sync, category filtering, and release range parsing (individual chapters + volume/season batch packs).
   - **Generic Declarative YAML Scanlator Engine (`internal/indexer/scanlator`) + Native MangaDex API**:
     - Single reusable polling/ripping engine executing `schema_version: 1` YAML definitions (`search`, `chapters`, `pages`) with CSS selectors, JSON/`__NEXT_DATA__` dot-paths, RE2 regexes, transform filters, custom image headers, polite per-host rate limiting, strict public SSRF guards, and optional **FlareSolverr** fallback.
     - 5 built-in CMS presets (`mangastream`, `madara`, `nextjs_json`, `generic_html`, `generic_json`), native **MangaDex** API adapter, and documented example YAML templates (zero third-party scanlator domains hardcoded in the main repo).
@@ -92,12 +92,12 @@ Single source of truth for Chapter City's self-hosted Servarr-style implementati
 ### M5 — Automation, Wanted, Calendar, Connections & OPDS
 **Dependencies:** M3, M4
 
-- [ ] Wire automated **RSS / Scanlator Sync** scheduled task: periodically polls enabled Torznab/Newznab RSS feeds and linked direct scanlators, runs the Decision Engine for monitored missing/cutoff-unmet chapters & volume packs, and auto-grabs top-scoring non-blocklisted releases.
-- [ ] Build **Wanted** (`Wanted -> Missing` monitored chapters + `Wanted -> Cutoff Unmet` upgradeable chapters/volumes with bulk "Search Selected / Search All") and **Calendar** (recent releases + estimated/scheduled upcoming chapter & volume drops).
-- [ ] Implement `internal/notify` **Connections** (`Settings -> Connections`):
+- [x] Wire automated **RSS / Scanlator Sync** scheduled task: periodically polls enabled Torznab/Newznab RSS feeds and linked direct scanlators, runs the Decision Engine for monitored missing/cutoff-unmet chapters & volume packs, and auto-grabs top-scoring non-blocklisted releases.
+- [x] Build **Wanted** (`Wanted -> Missing` monitored chapters + `Wanted -> Cutoff Unmet` upgradeable chapters/volumes with bulk "Search Selected / Search All") and **Calendar** (recent releases + estimated/scheduled upcoming chapter & volume drops).
+- [x] Implement `internal/notify` **Connections** (`Settings -> Connections`):
   - **Komga** and **Kavita** post-import library scan triggers.
   - **Discord**, **Ntfy**, and **Generic JSON Webhook** notifications (configurable per event: On Grab, On Import, On Upgrade, On Health Issue).
-- [ ] Expose **OPDS v1.2** feed (`/opds`, protected by API key or Basic auth) serving Libraries, Series, and local `.cbz` downloads directly to OPDS-compatible readers (KOReader, Panels, Chunky, Paperback).
+- [x] Expose **OPDS v1.2** feed (`/opds`, protected by API key or Basic auth) serving Libraries, Series, and local `.cbz` downloads directly to OPDS-compatible readers (KOReader, Panels, Chunky, Paperback).
 
 **Done when:** Monitored series automatically grab and import new chapter drops on schedule, Komga/Kavita refreshes immediately after import, notifications fire cleanly, Wanted & Calendar reflect live library state, and an OPDS client can browse and download CBZs from `/opds`.
 

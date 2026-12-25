@@ -9,7 +9,7 @@ Self-hosters running media stacks (Sonarr for TV, Radarr for Movies, Komga/Kavit
 - You create **Libraries** (e.g., `Manga`, `Manhwa`, `Webtoons`) pointing to folders on disk.
 - You add desired series from merged **AniList + MangaDex + MangaUpdates** metadata (instead of blindly scraping everything on the internet).
 - Chapter City maintains the accurate canonical chapter & volume list for every tracked series.
-- You can **interactively search** any chapter, volume, or full series across **Torznab/Newznab** indexers (Prowlarr/Jackett/Nyaa/Usenet) AND **direct scanlator websites** (Asura Scans, Flame Comics, Genz Toon, MangaDex) — or let Chapter City **automatically monitor & grab** missing chapters and volume/season batch packs according to your Quality & Release Profiles.
+- You can **interactively search** any chapter, volume, or full series across **Torznab/Newznab** indexers (Prowlarr/Jackett/Usenet) AND **direct scanlator sources** (YAML scanlator definitions & MangaDex) — or let Chapter City **automatically monitor & grab** missing chapters and volume/season batch packs according to your Quality & Release Profiles.
 - Downloads are saved cleanly as `.cbz` archives with `ComicInfo.xml`, hardlinked when torrent-seeding, and announced immediately to **Komga**, **Kavita**, or **OPDS** readers.
 
 ## 2. Product Boundaries & Policies (v1)
@@ -21,7 +21,7 @@ Self-hosters running media stacks (Sonarr for TV, Radarr for Movies, Komga/Kavit
 | **Metadata Authority** | Merged **AniList + MangaDex + MangaUpdates**. | AniList delivers rich art/staff/tags/scores; MangaDex & MangaUpdates supply accurate live chapter/volume lists and release dates. |
 | **Content Rating** | **Opt-in NSFW/18+ toggle** (disabled by default in Settings). | Safe default while giving self-hosters full control over their private library. |
 | **Languages** | **Multi-language from day 1** via Release Profiles (BCP-47 codes, priority order). | Readers follow English, Japanese, German, French, Spanish, and other scanlations. |
-| **Acquisition Sources** | **Both** Torznab/Newznab (Prowlarr/Nyaa/Usenet) **and** Direct Web Scanlators (with optional FlareSolverr URL). | Covers both official tankōbon/batch torrents and fast-moving webtoon/manhwa scanlator chapters. |
+| **Acquisition Sources** | **Both** Torznab/Newznab (Prowlarr/Jackett/Usenet) **and** Direct Web Scanlators (with optional FlareSolverr URL). | Covers both official tankōbon/batch torrents and fast-moving webtoon/manhwa scanlator chapters. |
 | **Download Clients** | Built-in HTTP Image-to-CBZ downloader + **qBittorrent** + **SABnzbd**. | Covers direct scanlators, torrents, and usenet cleanly in v1 behind a pluggable interface. |
 | **Output Format** | `.cbz` + `ComicInfo.xml` (recognizing existing `.cbr`/`.epub`/`.pdf` on disk); keep original images with opt-in WebP transcoding. | Universal compatibility with Komga, Kavita, Panels, KOReader, and Mihon without forced quality loss. |
 | **Reading Experience** | **Komga & Kavita** library scan webhooks + **OPDS v1.2** feed (no built-in web reader in v1). | Integrates with best-in-class self-hosted readers instead of duplicating them. |
@@ -37,7 +37,7 @@ Self-hosters running media stacks (Sonarr for TV, Radarr for Movies, Komga/Kavit
    - Image handling (`Keep Originals` vs `Transcode to WebP`) and optional folder sidecar metadata (`cover.webp`, `series.json`).
 2. Configure **Quality Profiles** (priority order of tiers: e.g., `Official Digital Volume > Scanlator Volume > Direct Web Scanlator > Raw`, plus upgrade cutoff and optional "Upgrade individual chapters when covered by a Volume pack").
 3. Configure **Release Profiles** (preferred languages, preferred/ignored scanlator groups, must-contain / must-not-contain keywords).
-4. Configure **Indexers** (Prowlarr/Jackett Torznab/Newznab feeds + direct scanlators Asura/Flame/Genz/MangaDex + optional FlareSolverr URL) and **Download Clients** (qBittorrent, SABnzbd, Built-in CBZ limits).
+4. Configure **Indexers** (Prowlarr/Jackett Torznab/Newznab feeds + direct scanlators/MangaDex + optional FlareSolverr URL) and **Download Clients** (qBittorrent, SABnzbd, Built-in CBZ limits).
 
 ### 3.2 Add Series or Import Existing Disk Library (`Add New`)
 - **Add New Series**: Search across AniList, MangaDex, and MangaUpdates -> preview cover, authors/artists, genres, release date, and chapter count -> choose target **Library**, **Quality/Release Profile**, **Monitoring mode** (`All`, `Future Only`, `Missing Only`, `None`), and optional **Display Title** -> click **Add Series** (or **Add + Search Missing**).

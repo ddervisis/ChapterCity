@@ -47,7 +47,7 @@ Chapter City pairs Servarr's proven operational clarity with **[Toonkit](../toon
 ## 3. Page-by-Page Blueprint
 
 ### 3.1 Series Index (`/`)
-- Full-width workspace (zero centered max-width dead space) with a flush Toonkit icon-over-text Servarr action toolbar (`Add New`, `Import`) plus inline FTS5 search (`hx-get="/"`, `hx-trigger="input changed delay:200ms"`), Library/Status/Sort selectors, and **Poster Grid** (`grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))]` `.cap-card` with owned/total progress bar) vs **Dense Table** toggle.
+- Full-width workspace (zero centered max-width dead space) with a flush Toonkit icon-over-text Servarr action toolbar (`Add New`, `Import`, `Update All`, `RSS Sync`) plus inline FTS5 search (`hx-get="/"`, `hx-trigger="input changed delay:200ms"`), Library/Status/Sort selectors, and **Poster Grid** (`grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))]` `.cap-card` with owned/total progress bar) vs **Dense Table** toggle.
 
 ### 3.2 Add New Series (`/add` & `/add/import`)
 - **Search Tab**: Multi-metadata search bar querying AniList + MangaDex + MangaUpdates (with an opt-in NSFW badge/toggle when enabled in Settings). Full unclipped result cards showing cover, full English/Romaji/Native titles, Authors/Artists, release date (`YYYY-MM-DD`), format/status, and `Already in Library` link OR inline **Add Form** (Library `<select>`, Quality Profile, Release Profile, Monitoring preset, Display Title selector, **Add Series**).

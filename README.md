@@ -2,7 +2,7 @@
 
 Self-hosted, Servarr-style automation and library manager for **Manga, Manhwa, Manhua, and Webtoons** — built in Go with Echo, `templ`, HTMX, Toonkit, and SQLite.
 
-Chapter City watches the series you add to your libraries, maintains accurate canonical chapter and volume lists across **AniList**, **MangaDex**, and **MangaUpdates**, searches both **Torznab/Newznab** indexers (Prowlarr/Jackett/Nyaa/Usenet) and **direct scanlator sites** (Asura Scans, Flame Comics, Genz Toon, MangaDex), downloads individual chapters or volume/season batch packs via a built-in CBZ downloader, **qBittorrent**, or **SABnzbd**, and organizes `.cbz` archives with `ComicInfo.xml` ready for **Komga**, **Kavita**, or **OPDS** readers.
+Chapter City watches the series you add to your libraries, maintains accurate canonical chapter and volume lists across **AniList**, **MangaDex**, and **MangaUpdates**, searches both **Torznab/Newznab** indexers (Prowlarr/Jackett/Usenet) and **direct scanlator sources** (YAML scanlator definitions & MangaDex), downloads individual chapters or volume/season batch packs via a built-in CBZ downloader, **qBittorrent**, or **SABnzbd**, and organizes `.cbz` archives with `ComicInfo.xml` ready for **Komga**, **Kavita**, or **OPDS** readers.
 
 ## Architecture At A Glance
 

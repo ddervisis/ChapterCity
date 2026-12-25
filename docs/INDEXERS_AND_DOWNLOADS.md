@@ -6,7 +6,7 @@ Chapter City supports **both** standard *arr protocol indexers and direct web sc
 
 | Source Type | Protocol | Ideal For | Download Client |
 | --- | --- | --- | --- |
-| **Torznab** (Prowlarr, Jackett, Nyaa) | `torrent` | Official digital tankōbon volumes, multi-volume batch packs (`v01-v15`), complete series, scanlation batches | **qBittorrent** |
+| **Torznab** (Prowlarr, Jackett) | `torrent` | Official digital tankōbon volumes, multi-volume batch packs (`v01-v15`), complete series, scanlation batches | **qBittorrent** |
 | **Newznab** (Prowlarr, NZBHydra2, Usenet) | `usenet` | Official digital volumes, high-speed archive packs | **SABnzbd** |
 | **Direct Scanlators** (Declarative YAML definitions + MangaDex API) | `direct` | Latest individual chapters, manhwa/webtoons absent from torrent trackers | **Built-in HTTP CBZ Downloader** |
 
@@ -45,7 +45,7 @@ pages:
 ```
 
 ### Optional FlareSolverr Proxy Hook & Dialer-Level SSRF Split
-- Sites like Asura Scans occasionally serve Cloudflare Turnstile/JS interstitials (`403 cf-mitigated: challenge`).
+- Some scanlator sites occasionally serve Cloudflare Turnstile/JS interstitials (`403 cf-mitigated: challenge`).
 - `Settings -> Indexers` includes an optional **FlareSolverr URL** (e.g., `http://flaresolverr:8191/v1`).
 - Individual direct scanlator indexers can toggle `use_flaresolverr = true`; when enabled and a direct HTTP request hits a Cloudflare challenge, Chapter City falls back cleanly to FlareSolverr for the page/cookies without bundling Chromium into Chapter City's tiny distroless image.
 - **Dialer-Level SSRF Protection (`internal/netutil`)**: All HTTP clients validate the **resolved destination IP inside `net.Dialer.Control`** (defeating DNS rebinding) using two strictly separated transport profiles:
@@ -56,14 +56,14 @@ pages:
 
 Every torrent/usenet release title and filename on disk runs through a deterministic, table-driven Go parser extracting:
 
-- **Series Title**: stripped of bracketed release groups (`[Asura]`, `(Digital)`), resolution/format tags (`(danke-Empire)`, `(LuCaZ)`, `[CBZ]`, `[Webtoon]`), and chapter/volume suffixes.
+- **Series Title**: stripped of bracketed release groups (`[SampleGroup]`, `(Digital)`), resolution/format tags (`[CBZ]`, `[Webtoon]`), and chapter/volume suffixes.
 - **Volume / Batch Ranges**:
   - Single volume: `Vol. 04`, `v04`, `Volume 4`, `Tome 04`
   - Volume packs / Season packs: `Vol. 01-05`, `v01-v12`, `Volumes 1-10`, `Season 1`, `Complete`, `Batch`
   - Single chapter: `Ch. 124`, `Chapter 124.5`, `c124`, `#124`, `Prologue`, `Extra 1`, `Oneshot`
   - Chapter batches: `Ch. 001-050`, `c001-050`, `Chapters 1-25`
 - **Quality Tier**:
-  - `official_digital_volume` (`Digital`, `Yen Press`, `Seven Seas`, `VIZ`, `Kodansha`, `danke-Empire`, `1r0n`, `LuCaZ`, `Kobo`, `Comixology` + volume)
+  - `official_digital_volume` (`Digital`, `Official`, `Yen Press`, `Seven Seas`, `VIZ`, `Kodansha`, `Kobo`, `Comixology` + volume)
   - `scanlator_volume` (volume pack without official digital markers)
   - `official_digital_chapter` (official simulpub single chapter)
   - `direct_web_chapter` (direct scanlator scrape or single scanlated chapter archive)

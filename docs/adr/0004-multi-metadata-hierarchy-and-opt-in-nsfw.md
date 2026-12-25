@@ -18,7 +18,7 @@ No single public manga database provides everything an *arr manager needs: AniLi
 
 ## Consequences
 
-- **Positive**: Accurate live chapter lists for both manga (MangaDex/MU) and manhwa/webtoons (Asura/Flame/Genz/MU); full user control over content rating.
+- **Positive**: Accurate live chapter lists for both manga (MangaDex/MU) and manhwa/webtoons (Scanlators/MU); full user control over content rating.
 - **Trade-offs**: Requires cross-linking IDs (`anilist_id`, `mangadex_id`, `mangaupdates_id`, `mal_id`) and graceful degradation when one upstream API is temporarily unavailable.
 
 ## Alternatives Considered
