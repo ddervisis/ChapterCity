@@ -36,7 +36,7 @@ var (
 	dashSingleChapterRE = regexp.MustCompile(`(?:^|\s)[-–—]\s*(\d+(?:\.\d+)?)(?:\s|$)`)
 	seasonNumberRE      = regexp.MustCompile(`(?i)\b(?:season|s)\s*(\d+)\b`)
 	completeKeywordRE   = regexp.MustCompile(`(?i)\b(?:complete|batch|omnibus|box\s*set)\b`)
-	officialMarkerRE    = regexp.MustCompile(`(?i)\b(?:digital|yen\s*press|seven\s*seas|viz(?:\s*media)?|kodansha|kobo|comixology|kindle|bookwalker|danke-?empire|1r0n|lucaz|azuki|j-novel|square\s*enix|official)\b`)
+	officialMarkerRE    = regexp.MustCompile(`(?i)\b(?:digital|yen\s*press|seven\s*seas|viz(?:\s*media)?|kodansha|kobo|comixology|kindle|bookwalker|azuki|j-novel|square\s*enix|official)\b`)
 	rawMarkerRE         = regexp.MustCompile(`(?i)\b(?:raws?|jp\s*raw|kr\s*raw|cn\s*raw)\b`)
 	formatNoiseRE       = regexp.MustCompile(`(?i)^(?:cbz|cbr|pdf|epub|zip|rar|digital|hq|web|webtoon|web-dl|manga|manhwa|manhua|ongoing|complete|completed|batch|fixed|v\d+|raw|raws|\d{4}|\d{4}-\d{4})$`)
 	trailingSepRE       = regexp.MustCompile(`[\s\-–—_|.]+$`)

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -181,5 +182,37 @@ func TestDownloadChapterCBZWithRetryAndComicInfo(t *testing.T) {
 	info, err := media.InspectArchive(stageRoot, res.OutputRelPath, media.DefaultArchiveLimits())
 	if err != nil || info.PageCount != 2 || info.ComicInfo == nil || info.ComicInfo.Series != "Starlight Almanac" {
 		t.Fatalf("InspectArchive assembled CBZ = %+v, err=%v", info, err)
+	}
+}
+
+func TestDownloadChapterCBZRejectsBrokenOrHTMLPages(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		// Scanlator CDN returns HTTP 200 with Cloudflare/HTML error page instead of an image.
+		w.Header().Set("Content-Type", "image/jpeg")
+		_, _ = w.Write([]byte("<!DOCTYPE html><html><body>Access denied</body></html>"))
+	}))
+	t.Cleanup(srv.Close)
+
+	stageDir := t.TempDir()
+	stageRoot, err := os.OpenRoot(stageDir)
+	if err != nil {
+		t.Fatalf("OpenRoot: %v", err)
+	}
+	t.Cleanup(func() { _ = stageRoot.Close() })
+
+	_, err = download.ChapterCBZ(t.Context(), download.CBZDownloadRequest{
+		StagingRoot:   stageRoot,
+		OutputRelPath: "bad-job/chapter.cbz",
+		Pages:         []indexer.ChapterPage{{Index: 1, URL: srv.URL + "/page1.jpg"}},
+		PageDelayMS:   0,
+		PublicHTTP:    srv.Client(),
+	})
+	if err == nil || !strings.Contains(err.Error(), "invalid image payload") {
+		t.Fatalf("expected invalid image payload error, got %v", err)
+	}
+	if _, statErr := os.Stat(stageDir + "/bad-job/chapter.cbz"); !os.IsNotExist(statErr) {
+		t.Fatal("broken CBZ must NOT be created when page validation fails")
 	}
 }

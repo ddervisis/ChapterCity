@@ -6,12 +6,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"image"
+	_ "image/gif"
+	"image/jpeg"
+	_ "image/png"
 	"io"
 	"os"
 	"path"
 	"strings"
 
 	"github.com/gen2brain/webp"
+	_ "golang.org/x/image/webp"
+
+	"github.com/ddervisis/ChapterCity/internal/domain"
 )
 
 // PageInput holds one raw image page to pack into a CBZ archive.
@@ -20,10 +26,12 @@ type PageInput struct {
 	Data      []byte
 }
 
-// PackageOptions controls optional WebP transcoding and ComicInfo.xml injection during CBZ assembly.
+// PackageOptions controls optional image transcoding and ComicInfo.xml injection during CBZ assembly.
 type PackageOptions struct {
-	TranscodeWebP bool
-	WebPQuality   int
+	ImageFormat   domain.CBZImageFormat
+	ImageQuality  int
+	TranscodeWebP bool // legacy flag honored when ImageFormat is empty
+	WebPQuality   int  // legacy quality honored when ImageQuality is 0
 	ComicInfo     *ComicInfo
 }
 
@@ -97,31 +105,23 @@ func writeCBZComicInfo(zw *zip.Writer, pageCount int, comicInfo *ComicInfo) erro
 }
 
 func writeCBZPages(zw *zip.Writer, pages []PageInput, opts PackageOptions) error {
-	quality := opts.WebPQuality
-	if quality < 50 || quality > 100 {
-		quality = 85
-	}
+	format, quality := resolvePackageImageSettings(opts)
 
 	for i, page := range pages {
 		ext := strings.ToLower(strings.TrimSpace(page.Extension))
 		if ext == "" {
-			ext = ".jpg"
+			ext = extJPG
 		}
 		if !strings.HasPrefix(ext, ".") {
 			ext = "." + ext
 		}
 
-		data := page.Data
-		if opts.TranscodeWebP && ext != ".webp" {
-			transcoded, err := transcodeImageWebP(data, quality)
-			if err != nil {
-				return fmt.Errorf("transcode page %d to webp: %w", i+1, err)
-			}
-			data = transcoded
-			ext = ".webp"
+		data, outExt, err := maybeTranscodePage(page.Data, ext, i, format, quality)
+		if err != nil {
+			return fmt.Errorf("transcode page %d: %w", i+1, err)
 		}
 
-		entryName := fmt.Sprintf("%04d%s", i+1, ext)
+		entryName := fmt.Sprintf("%04d%s", i+1, outExt)
 		hdr := &zip.FileHeader{
 			Name:   entryName,
 			Method: zip.Store, // Images are already compressed; Store avoids wasted CPU and speeds reader access.
@@ -136,6 +136,70 @@ func writeCBZPages(zw *zip.Writer, pages []PageInput, opts PackageOptions) error
 	}
 
 	return nil
+}
+
+func resolvePackageImageSettings(opts PackageOptions) (domain.CBZImageFormat, int) {
+	format := opts.ImageFormat
+	if format == "" {
+		if opts.TranscodeWebP {
+			format = domain.CBZImageFormatWebP
+		} else {
+			format = domain.CBZImageFormatOriginal
+		}
+	}
+	quality := opts.ImageQuality
+	if quality == 0 {
+		quality = opts.WebPQuality
+	}
+	if quality < 50 || quality > 100 {
+		quality = 85
+	}
+	return format, quality
+}
+
+func maybeTranscodePage(data []byte, ext string, pageIdx int, format domain.CBZImageFormat, quality int) ([]byte, string, error) {
+	switch format {
+	case domain.CBZImageFormatWebP:
+		if ext == extWebP {
+			return data, ext, nil
+		}
+		out, err := transcodeImageWebP(data, quality)
+		if err != nil {
+			return nil, "", err
+		}
+		return out, extWebP, nil
+
+	case domain.CBZImageFormatJPEG, domain.CBZImageFormatJPEGFirst:
+		if format == domain.CBZImageFormatJPEGFirst && pageIdx > 0 {
+			return data, ext, nil
+		}
+		if ext == extJPG || ext == ".jpeg" {
+			return data, extJPG, nil
+		}
+		out, err := transcodeImageJPEG(data, quality)
+		if err != nil {
+			// Gracefully preserve formats stdlib cannot decode (e.g. AVIF / animated WebP) without failing packaging.
+			return data, ext, nil //nolint:nilerr // deliberate fallback to original image bytes when JPEG decode is unsupported.
+		}
+		return out, extJPG, nil
+
+	case domain.CBZImageFormatOriginal:
+		return data, ext, nil
+	default:
+		return data, ext, nil
+	}
+}
+
+func transcodeImageJPEG(raw []byte, quality int) ([]byte, error) {
+	img, _, err := image.Decode(bytes.NewReader(raw))
+	if err != nil {
+		return nil, fmt.Errorf("decode image for jpeg: %w", err)
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: quality}); err != nil {
+		return nil, fmt.Errorf("encode jpeg: %w", err)
+	}
+	return buf.Bytes(), nil
 }
 
 func transcodeImageWebP(raw []byte, quality int) ([]byte, error) {

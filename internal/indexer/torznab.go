@@ -15,7 +15,7 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/netutil"
 )
 
-// TorznabClient implements Client for Torznab (Prowlarr/Jackett/Nyaa) and Newznab (Usenet) feeds.
+// TorznabClient implements Client for Torznab (Prowlarr/Jackett) and Newznab (Usenet) feeds.
 type TorznabClient struct {
 	ID            string
 	Name          string

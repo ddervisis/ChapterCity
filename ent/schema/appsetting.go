@@ -51,6 +51,12 @@ func (AppSetting) Fields() []ent.Field {
 			Default(domain.DefaultChapterNamingTemplate),
 		field.String("default_volume_template").
 			Default(domain.DefaultVolumeNamingTemplate),
+		field.String("cbz_image_format").
+			Default(string(domain.CBZImageFormatOriginal)),
+		field.Int("cbz_image_quality").
+			Default(85).
+			Min(50).
+			Max(100),
 		field.Int("backup_interval_days").
 			Default(7).
 			Positive(),

@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"path"
 	"strings"
 	"time"
 
+	"github.com/ddervisis/ChapterCity/internal/domain"
 	"github.com/ddervisis/ChapterCity/internal/indexer"
 	"github.com/ddervisis/ChapterCity/internal/media"
 	"github.com/ddervisis/ChapterCity/internal/netutil"
@@ -34,11 +34,14 @@ type CBZDownloadRequest struct {
 	OutputRelPath string // e.g. "<trackedID>/chapter.cbz" inside StagingRoot
 	Pages         []indexer.ChapterPage
 	PageDelayMS   int
+	ImageFormat   domain.CBZImageFormat
+	ImageQuality  int
 	TranscodeWebP bool
 	WebPQuality   int
 	ComicInfo     *media.ComicInfo
 	PublicHTTP    *http.Client
 	OnProgress    func(done, total int)
+	OnStage       func(stage string)
 }
 
 // CBZDownloadResult summarizes the assembled CBZ inside StagingRoot.
@@ -79,6 +82,8 @@ func ChapterCBZ(ctx context.Context, req CBZDownloadRequest) (*CBZDownloadResult
 	}
 
 	err = media.PackageCBZ(req.StagingRoot, cleanOut, pageInputs, media.PackageOptions{
+		ImageFormat:   req.ImageFormat,
+		ImageQuality:  req.ImageQuality,
 		TranscodeWebP: req.TranscodeWebP,
 		WebPQuality:   req.WebPQuality,
 		ComicInfo:     req.ComicInfo,
@@ -87,18 +92,26 @@ func ChapterCBZ(ctx context.Context, req CBZDownloadRequest) (*CBZDownloadResult
 		return nil, fmt.Errorf("package downloaded cbz: %w", err)
 	}
 
+	// Post-packaging sanity check: confirm the assembled CBZ opens cleanly and contains every valid image page.
+	if req.OnStage != nil {
+		req.OnStage("Verifying CBZ integrity…")
+	}
+	info, err := media.InspectArchive(req.StagingRoot, cleanOut, media.DefaultArchiveLimits())
+	if err != nil || info.PageCount == 0 || info.PageCount != len(pageInputs) {
+		_ = req.StagingRoot.Remove(cleanOut)
+		if err != nil {
+			return nil, fmt.Errorf("verify assembled cbz: %w", err)
+		}
+		return nil, fmt.Errorf("assembled cbz failed sanity check: found %d image page(s), expected %d", info.PageCount, len(pageInputs))
+	}
+
 	// Clean up per-page staging cache after successful CBZ packaging.
 	_ = removeDirContentsRoot(req.StagingRoot, pagesDir)
 
-	stat, err := req.StagingRoot.Stat(cleanOut)
-	if err != nil {
-		return nil, fmt.Errorf("stat assembled cbz: %w", err)
-	}
-
 	return &CBZDownloadResult{
 		OutputRelPath: cleanOut,
-		PageCount:     len(pageInputs),
-		SizeBytes:     stat.Size(),
+		PageCount:     info.PageCount,
+		SizeBytes:     info.SizeBytes,
 	}, nil
 }
 
@@ -132,12 +145,18 @@ func downloadAllPages(ctx context.Context, client *http.Client, req CBZDownloadR
 }
 
 func fetchOrResumePage(ctx context.Context, client *http.Client, root *os.Root, pagesDir string, idx int, page indexer.ChapterPage) ([]byte, string, error) {
-	// Check if a previously downloaded page file already exists for resume.
+	// Check if a previously downloaded page file already exists for resume, validating integrity before reuse.
 	for _, ext := range []string{extWebP, extJPG, extPNG, extGIF, extAVIF} {
 		candidate := path.Join(pagesDir, fmt.Sprintf("%04d%s", idx, ext))
-		if data, err := readFileRoot(root, candidate); err == nil && len(data) > 0 {
-			return data, ext, nil
+		data, err := readFileRoot(root, candidate)
+		if err != nil || len(data) == 0 {
+			continue
 		}
+		if validExt, vErr := media.ValidateImageBytes(data); vErr == nil {
+			return data, validExt, nil
+		}
+		// Corrupt or non-image cached file from an interrupted attempt: remove and re-fetch.
+		_ = root.Remove(candidate)
 	}
 
 	var lastErr error
@@ -196,41 +215,11 @@ func fetchSinglePage(ctx context.Context, client *http.Client, page indexer.Chap
 		return nil, "", fmt.Errorf("image exceeds %d byte cap", maxPageImageBytes)
 	}
 
-	ext := detectImageExt(resp.Header.Get("Content-Type"), page.URL)
+	ext, err := media.ValidateImageBytes(data)
+	if err != nil {
+		return nil, "", fmt.Errorf("invalid image payload: %w", err)
+	}
 	return data, ext, nil
-}
-
-func detectImageExt(contentType, rawURL string) string {
-	ct := strings.ToLower(strings.TrimSpace(contentType))
-	switch {
-	case strings.Contains(ct, "webp"):
-		return extWebP
-	case strings.Contains(ct, "png"):
-		return extPNG
-	case strings.Contains(ct, "gif"):
-		return extGIF
-	case strings.Contains(ct, "avif"):
-		return extAVIF
-	case strings.Contains(ct, "jpeg"), strings.Contains(ct, "jpg"):
-		return extJPG
-	}
-
-	if u, err := url.Parse(rawURL); err == nil {
-		switch strings.ToLower(path.Ext(u.Path)) {
-		case extWebP:
-			return extWebP
-		case extPNG:
-			return extPNG
-		case extGIF:
-			return extGIF
-		case extAVIF:
-			return extAVIF
-		case extJPG, ".jpeg":
-			return extJPG
-		}
-	}
-
-	return extJPG
 }
 
 func readFileRoot(root *os.Root, rel string) ([]byte, error) {

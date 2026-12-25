@@ -393,3 +393,28 @@ func ValidateHTTPURL(raw string) error {
 
 	return nil
 }
+
+// CBZImageFormat controls image transcoding when Chapter City packages direct chapter downloads into .cbz archives.
+type CBZImageFormat string
+
+// Supported CBZ image packaging formats.
+const (
+	CBZImageFormatOriginal  CBZImageFormat = "original"
+	CBZImageFormatJPEGFirst CBZImageFormat = "jpeg_first"
+	CBZImageFormatJPEG      CBZImageFormat = "jpeg"
+	CBZImageFormatWebP      CBZImageFormat = "webp"
+)
+
+// ParseCBZImageFormat normalizes a CBZ image format string, defaulting to CBZImageFormatOriginal.
+func ParseCBZImageFormat(raw string) CBZImageFormat {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case string(CBZImageFormatJPEGFirst):
+		return CBZImageFormatJPEGFirst
+	case string(CBZImageFormatJPEG):
+		return CBZImageFormatJPEG
+	case string(CBZImageFormatWebP):
+		return CBZImageFormatWebP
+	default:
+		return CBZImageFormatOriginal
+	}
+}
