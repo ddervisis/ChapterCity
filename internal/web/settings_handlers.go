@@ -58,10 +58,6 @@ func loadLibraryViews(ctx context.Context, libSvc LibraryService) ([]view.Librar
 			QualityProfileName:   l.QualityProfileName,
 			ReleaseProfileID:     rpID,
 			ReleaseProfileName:   l.ReleaseProfileName,
-			NamingTemplate:       l.Entity.NamingTemplate,
-			VolumeNamingTemplate: l.Entity.VolumeNamingTemplate,
-			TranscodeWebP:        l.Entity.TranscodeWebp,
-			WebPQuality:          l.Entity.WebpQuality,
 			WriteSidecarMetadata: l.Entity.WriteSidecarMetadata,
 			SeriesCount:          l.SeriesCount,
 			RootPathAccessible:   l.RootPathAccessible,
@@ -119,16 +115,11 @@ func parseLibraryForm(c echo.Context) (library.CreateInput, string) {
 		return library.CreateInput{}, "Valid default quality profile is required."
 	}
 
-	webpQ, _ := strconv.Atoi(strings.TrimSpace(c.FormValue("webp_quality")))
 	return library.CreateInput{
 		Name:                  c.FormValue("name"),
 		RootPath:              c.FormValue("root_path"),
 		DefaultQualityProfile: qpID,
 		DefaultReleaseProfile: parseOptionalUUID(c.FormValue("default_release_profile_id")),
-		NamingTemplate:        c.FormValue("naming_template"),
-		VolumeNamingTemplate:  c.FormValue("volume_naming_template"),
-		TranscodeWebP:         c.FormValue("transcode_webp") == boolTrue,
-		WebPQuality:           webpQ,
 		WriteSidecarMetadata:  c.FormValue("write_sidecar_metadata") == boolTrue,
 	}, ""
 }

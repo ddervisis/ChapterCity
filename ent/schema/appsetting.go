@@ -59,9 +59,6 @@ func (AppSetting) Fields() []ent.Field {
 			Default(85).
 			Min(50).
 			Max(100),
-		field.Int("backup_interval_days").
-			Default(7).
-			Positive(),
 		field.Int("backup_retention_count").
 			Default(10).
 			Positive(),
