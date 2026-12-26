@@ -146,13 +146,17 @@ type TaskQueueService interface {
 type AcquisitionService interface {
 	GetGlobalSettings(ctx context.Context) (acquisition.GlobalSettings, error)
 	UpdateGlobalSettings(ctx context.Context, in acquisition.GlobalSettings) error
-	TestFlareSolverr(ctx context.Context) error
+	TestFlareSolverr(ctx context.Context, rawURL string) error
+	TestBrowserCDP(ctx context.Context, rawURL string) error
 	ReloadDefinitions() error
 	ListDefinitions() []scanlator.LoadedDefinition
 	GetDefinition(id string) (scanlator.LoadedDefinition, bool)
 	SaveCustomDefinition(rawYAML []byte) (scanlator.Definition, error)
 	DeleteCustomDefinition(id string) error
 	SyncDefinitions(ctx context.Context) (*scanlator.SyncResult, error)
+	GetManifestSelection() (scanlator.SelectionConfig, error)
+	BrowseManifest(ctx context.Context) (acquisition.ManifestCatalog, error)
+	SaveManifestSelectionAndSync(ctx context.Context, selectedIDs []string, autoEnable bool) (*scanlator.SyncResult, int, error)
 	TestDefinition(ctx context.Context, defID, sampleQuery string) (scanlator.TestReport, error)
 	TestDefinitionWithProgress(ctx context.Context, defID, sampleQuery string, onProgress func(step string, partial scanlator.TestReport)) (scanlator.TestReport, error)
 	ListIndexers(ctx context.Context) ([]acquisition.IndexerSummary, error)
@@ -161,6 +165,7 @@ type AcquisitionService interface {
 	DeleteIndexer(ctx context.Context, id uuid.UUID) error
 	TestIndexer(ctx context.Context, id uuid.UUID) error
 	InteractiveSearch(ctx context.Context, req acquisition.SearchRequest) (*acquisition.SearchResponse, error)
+	InteractiveSearchWithProgress(ctx context.Context, req acquisition.SearchRequest, onProgress func(acquisition.SearchProgressSnapshot)) (*acquisition.SearchResponse, error)
 	GrabRelease(ctx context.Context, in acquisition.GrabInput) error
 	ListDownloadClients(ctx context.Context) ([]acquisition.DownloadClientSummary, error)
 	CreateDownloadClient(ctx context.Context, in acquisition.DownloadClientInput) (*ent.DownloadClient, error)

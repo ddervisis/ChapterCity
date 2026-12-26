@@ -2,18 +2,22 @@ package pages
 
 import (
 	"fmt"
+	"net/url"
+	"strings"
 
 	"github.com/ddervisis/ChapterCity/web/templates/components"
 	"github.com/ddervisis/ChapterCity/web/templates/layouts"
 	"github.com/ddervisis/ChapterCity/web/templates/view"
 )
 
-// IndexersPage renders Settings -> Indexers (/settings/indexers) with global FlareSolverr & Manifest Sync,
-// configured Torznab/Newznab/MangaDex/YAML Indexers, and the 3-tier YAML Scanlator Definition editor & Test Scraper.
+// IndexersPage renders Settings -> Indexers (/settings/indexers) with Browser/FlareSolverr proxies,
+// Source Manifest sync, configured indexers, and the 2-tier YAML Scanlator Definition editor & Test Scraper.
 templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 	@layouts.AppShell(meta) {
-		<div class="surface flex flex-wrap items-center gap-2 border-b-2 border-ink bg-paper-soft px-4 py-2 md:px-6" role="toolbar" aria-label="Indexer settings actions">
+		<form id="indexers-global-form" method="post" action="/settings/indexers/global" class="hidden"></form>
+		<div class="surface sticky top-16 z-30 flex flex-wrap items-center gap-2 border-b-2 border-ink bg-paper-soft px-4 py-2 md:px-6" role="toolbar" aria-label="Indexer settings actions">
 			@components.SettingsAdvancedToggle(meta.ShowAdvanced, "/settings/indexers")
+			@components.SettingsSaveButton("indexers-global-form", false)
 		</div>
 		<section class="flex w-full flex-col gap-6 p-4 md:p-6">
 			<div class="surface flex flex-wrap items-center justify-between gap-4 rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
@@ -21,7 +25,7 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 					<p class="eyebrow text-ink">Settings</p>
 					<h1 class="mt-1 font-display text-3xl font-black text-ink">Indexers &amp; YAML Scanlator Sources</h1>
 					<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
-						Connect Torznab/Newznab indexers (Prowlarr, Jackett), MangaDex API, or hot-reloadable YAML scanlator definitions stored under <code class="font-mono">/config/sources/</code>.
+						Connect torrent or Usenet indexers (Prowlarr, Jackett), MangaDex, or scanlator sources from <code class="font-mono">/config/sources/</code>.
 					</p>
 				</div>
 				<div class="flex flex-wrap items-center gap-2">
@@ -33,64 +37,110 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 					</button>
 				</div>
 			</div>
-			<section class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
-				<h2 class="font-display text-lg font-black text-ink">
-					if meta.ShowAdvanced {
-						FlareSolverr &amp; Remote YAML Definition Sync
-					} else {
-						FlareSolverr Proxy
-					}
-				</h2>
-				<form method="post" action="/settings/indexers/global" class="mt-3 grid gap-4 md:grid-cols-2">
-					<div class={ "flex flex-col gap-1.5", templ.KV("md:col-span-2", !meta.ShowAdvanced) }>
-						<label class="font-display text-xs font-extrabold text-ink uppercase" for="flaresolverr-url">FlareSolverr URL (Optional)</label>
-						<input
-							id="flaresolverr-url"
-							name="flaresolverr_url"
-							type="url"
-							value={ data.FlareSolverrURL }
-							placeholder="http://flaresolverr:8191/v1"
-							class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"
-						/>
-						<p class="text-[11px] font-semibold text-muted">Used when a direct YAML scanlator enables Cloudflare fallback.</p>
-					</div>
-					if meta.ShowAdvanced {
-						<div class="flex flex-col gap-1.5">
-							<label class="flex items-center gap-2 font-display text-xs font-extrabold text-ink uppercase" for="source-manifest-url">
-								<span>Remote Definition Manifest URL (Optional)</span>
-								@components.AdvancedBadge()
-							</label>
-							<input
-								id="source-manifest-url"
-								name="source_manifest_url"
-								type="url"
-								value={ data.SourceManifestURL }
-								placeholder="https://definitions.example/manifest.json"
-								class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"
-							/>
-							<p class="text-[11px] font-semibold text-muted">Verified remote source list synced into <code class="font-mono">/config/sources/synced/</code>.</p>
+			<div
+				class="grid gap-6 md:grid-cols-2"
+				hx-post="/settings/indexers/dirty"
+				hx-include="[form='indexers-global-form']"
+				hx-trigger="input changed delay:150ms, change, fs-browser-applied from:body"
+				hx-target="#settings-save-btn"
+				hx-swap="outerHTML"
+				hx-disinherit="*"
+			>
+				<section class="surface flex flex-col justify-between gap-4 rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
+					<div>
+						<h2 class="font-display text-lg font-black text-ink">Browser &amp; Cloudflare Proxies</h2>
+						<div class="mt-3 flex flex-col gap-3">
+							<div class="flex flex-col gap-1.5">
+								<label class="font-display text-xs font-extrabold text-ink uppercase" for="flaresolverr-url">FlareSolverr URL (Optional)</label>
+								<div class="flex items-center gap-2">
+									<input
+										id="flaresolverr-url"
+										form="indexers-global-form"
+										name="flaresolverr_url"
+										type="url"
+										value={ data.FlareSolverrURL }
+										placeholder="http://flaresolverr:8191/v1"
+										class="h-10 min-w-0 flex-1 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"
+									/>
+									@ProxyTestButton("flaresolverr-test-btn", "/settings/indexers/flaresolverr/test", "#flaresolverr-url", isValidProxyURL(data.FlareSolverrURL), false)
+								</div>
+								<p class="text-[11px] font-semibold text-muted">Helps bypass Cloudflare security checks on protected sites.</p>
+							</div>
+							<div class="flex flex-col gap-1.5">
+								<label class="font-display text-xs font-extrabold text-ink uppercase" for="browser-cdp-url">Headless Browser URL (Optional)</label>
+								<div class="flex items-center gap-2">
+									<input
+										id="browser-cdp-url"
+										form="indexers-global-form"
+										name="browser_cdp_url"
+										type="url"
+										value={ data.BrowserCDPURL }
+										placeholder="http://browser:9222"
+										class="h-10 min-w-0 flex-1 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"
+									/>
+									@ProxyTestButton("browser-cdp-test-btn", "/settings/indexers/browser/test", "#browser-cdp-url", isValidProxyURL(data.BrowserCDPURL), false)
+								</div>
+								<p class="text-[11px] font-semibold text-muted">Used for sites that require a real browser to load chapters and pages (e.g. <code class="font-mono">chromedp/headless-shell</code>).</p>
+							</div>
 						</div>
-					}
-					<div class="flex flex-wrap items-center gap-2 md:col-span-2">
-						<button type="submit" class="cap min-h-9 bg-leaf px-4 text-xs text-ink">Save Global Settings</button>
-						if data.FlareSolverrURL != "" {
+					</div>
+				</section>
+				<section class="surface flex flex-col justify-between gap-4 rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
+					<div>
+						<h2 class="font-display text-lg font-black text-ink">Source Manifest</h2>
+						<div class="mt-3 flex flex-col gap-1.5">
+							<label class="font-display text-xs font-extrabold text-ink uppercase" for="source-manifest-url">
+								Source Manifest URL or Local Path (Optional)
+							</label>
+							<div class="flex items-center gap-2">
+								<input
+									id="source-manifest-url"
+									form="indexers-global-form"
+									name="source_manifest_url"
+									type="text"
+									value={ data.SourceManifestURL }
+									placeholder="https://definitions.example/manifest.json or /scanlators/manifest.json"
+									class="h-10 min-w-0 flex-1 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"
+								/>
+								<input
+									type="button"
+									value="Browse"
+									popovertarget="fs-browser-dialog"
+									hx-get="/settings/fs-browse?target=source-manifest-url"
+									hx-include="#source-manifest-url"
+									hx-target="#fs-browser-body"
+									hx-swap="innerHTML"
+									class="cap min-h-10 shrink-0 cursor-pointer bg-paper-soft px-3.5 text-xs text-ink hover:bg-powder-soft"
+								/>
+							</div>
+							<p class="text-[11px] font-semibold text-muted">
+								Web link or local file listing verified scanlator sources to download and keep up to date.
+								if data.ManifestFilterEnabled {
+									<span class="font-bold text-ink">{ fmt.Sprintf(" (%d source(s) selected)", data.ManifestSelectedCount) }</span>
+								}
+							</p>
+						</div>
+					</div>
+					if data.SourceManifestURL != "" {
+						<div class="flex flex-wrap items-center gap-2 border-t-2 border-line pt-3">
 							<button
 								type="button"
-								hx-post="/settings/indexers/flaresolverr/test"
-								hx-swap="none"
-								class="cap min-h-9 bg-paper px-4 text-xs text-ink hover:bg-powder-soft"
+								popovertarget="manifest-sources-dialog"
+								hx-get="/settings/indexers/manifest/sources"
+								hx-target="#manifest-sources-body"
+								hx-swap="innerHTML"
+								hx-indicator="#manifest-sources-loading"
+								class="cap min-h-9 bg-butter-soft px-4 text-xs text-ink"
 							>
-								Test FlareSolverr
+								Choose Sources
 							</button>
-						}
-						if meta.ShowAdvanced && data.SourceManifestURL != "" {
-							<button type="submit" formaction="/settings/indexers/sync" class="cap min-h-9 bg-paper px-4 text-xs text-ink hover:bg-powder-soft">
+							<button type="submit" form="indexers-global-form" formaction="/settings/indexers/sync" class="cap min-h-9 bg-paper px-4 text-xs text-ink hover:bg-powder-soft">
 								Sync Definitions Now
 							</button>
-						}
-					</div>
-				</form>
-			</section>
+						</div>
+					}
+				</section>
+			</div>
 			<section class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
 				<h2 class="border-b-2 border-line pb-3 font-display text-xl font-black text-ink">Configured Indexers ({ fmt.Sprintf("%d", len(data.Indexers)) })</h2>
 				if len(data.Indexers) == 0 {
@@ -125,7 +175,11 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 												<span>yaml:{ idx.DefinitionID }</span>
 											}
 											if idx.BaseURL != "" {
-												<span class="block text-muted">{ idx.BaseURL }</span>
+												if isHTTPURL(idx.BaseURL) {
+													<a href={ templ.SafeURL(idx.BaseURL) } target="_blank" rel="noopener noreferrer" class="block text-muted underline decoration-line hover:text-ink">{ idx.BaseURL }</a>
+												} else {
+													<span class="block text-muted">{ idx.BaseURL }</span>
+												}
 											}
 										</td>
 										<td class="px-3 py-2.5 whitespace-nowrap">
@@ -179,7 +233,7 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 					<div>
 						<h2 class="font-display text-xl font-black text-ink">YAML Scanlator Definitions ({ fmt.Sprintf("%d", len(data.Definitions)) })</h2>
 						<p class="mt-0.5 text-xs font-semibold text-muted">
-							Precedence: <strong>Custom</strong> (<code class="font-mono">/config/sources/custom/</code>) &gt; <strong>Synced</strong> &gt; <strong>Embedded Examples</strong>. Edits hot-reload without restarting.
+							<strong>Custom</strong> definitions take priority over <strong>Synced</strong> ones. Changes apply immediately without restarting.
 						</p>
 					</div>
 					<form method="post" action="/settings/indexers/reload">
@@ -188,23 +242,44 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 						</button>
 					</form>
 				</div>
-				<div class="mt-4 grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-					for _, def := range data.Definitions {
-						<article class="flex flex-col justify-between gap-3 rounded-2xl border-2 border-ink bg-paper p-4">
-							<div>
-								<div class="flex items-start justify-between gap-2">
-									<h3 class="font-display text-base font-black text-ink">{ def.Name }</h3>
-									<span class={ defTierBadgeClass(def.Tier) }>{ def.Tier }</span>
+				if len(data.Definitions) == 0 {
+					<div class="mt-4 flex flex-col items-center gap-3 rounded-xl border-2 border-dashed border-line bg-paper p-8 text-center">
+						<p class="font-display text-base font-black text-ink">No YAML scanlator definitions loaded</p>
+						<p class="max-w-md text-xs font-semibold text-muted">
+							Configure a Remote Definition Manifest URL or local path above and click <strong>Choose Sources</strong>, or add your own custom YAML definition.
+						</p>
+						<button type="button" popovertarget="new-yaml-dialog" class="cap mt-1 min-h-9 bg-paper-soft px-4 text-xs text-ink hover:bg-butter-soft">
+							+ New Custom YAML
+						</button>
+					</div>
+				} else {
+					<div class="mt-4 grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+						for _, def := range data.Definitions {
+							<article class="flex flex-col justify-between gap-3 rounded-2xl border-2 border-ink bg-paper p-4">
+								<div>
+									<div class="flex items-start justify-between gap-2">
+										<h3 class="font-display text-base font-black text-ink">{ def.Name }</h3>
+										<span class={ defTierBadgeClass(def.Tier) }>{ def.Tier }</span>
+									</div>
+									<p class="mt-1 font-mono text-[11px] font-semibold break-all text-muted">
+										<span>{ def.ID }</span>
+										if def.BaseURL != "" {
+											<span> · </span>
+											if isHTTPURL(def.BaseURL) {
+												<a href={ templ.SafeURL(def.BaseURL) } target="_blank" rel="noopener noreferrer" class="underline decoration-line hover:text-ink">{ def.BaseURL }</a>
+											} else {
+												<span>{ def.BaseURL }</span>
+											}
+										}
+									</p>
+									<div class="mt-2 flex flex-wrap gap-1.5 text-[11px]">
+										<span class="chip">preset: { def.Preset }</span>
+										<span class="chip uppercase">{ def.Language }</span>
+										<span class="chip tabular-nums">{ fmt.Sprintf("%dms", def.RateLimitMS) }</span>
+									</div>
 								</div>
-								<p class="mt-1 font-mono text-[11px] font-semibold break-all text-muted">{ def.ID } · { def.BaseURL }</p>
-								<div class="mt-2 flex flex-wrap gap-1.5 text-[11px]">
-									<span class="chip">preset: { def.Preset }</span>
-									<span class="chip uppercase">{ def.Language }</span>
-									<span class="chip tabular-nums">{ fmt.Sprintf("%dms", def.RateLimitMS) }</span>
-								</div>
-							</div>
-							<div class="flex flex-wrap items-center gap-1.5 border-t border-line pt-3">
-								if !def.HasIndexer && def.Tier != "embedded" {
+								<div class="flex flex-wrap items-center gap-1.5 border-t border-line pt-3">
+									if !def.HasIndexer {
 									<form method="post" action="/settings/indexers" class="inline-block">
 										<input type="hidden" name="name" value={ def.Name }/>
 										<input type="hidden" name="kind" value="direct_yaml"/>
@@ -264,6 +339,7 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 						</div>
 					}
 				</div>
+				}
 			</section>
 			@addIndexerPickerDialog()
 			@indexerFormModal("add-idx-torznab", "Add Torznab Indexer", "/settings/indexers", view.IndexerRowView{
@@ -315,6 +391,25 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 					</div>
 				</form>
 			</div>
+			<div id="manifest-sources-dialog" popover="auto" class="site-dialog surface w-[min(44rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg" role="dialog" aria-label="Choose Remote Manifest Sources">
+				<h2 class="border-b-2 border-line pb-3 font-display text-xl font-black text-ink">Choose Sources</h2>
+				<p class="mt-2 text-xs font-semibold text-muted">
+					Choose which scanlator sources to download and keep up to date. Unchecked synced sources will be removed without affecting your custom edits.
+				</p>
+				<div id="manifest-sources-loading" class="htmx-indicator--flex mt-4 items-center gap-2 rounded-xl border-2 border-ink bg-powder-soft px-3.5 py-2.5 text-xs font-extrabold text-ink" role="status">
+					<svg class="spinner size-4 shrink-0 text-ink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true">
+						<circle cx="12" cy="12" r="9" opacity="0.25"></circle>
+						<path d="M12 3a9 9 0 0 1 9 9" stroke-linecap="round"></path>
+					</svg>
+					<span>Loading remote manifest…</span>
+				</div>
+				<div id="manifest-sources-body" class="mt-4">
+					<div class="flex justify-end border-t-2 border-line pt-4">
+						<button type="button" popovertarget="manifest-sources-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
+					</div>
+				</div>
+			</div>
+			@components.FileBrowserDialog()
 		</section>
 	}
 }
@@ -456,6 +551,99 @@ templ ScraperTestFragment(r view.ScraperTestView) {
 	</div>
 }
 
+// ManifestSourcesFragment renders the HTMX Remote Definition Manifest source picker inside #manifest-sources-dialog.
+templ ManifestSourcesFragment(v view.ManifestSourcesView) {
+	if v.Error != "" {
+		<div class="rounded-xl border-2 border-ink bg-candy-soft p-4 text-xs font-bold text-danger">
+			Failed to load remote manifest: { v.Error }
+		</div>
+		<div class="mt-4 flex items-center justify-end gap-2 border-t-2 border-line pt-4">
+			<button
+				type="button"
+				hx-get="/settings/indexers/manifest/sources"
+				hx-target="#manifest-sources-body"
+				hx-swap="innerHTML"
+				hx-indicator="#manifest-sources-loading"
+				class="cap min-h-9 bg-butter-soft px-4 text-xs text-ink"
+			>
+				Retry
+			</button>
+			<button type="button" popovertarget="manifest-sources-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
+		</div>
+	} else if len(v.Items) == 0 {
+		<div class="rounded-xl border-2 border-dashed border-line bg-paper p-6 text-center text-xs font-semibold text-muted">
+			The remote manifest does not list any definitions.
+		</div>
+		<div class="mt-4 flex justify-end border-t-2 border-line pt-4">
+			<button type="button" popovertarget="manifest-sources-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
+		</div>
+	} else {
+		<form method="post" action="/settings/indexers/manifest/selection" class="flex flex-col gap-4">
+			<div class="max-h-[52vh] space-y-2 overflow-y-auto pr-1">
+				for _, item := range v.Items {
+					<label class="flex cursor-pointer items-start gap-3 rounded-xl border-2 border-ink bg-paper p-3.5 transition-colors hover:bg-powder-soft">
+						<input
+							type="checkbox"
+							name="definition_id"
+							value={ item.ID }
+							checked?={ item.Selected }
+							class="mt-0.5 size-4 shrink-0 accent-ink"
+						/>
+						<div class="min-w-0 flex-1">
+							<div class="flex flex-wrap items-center gap-1.5">
+								<span class="font-display text-sm font-black text-ink">{ item.Name }</span>
+								if item.Language != "" {
+									<span class="chip uppercase">{ item.Language }</span>
+								}
+								if item.Preset != "" {
+									<span class="chip">{ item.Preset }</span>
+								}
+								if item.NSFW {
+									<span class="rounded-full border border-ink bg-candy-soft px-2 py-0.5 font-display text-[10px] font-black text-danger uppercase">NSFW</span>
+								}
+								if item.HasIndexer {
+									<span class="rounded-full border border-ink bg-leaf-soft px-2 py-0.5 font-display text-[10px] font-black text-ink">Indexer Active</span>
+								} else if item.HasCustom {
+									<span class="rounded-full border border-ink bg-butter-soft px-2 py-0.5 font-display text-[10px] font-black text-ink">Custom Override</span>
+								} else if item.Synced {
+									<span class="rounded-full border border-ink bg-powder-soft px-2 py-0.5 font-display text-[10px] font-black text-ink">Synced</span>
+								}
+							</div>
+							<p class="mt-0.5 font-mono text-[11px] font-semibold break-all text-muted">
+								<span>{ item.ID }</span>
+								if item.BaseURL != "" {
+									<span> · </span>
+									if isHTTPURL(item.BaseURL) {
+										<a href={ templ.SafeURL(item.BaseURL) } target="_blank" rel="noopener noreferrer" class="underline decoration-line hover:text-ink">{ item.BaseURL }</a>
+									} else {
+										<span>{ item.BaseURL }</span>
+									}
+								}
+								if item.Version != "" {
+									<span> · v{ item.Version }</span>
+								}
+							</p>
+							if item.Description != "" {
+								<p class="mt-1 text-xs font-semibold text-ink-soft">{ item.Description }</p>
+							}
+						</div>
+					</label>
+				}
+			</div>
+			<div class="flex flex-wrap items-center justify-between gap-3 border-t-2 border-line pt-4">
+				<label class="flex cursor-pointer items-center gap-2 text-xs font-bold text-ink">
+					<input type="checkbox" name="auto_enable" value="true" class="size-4 accent-ink"/>
+					<span>Auto-enable selected as Indexers</span>
+				</label>
+				<div class="flex items-center gap-2">
+					<button type="button" popovertarget="manifest-sources-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
+					<button type="submit" class="cap min-h-9 bg-leaf px-5 text-xs text-ink">Save &amp; Sync Selected</button>
+				</div>
+			</div>
+		</form>
+	}
+}
+
 templ indexerFormModal(id, title, action string, idx view.IndexerRowView, defs []view.YAMLDefinitionView, isEdit bool, backTarget string, showAdvanced bool) {
 	<div id={ id } popover="auto" class={ "site-dialog surface w-[min(36rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg", templ.KV("type-form-dialog", backTarget != "") } role="dialog" aria-label={ title }>
 		<div class="border-b-2 border-line pb-3">
@@ -472,7 +660,7 @@ templ indexerFormModal(id, title, action string, idx view.IndexerRowView, defs [
 				<div class="flex flex-col gap-1">
 					<label class="font-display text-xs font-extrabold text-ink uppercase">API Base URL</label>
 					<input name="base_url" type="url" required value={ idx.BaseURL } placeholder={ indexerURLPlaceholder(idx.Kind) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
-					<p class="text-[11px] font-semibold text-muted">Full indexer endpoint URL (from Prowlarr, Jackett, or your Usenet provider).</p>
+					<p class="text-[11px] font-semibold text-muted">Indexer API URL from Prowlarr, Jackett, or your Usenet provider.</p>
 				</div>
 				<div class="grid gap-3 sm:grid-cols-2">
 					<div class="flex flex-col gap-1">
@@ -503,7 +691,21 @@ templ indexerFormModal(id, title, action string, idx view.IndexerRowView, defs [
 					</select>
 					<p class="text-[11px] font-semibold text-muted">Loaded from <code class="font-mono">/config/sources/</code> (create custom files via + New Custom YAML).</p>
 				</div>
-				if showAdvanced {
+				if def, ok := findYAMLDef(defs, idx.DefinitionID); isEdit && ok && len(def.Mirrors) > 0 {
+					<div class="flex flex-col gap-1">
+						<label class="font-display text-xs font-extrabold text-ink uppercase">Active Domain / Mirror</label>
+						<select name="base_url" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink">
+							<option value="" selected?={ idx.BaseURL == "" || strings.EqualFold(idx.BaseURL, def.BaseURL) }>{ def.BaseURL } (Default)</option>
+							for _, m := range def.Mirrors {
+								<option value={ m } selected?={ strings.EqualFold(idx.BaseURL, m) }>{ m }</option>
+							}
+							if idx.BaseURL != "" && !strings.EqualFold(idx.BaseURL, def.BaseURL) && !hasMirrorOption(def.Mirrors, idx.BaseURL) {
+								<option value={ idx.BaseURL } selected>{ idx.BaseURL } (Custom)</option>
+							}
+						</select>
+						<p class="text-[11px] font-semibold text-muted">Switch domains if one mirror is down. Other listed mirrors act as automatic failover.</p>
+					</div>
+				} else if showAdvanced {
 					<div class="flex flex-col gap-1">
 						<label class="flex items-center gap-2 font-display text-xs font-extrabold text-ink uppercase">
 							<span>Mirror URL Override (Optional)</span>
@@ -632,6 +834,82 @@ func apiKeyPlaceholder(hasKey bool) string {
 	}
 
 	return "Optional API key"
+}
+
+// ProxyTestButton renders an inline Test button for FlareSolverr or Headless Browser (CDP),
+// disabled whenever the textbox does not hold a valid http(s) URL.
+templ ProxyTestButton(id, postURL, includeSel string, enabled, oob bool) {
+	if enabled {
+		<button
+			id={ id }
+			type="button"
+			hx-post={ postURL }
+			hx-include={ includeSel }
+			hx-swap="none"
+			if oob {
+				hx-swap-oob="outerHTML"
+			}
+			class="cap min-h-10 shrink-0 bg-paper-soft px-3.5 text-xs text-ink hover:bg-powder-soft"
+		>
+			Test
+		</button>
+	} else {
+		<button
+			id={ id }
+			type="button"
+			disabled
+			aria-disabled="true"
+			if oob {
+				hx-swap-oob="outerHTML"
+			}
+			class="cap min-h-10 shrink-0 cursor-not-allowed bg-paper-deep px-3.5 text-xs text-muted opacity-70"
+		>
+			Test
+		</button>
+	}
+}
+
+// IndexersDirtyFragment swaps the sticky Save button plus OOB-updates inline FlareSolverr/CDP Test button enabled states.
+templ IndexersDirtyFragment(dirty, flareValid, cdpValid bool) {
+	@components.SettingsSaveButton("indexers-global-form", dirty)
+	@ProxyTestButton("flaresolverr-test-btn", "/settings/indexers/flaresolverr/test", "#flaresolverr-url", flareValid, true)
+	@ProxyTestButton("browser-cdp-test-btn", "/settings/indexers/browser/test", "#browser-cdp-url", cdpValid, true)
+}
+
+func isValidProxyURL(raw string) bool {
+	s := strings.TrimSpace(raw)
+	if s == "" || strings.ContainsAny(s, " \t\r\n") {
+		return false
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	return (scheme == "http" || scheme == "https") && u.Host != ""
+}
+
+func findYAMLDef(defs []view.YAMLDefinitionView, id string) (view.YAMLDefinitionView, bool) {
+	for _, d := range defs {
+		if d.ID == id {
+			return d, true
+		}
+	}
+	return view.YAMLDefinitionView{}, false
+}
+
+func hasMirrorOption(mirrors []string, target string) bool {
+	for _, m := range mirrors {
+		if strings.EqualFold(m, target) {
+			return true
+		}
+	}
+	return false
+}
+
+func isHTTPURL(raw string) bool {
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
 }
 
 func defTierBadgeClass(tier string) string {

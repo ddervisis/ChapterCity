@@ -54,11 +54,16 @@ func handleIndexersGet(authSvc AuthService, libSvc LibraryService, acq Acquisiti
 
 		data := view.IndexersPageView{
 			FlareSolverrURL:   gs.FlareSolverrURL,
+			BrowserCDPURL:     gs.BrowserCDPURL,
 			SourceManifestURL: gs.SourceManifestURL,
 			Indexers:          mapIndexersToView(idxRows),
 			NewYAMLTemplate:   starterCustomYAML,
 		}
 		if acq != nil {
+			if sel, sErr := acq.GetManifestSelection(); sErr == nil {
+				data.ManifestFilterEnabled = sel.FilterEnabled
+				data.ManifestSelectedCount = len(sel.SelectedIDs)
+			}
 			registeredDefs := make(map[string]struct{}, len(idxRows))
 			for _, idx := range idxRows {
 				if idx.Entity.DefinitionID != "" {
@@ -71,6 +76,7 @@ func handleIndexersGet(authSvc AuthService, libSvc LibraryService, acq Acquisiti
 					ID:              loaded.Def.ID,
 					Name:            loaded.Def.Name,
 					BaseURL:         loaded.Def.BaseURL,
+					Mirrors:         append([]string(nil), loaded.Def.Mirrors...),
 					Preset:          string(loaded.Def.Preset),
 					Language:        loaded.Def.Language,
 					Tier:            string(loaded.Tier),
@@ -92,27 +98,20 @@ func handleIndexersGlobalPost(acq AcquisitionService) echo.HandlerFunc {
 		if acq == nil {
 			return domain.ErrNotFound
 		}
-		ctx := c.Request().Context()
-		params, _ := c.FormParams()
-		manifestURL := c.FormValue("source_manifest_url")
-		if !params.Has("source_manifest_url") {
-			if cur, gErr := acq.GetGlobalSettings(ctx); gErr == nil {
-				manifestURL = cur.SourceManifestURL
-			}
-		}
 
-		err := acq.UpdateGlobalSettings(ctx, acquisition.GlobalSettings{
+		gs := acquisition.GlobalSettings{
 			FlareSolverrURL:   c.FormValue("flaresolverr_url"),
-			SourceManifestURL: manifestURL,
-		})
-		if err != nil {
+			BrowserCDPURL:     c.FormValue("browser_cdp_url"),
+			SourceManifestURL: c.FormValue("source_manifest_url"),
+		}
+		if err := acq.UpdateGlobalSettings(c.Request().Context(), gs); err != nil {
 			if errors.Is(err, domain.ErrInvalidInput) {
 				return redirectWithError(c, "/settings/indexers", err.Error())
 			}
 			return err
 		}
 
-		return redirectWithNotice(c, "/settings/indexers", "Indexer global settings saved.")
+		return redirectWithNotice(c, "/settings/indexers", "Indexer settings saved.")
 	}
 }
 
@@ -132,27 +131,112 @@ func handleIndexersSyncPost(acq AcquisitionService) echo.HandlerFunc {
 	}
 }
 
-func handleIndexersTestFlareSolverr(acq AcquisitionService) echo.HandlerFunc {
+func handleIndexersManifestBrowse(acq AcquisitionService) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		SetVaryHTMX(c)
 		if acq == nil {
 			return domain.ErrNotFound
 		}
 
-		err := acq.TestFlareSolverr(c.Request().Context())
-		if IsHTMXPartial(c.Request()) {
-			c.Response().Header().Set("HX-Reswap", "none")
-			if err != nil {
-				return Render(c, http.StatusOK, components.ToastErrorOOB("FlareSolverr test failed: "+indexer.RedactURLError(err).Error()))
-			}
-			return Render(c, http.StatusOK, components.ToastOOB("FlareSolverr connection succeeded."))
+		cat, err := acq.BrowseManifest(c.Request().Context())
+		if err != nil {
+			return Render(c, http.StatusOK, pages.ManifestSourcesFragment(view.ManifestSourcesView{
+				Error: indexer.RedactURLError(err).Error(),
+			}))
 		}
 
-		if err != nil {
-			return redirectWithError(c, "/settings/indexers", "FlareSolverr test failed: "+indexer.RedactURLError(err).Error())
+		v := view.ManifestSourcesView{
+			ManifestURL:   cat.ManifestURL,
+			FilterEnabled: cat.FilterEnabled,
+			Items:         make([]view.ManifestSourceRowView, 0, len(cat.Items)),
 		}
-		return redirectWithNotice(c, "/settings/indexers", "FlareSolverr connection succeeded.")
+		for _, item := range cat.Items {
+			v.Items = append(v.Items, view.ManifestSourceRowView{
+				ID:          item.Entry.ID,
+				Name:        item.Entry.DisplayName(),
+				Version:     item.Entry.Version,
+				Language:    item.Entry.Language,
+				NSFW:        item.Entry.NSFW,
+				BaseURL:     item.Entry.BaseURL,
+				Preset:      item.Entry.Preset,
+				Description: item.Entry.Description,
+				Selected:    item.Selected,
+				Synced:      item.Synced,
+				HasCustom:   item.HasCustom,
+				HasIndexer:  item.HasIndexer,
+			})
+		}
+
+		return Render(c, http.StatusOK, pages.ManifestSourcesFragment(v))
 	}
+}
+
+func handleIndexersManifestSave(acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		if acq == nil {
+			return domain.ErrNotFound
+		}
+
+		params, err := c.FormParams()
+		if err != nil {
+			return redirectWithError(c, "/settings/indexers", "Invalid manifest selection form.")
+		}
+		selectedIDs := params["definition_id"]
+		autoEnable := c.FormValue("auto_enable") == boolTrue
+
+		res, enabledCount, err := acq.SaveManifestSelectionAndSync(c.Request().Context(), selectedIDs, autoEnable)
+		if err != nil {
+			return redirectWithError(c, "/settings/indexers", "Manifest sync failed: "+indexer.RedactURLError(err).Error())
+		}
+
+		msg := fmt.Sprintf("Saved source selection: synced %d, removed %d", res.Synced, res.Removed)
+		if res.Skipped > 0 {
+			msg += fmt.Sprintf(", skipped %d", res.Skipped)
+		}
+		if enabledCount > 0 {
+			msg += fmt.Sprintf(", auto-enabled %d indexer(s)", enabledCount)
+		}
+		msg += "."
+
+		return redirectWithNotice(c, "/settings/indexers", msg)
+	}
+}
+
+func handleIndexersTestFlareSolverr(acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		return renderProxyTestResult(c, acq, "FlareSolverr", func(ctx context.Context) error {
+			return acq.TestFlareSolverr(ctx, c.FormValue("flaresolverr_url"))
+		})
+	}
+}
+
+func handleIndexersTestBrowserCDP(acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		return renderProxyTestResult(c, acq, "Headless Browser", func(ctx context.Context) error {
+			return acq.TestBrowserCDP(ctx, c.FormValue("browser_cdp_url"))
+		})
+	}
+}
+
+func renderProxyTestResult(c echo.Context, acq AcquisitionService, label string, run func(context.Context) error) error {
+	SetVaryHTMX(c)
+	if acq == nil {
+		return domain.ErrNotFound
+	}
+
+	err := run(c.Request().Context())
+	if IsHTMXPartial(c.Request()) {
+		c.Response().Header().Set("HX-Reswap", "none")
+		if err != nil {
+			return Render(c, http.StatusOK, components.ToastErrorOOB(label+" test failed: "+indexer.RedactURLError(err).Error()))
+		}
+		return Render(c, http.StatusOK, components.ToastOOB(label+" connection succeeded."))
+	}
+
+	if err != nil {
+		return redirectWithError(c, "/settings/indexers", label+" test failed: "+indexer.RedactURLError(err).Error())
+	}
+	return redirectWithNotice(c, "/settings/indexers", label+" connection succeeded.")
 }
 
 func handleIndexersReloadDefinitions(acq AcquisitionService) echo.HandlerFunc {

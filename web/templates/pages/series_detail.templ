@@ -2,6 +2,7 @@ package pages
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/ddervisis/ChapterCity/web/templates/components"
@@ -340,7 +341,7 @@ templ SeriesChaptersBlock(data view.SeriesDetailView, oob bool) {
 	>
 		if len(data.VolumeGroups) == 0 {
 			<div class="surface rounded-2xl border-2 border-dashed border-line bg-paper-soft p-8 text-center">
-				<p class="font-display text-lg font-black text-ink">No canonical chapters cataloged yet</p>
+				<p class="font-display text-lg font-black text-ink">No chapters listed yet</p>
 				<p class="mt-1 text-sm font-semibold text-muted">
 					Click Refresh &amp; Scan from the top toolbar to populate chapters.
 				</p>
@@ -1488,20 +1489,119 @@ templ SeriesInteractiveSearchDialog(data view.SeriesDetailView) {
 		</div>
 		<div class="search-loading-state mt-4 flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-line bg-paper py-10 text-center">
 			<span class="inline-block size-6 animate-spin rounded-full border-2 border-ink border-t-transparent" aria-hidden="true"></span>
-			<p class="font-display text-sm font-black text-ink">Searching enabled indexers…</p>
-			<p class="text-xs font-semibold text-muted">Querying trackers and direct scanlator sources (FlareSolverr may take a few seconds).</p>
+			<p class="font-display text-sm font-black text-ink">Starting interactive search…</p>
+			<p class="text-xs font-semibold text-muted">Connecting to enabled indexers and preparing live progress.</p>
 		</div>
 		<div id="interactive-search-body" class="mt-4"></div>
 	</div>
 }
 
 // InteractiveSearchResults renders the Decision-Engine-ranked release table inside #interactive-search-body.
+// While Running is true, it polls PollURL every 400ms to stream per-indexer status and partial candidates.
 templ InteractiveSearchResults(v view.InteractiveSearchView) {
-	<div class="flex flex-col gap-3">
+	<div
+		id="interactive-search-panel"
+		if v.Running && v.PollURL != "" {
+			hx-get={ v.PollURL }
+			hx-trigger="every 400ms"
+			hx-swap="outerHTML"
+		}
+		class="flex flex-col gap-3"
+	>
 		<div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-			<span class="font-display font-black text-ink">Target: { v.TargetLabel }</span>
-			<span class="chip tabular-nums">{ fmt.Sprintf("%d candidate(s)", len(v.Candidates)) }</span>
+			<span class="font-display font-black text-ink">
+				if v.TargetLabel != "" {
+					Target: { v.TargetLabel }
+				} else {
+					Starting interactive search…
+				}
+			</span>
+			<div class="flex flex-wrap items-center gap-1.5">
+				if v.Running {
+					<span class="inline-flex items-center gap-1.5 rounded-full border border-ink bg-butter-soft px-2.5 py-0.5 font-display text-[11px] font-black text-ink tabular-nums" role="status">
+						<span class="inline-block size-3 animate-spin rounded-full border-2 border-ink border-t-transparent" aria-hidden="true"></span>
+						<span>{ fmt.Sprintf("Querying indexers (%d / %d)…", v.CompletedCount, v.EnabledIndexers) }</span>
+					</span>
+				}
+				<span class="chip tabular-nums">
+					if v.ActiveProvider != "" && v.TotalCandidates > 0 {
+						{ fmt.Sprintf("%d of %d candidate(s)", len(v.Candidates), v.TotalCandidates) }
+					} else {
+						{ fmt.Sprintf("%d candidate(s)", len(v.Candidates)) }
+					}
+				</span>
+			</div>
 		</div>
+		if len(v.Indexers) > 0 {
+			<div class="flex flex-wrap items-center gap-1.5 rounded-xl border-2 border-line bg-paper p-2.5 text-[11px]" role="status" aria-live="polite">
+				for _, idx := range v.Indexers {
+					if idx.State == "running" {
+						<span class="inline-flex items-center gap-1.5 rounded-full border border-ink bg-powder-soft px-2.5 py-1 font-bold text-ink">
+							<span class="inline-block size-3 shrink-0 animate-spin rounded-full border-2 border-ink border-t-transparent" aria-hidden="true"></span>
+							<span class="font-display font-black">{ idx.IndexerName }</span>
+							if idx.Phase != "" {
+								<span class="text-ink-soft">· { idx.Phase }</span>
+							}
+						</span>
+					} else if idx.State == "error" {
+						<span class="inline-flex items-center gap-1 rounded-full border border-ink bg-candy-soft px-2.5 py-1 font-bold text-danger" title={ idx.Error }>
+							<span>✕</span>
+							<span class="font-display font-black">{ idx.IndexerName }</span>
+							if idx.ElapsedLabel != "" {
+								<span class="tabular-nums">({ idx.ElapsedLabel })</span>
+							}
+						</span>
+					} else {
+						<span class="inline-flex items-center gap-1 rounded-full border border-ink bg-leaf-soft px-2.5 py-1 font-bold text-ink">
+							<span>✓</span>
+							<span class="font-display font-black">{ idx.IndexerName }</span>
+							<span class="tabular-nums">· { fmt.Sprintf("%d", idx.HitCount) }</span>
+							if idx.ElapsedLabel != "" {
+								<span class="text-ink-soft tabular-nums">({ idx.ElapsedLabel })</span>
+							}
+						</span>
+					}
+				}
+			</div>
+		}
+		if !v.Running && v.SearchID != "" && (len(v.ProviderFilters) > 1 || v.OfficialCount > 0) {
+			<div class="flex flex-wrap items-center gap-1.5 text-[11px]" role="group" aria-label="Filter by provider or group">
+				<button
+					type="button"
+					hx-get={ "/series/" + v.SeriesID + "/search/filter/" + v.SearchID }
+					hx-target="#interactive-search-body"
+					hx-swap="innerHTML"
+					class={ providerFilterPillClass(v.ActiveProvider == "", false) }
+				>
+					All ({ fmt.Sprintf("%d", v.TotalCandidates) })
+				</button>
+				if v.OfficialCount > 0 {
+					<button
+						type="button"
+						hx-get={ "/series/" + v.SeriesID + "/search/filter/" + v.SearchID + "?provider=__official__" }
+						hx-target="#interactive-search-body"
+						hx-swap="innerHTML"
+						class={ providerFilterPillClass(v.ActiveProvider == "__official__", true) }
+					>
+						Official ({ fmt.Sprintf("%d", v.OfficialCount) })
+					</button>
+				}
+				for _, pf := range v.ProviderFilters {
+					<button
+						type="button"
+						hx-get={ "/series/" + v.SeriesID + "/search/filter/" + v.SearchID + "?provider=" + url.QueryEscape(pf.Key) }
+						hx-target="#interactive-search-body"
+						hx-swap="innerHTML"
+						class={ providerFilterPillClass(strings.EqualFold(v.ActiveProvider, pf.Key), pf.IsOfficial) }
+					>
+						if pf.IsOfficial {
+							<span>✓ </span>
+						}
+						{ pf.Label } ({ fmt.Sprintf("%d", pf.Count) })
+					</button>
+				}
+			</div>
+		}
 		if len(v.Warnings) > 0 {
 			<div class="rounded-xl border-2 border-ink bg-butter-soft px-3.5 py-2 text-xs font-bold text-ink">
 				for _, w := range v.Warnings {
@@ -1511,7 +1611,16 @@ templ InteractiveSearchResults(v view.InteractiveSearchView) {
 		}
 		if len(v.Candidates) == 0 {
 			<div class="rounded-xl border-2 border-dashed border-line bg-paper p-8 text-center">
-				if v.EnabledIndexers == 0 {
+				if v.Running {
+					<div class="flex flex-col items-center gap-2.5">
+						<span class="inline-block size-5 animate-spin rounded-full border-2 border-ink border-t-transparent" aria-hidden="true"></span>
+						<p class="font-display text-base font-black text-ink">Waiting for first release hits…</p>
+						<p class="text-xs font-semibold text-muted">Candidates will stream in here as each indexer responds.</p>
+					</div>
+				} else if v.ActiveProvider != "" && v.TotalCandidates > 0 {
+					<p class="font-display text-base font-black text-ink">No candidates match this provider filter</p>
+					<p class="mt-1 text-xs font-semibold text-muted">Choose another provider pill or click All to show every returned release.</p>
+				} else if v.EnabledIndexers == 0 {
 					<p class="font-display text-base font-black text-ink">No enabled indexers configured</p>
 					<p class="mt-1 text-xs font-semibold text-muted">
 						Go to <a href="/settings/indexers" class="underline">Settings &rarr; Indexers</a> and click <strong>Enable as Indexer</strong> (or <strong>Add Indexer</strong>) to activate a source for Interactive Search.
@@ -1545,8 +1654,15 @@ templ InteractiveSearchResults(v view.InteractiveSearchView) {
 								</td>
 								<td class="max-w-sm px-3 py-2">
 									<p class="font-bold break-words text-ink">{ c.Title }</p>
-									if c.ScanlatorGroup != "" {
-										<p class="mt-0.5 text-[10px] font-bold text-muted">Group: { c.ScanlatorGroup }</p>
+									if c.IsOfficial || c.ScanlatorGroup != "" {
+										<div class="mt-1 flex flex-wrap items-center gap-1.5">
+											if c.IsOfficial {
+												<span class="rounded-full border border-ink bg-leaf-soft px-2 py-0.5 font-display text-[10px] font-black text-ink">✓ Official</span>
+											}
+											if c.ScanlatorGroup != "" {
+												<span class="chip text-[10px]">{ c.ScanlatorGroup }</span>
+											}
+										</div>
 									}
 									if len(c.Rejections) > 0 {
 										<ul class="mt-1 list-disc pl-4 text-[11px] font-bold text-danger">
@@ -1612,6 +1728,16 @@ templ SeriesRefreshSwapResponse(data view.SeriesDetailView, wantedCount int, toa
 	if toastMsg != "" {
 		@components.ToastOOB(toastMsg)
 	}
+}
+
+func providerFilterPillClass(active, isOfficial bool) string {
+	if active {
+		return "cap min-h-7 bg-ink px-3 text-[11px] text-paper"
+	}
+	if isOfficial {
+		return "cap min-h-7 bg-leaf-soft px-3 text-[11px] text-ink"
+	}
+	return "cap min-h-7 bg-paper px-3 text-[11px] text-ink hover:bg-powder-soft"
 }
 
 func chapterSortHeader(seriesID string, col view.TableColumnView, prefs view.TablePrefsView) view.SortHeader {

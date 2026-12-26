@@ -13,12 +13,9 @@ import (
 templ GeneralSettingsPage(meta view.PageMeta, data view.GeneralSettingsView) {
 	@layouts.AppShell(meta) {
 		<form id="general-settings-form" method="post" action="/settings/general" class="hidden"></form>
-		<div class="surface flex flex-wrap items-center gap-2 border-b-2 border-ink bg-paper-soft px-4 py-2 md:px-6" role="toolbar" aria-label="General settings actions">
+		<div class="surface sticky top-16 z-30 flex flex-wrap items-center gap-2 border-b-2 border-ink bg-paper-soft px-4 py-2 md:px-6" role="toolbar" aria-label="General settings actions">
 			@components.SettingsAdvancedToggle(meta.ShowAdvanced, "/settings/general")
-			<button type="submit" form="general-settings-form" class="cap flex min-h-12 min-w-24 flex-col items-center justify-center gap-1 bg-leaf px-3.5 py-1.5 text-[11px] leading-none text-ink">
-				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#check"></use></svg>
-				<span>Save Changes</span>
-			</button>
+			@components.SettingsSaveButton("general-settings-form", false)
 		</div>
 		<section class="flex w-full flex-col gap-6 p-4 md:p-6">
 			<div class="surface rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
@@ -28,6 +25,15 @@ templ GeneralSettingsPage(meta view.PageMeta, data view.GeneralSettingsView) {
 					Host networking, authentication &amp; API access, logging, backups, and content policy.
 				</p>
 			</div>
+			<div
+				class="flex flex-col gap-6"
+				hx-post="/settings/general/dirty"
+				hx-include="[form='general-settings-form']"
+				hx-trigger="input changed delay:150ms, change"
+				hx-target="#settings-save-btn"
+				hx-swap="outerHTML"
+				hx-disinherit="*"
+			>
 			<section class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-6 shadow-key-sm">
 				<h2 class="border-b-2 border-line pb-3 font-display text-xl font-black text-ink">Host</h2>
 				<div class="mt-4 grid gap-4 md:grid-cols-2">
@@ -47,7 +53,7 @@ templ GeneralSettingsPage(meta view.PageMeta, data view.GeneralSettingsView) {
 								placeholder=":8080"
 								class="h-11 rounded-xl border-2 border-ink bg-paper px-3.5 font-mono text-sm font-semibold text-ink"
 							/>
-							<p class="text-xs font-semibold text-muted">Bind host and port (e.g. <code class="font-mono">:8080</code>). Requires restart to take effect.</p>
+							<p class="text-xs font-semibold text-muted">Address and port Chapter City listens on (e.g. <code class="font-mono">:8080</code>). Requires restart.</p>
 						</div>
 					}
 					<div class={ "flex flex-col gap-1.5", templ.KV("md:col-span-2", !meta.ShowAdvanced) }>
@@ -61,7 +67,7 @@ templ GeneralSettingsPage(meta view.PageMeta, data view.GeneralSettingsView) {
 							placeholder="https://manga.example.com"
 							class="h-11 rounded-xl border-2 border-ink bg-paper px-3.5 font-mono text-sm font-semibold text-ink"
 						/>
-						<p class="text-xs font-semibold text-muted">External URL (including http:// or https://) used for OPDS feed links and reverse-proxy origin verification.</p>
+						<p class="text-xs font-semibold text-muted">Public address you use to open Chapter City (including http:// or https://), used for OPDS links and security checks.</p>
 					</div>
 				</div>
 			</section>
@@ -76,7 +82,7 @@ templ GeneralSettingsPage(meta view.PageMeta, data view.GeneralSettingsView) {
 								<option value="forms" selected?={ data.AuthMethod == "forms" }>Forms (Login Page)</option>
 								<option value="external" selected?={ data.AuthMethod == "external" }>External (Reverse Proxy Auth — Authelia / Authentik)</option>
 							</select>
-							<p class="text-xs font-semibold text-muted">Use Forms authentication whenever Chapter City is reachable outside a private LAN.</p>
+							<p class="text-xs font-semibold text-muted">Require a login screen whenever Chapter City is accessible outside your home network.</p>
 						</div>
 						<div class="flex flex-col gap-1.5 md:col-span-2">
 							<label class="font-display text-xs font-extrabold text-ink uppercase" for="gen-admin-user">Admin Username</label>
@@ -199,11 +205,9 @@ templ GeneralSettingsPage(meta view.PageMeta, data view.GeneralSettingsView) {
 						</div>
 						<input form="general-settings-form" type="checkbox" name="nsfw_enabled" value="true" checked?={ data.NSFWEnabled } class="toggle mt-0.5"/>
 					</label>
-					<div class="flex justify-end border-t-2 border-line pt-4">
-						<button type="submit" form="general-settings-form" class="cap min-h-11 bg-leaf px-6 text-sm text-ink">Save General Settings</button>
-					</div>
 				</div>
 			</section>
+			</div>
 			<div
 				id="regenerate-api-key-dialog"
 				popover="auto"

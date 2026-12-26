@@ -3,6 +3,9 @@ package web_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"image"
 	"image/color"
@@ -15,6 +18,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ddervisis/ChapterCity/internal/acquisition"
 	"github.com/ddervisis/ChapterCity/internal/auth"
@@ -22,6 +26,7 @@ import (
 	ccrypto "github.com/ddervisis/ChapterCity/internal/crypto"
 	"github.com/ddervisis/ChapterCity/internal/db"
 	"github.com/ddervisis/ChapterCity/internal/domain"
+	"github.com/ddervisis/ChapterCity/internal/indexer/scanlator"
 	"github.com/ddervisis/ChapterCity/internal/jobs"
 	"github.com/ddervisis/ChapterCity/internal/library"
 	"github.com/ddervisis/ChapterCity/internal/media"
@@ -1072,13 +1077,14 @@ func TestM3TasksIndexersYAMLAndInteractiveSearch(t *testing.T) {
 	}))
 	t.Cleanup(scanSrv.Close)
 
-	// Settings -> Indexers: save custom YAML definition, run live Test Scraper, and register as Direct YAML indexer.
-	assertGETContains(t, srv, "/settings/indexers", "Indexers &amp; YAML Scanlator Sources", "example-mangastream")
+	// Settings -> Indexers: starts with default FlareSolverr URL, no embedded examples, File Browser, sticky No Changes button, and dirty check.
+	assertSettingsDirtyChecksAndFSBrowser(t, srv)
 	customYAML := "schema_version: 1\nid: test-direct\nname: Test Direct\nbase_url: " + scanSrv.URL + "\npreset: mangastream\nrate_limit_ms: 1\n"
 	saveDefRec := postSameOriginForm(t, srv, "/settings/indexers/definitions", url.Values{"yaml_body": {customYAML}})
 	if saveDefRec.Code != http.StatusSeeOther {
 		t.Fatalf("POST /settings/indexers/definitions = %d, want 303", saveDefRec.Code)
 	}
+	assertGETContains(t, srv, "/settings/indexers", `target="_blank" rel="noopener noreferrer"`, scanSrv.URL)
 
 	testDefForm := url.Values{"sample_query": {"Starlight"}}
 	testDefReq := httptest.NewRequestWithContext(ctx, http.MethodPost, "/settings/indexers/definitions/test-direct/test", strings.NewReader(testDefForm.Encode()))
@@ -1107,6 +1113,211 @@ func TestM3TasksIndexersYAMLAndInteractiveSearch(t *testing.T) {
 
 	// Add Series and verify Interactive Search, Auto Search, and Grab endpoints.
 	assertM3SearchAndGrab(t, srv, libSvc, scanSrv.URL)
+
+	// Verify Remote Definition Manifest URL (always visible), source picker modal, and filtered sync + auto-enable.
+	assertManifestSourcePicker(t, srv)
+
+	// Verify multi-provider aggregator Interactive Search: Official ranking badge + instant HTMX provider filter pills.
+	assertAggregatorProviderFilter(t, srv, libSvc)
+}
+
+func assertSettingsDirtyChecksAndFSBrowser(t *testing.T, srv *web.Server) {
+	t.Helper()
+
+	assertGETContains(t, srv, "/settings/indexers", "Indexers &amp; YAML Scanlator Sources", domain.DefaultFlareSolverrURL, "fs-browser-dialog", "No Changes")
+	cleanDirty := postSameOriginForm(t, srv, "/settings/indexers/dirty", url.Values{
+		"flaresolverr_url":    {domain.DefaultFlareSolverrURL},
+		"browser_cdp_url":     {domain.DefaultBrowserCDPURL},
+		"source_manifest_url": {""},
+	})
+	if cleanDirty.Code != http.StatusOK || !strings.Contains(cleanDirty.Body.String(), "No Changes") {
+		t.Fatalf("clean POST /settings/indexers/dirty = %d, body=%s", cleanDirty.Code, cleanDirty.Body.String())
+	}
+	changedDirty := postSameOriginForm(t, srv, "/settings/indexers/dirty", url.Values{
+		"flaresolverr_url":    {domain.DefaultFlareSolverrURL},
+		"browser_cdp_url":     {"not-a-valid-url"},
+		"source_manifest_url": {"/scanlators/manifest.json"},
+	})
+	if changedDirty.Code != http.StatusOK || !strings.Contains(changedDirty.Body.String(), "Save Changes") || !strings.Contains(changedDirty.Body.String(), `id="browser-cdp-test-btn" type="button" disabled`) {
+		t.Fatalf("dirty POST /settings/indexers/dirty = %d, body=%s", changedDirty.Code, changedDirty.Body.String())
+	}
+	mediaDirty := postSameOriginForm(t, srv, "/settings/media/dirty", url.Values{
+		"chapter_template": {"{Series Title} - Ch.{Chapter:000}"},
+		"volume_template":  {"{Series Title} - Vol.{Volume:00}"},
+		"use_hardlinks":    {"false"},
+		"cbz_image_format": {"jpeg"},
+	})
+	if mediaDirty.Code != http.StatusOK || !strings.Contains(mediaDirty.Body.String(), "Save Changes") {
+		t.Fatalf("dirty POST /settings/media/dirty = %d, body=%s", mediaDirty.Code, mediaDirty.Body.String())
+	}
+	genDirty := postSameOriginForm(t, srv, "/settings/general/dirty", url.Values{
+		"log_level": {"debug"},
+	})
+	if genDirty.Code != http.StatusOK || !strings.Contains(genDirty.Body.String(), "Save Changes") {
+		t.Fatalf("dirty POST /settings/general/dirty = %d, body=%s", genDirty.Code, genDirty.Body.String())
+	}
+	fsDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(fsDir, "manifest.json"), []byte(`{"schema_version":1,"definitions":[]}`), 0o600); err != nil {
+		t.Fatalf("write fs browser manifest: %v", err)
+	}
+	assertGETContains(t, srv, "/settings/fs-browse?target=source-manifest-url&path="+url.QueryEscape(fsDir), "manifest.json", "fs-browser-path")
+	assertGETContains(t, srv, "/settings/fs-browse/apply?target=source-manifest-url&path="+url.QueryEscape(filepath.Join(fsDir, "manifest.json")), `hx-swap-oob="outerHTML"`, "manifest.json")
+}
+
+func newSampleAggregatorServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	aggSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/search":
+			_, _ = w.Write([]byte(`<div class="card"><a class="link" href="/s/starlight">Starlight Almanac</a></div>`))
+		case "/s/starlight":
+			_, _ = w.Write([]byte(`
+				<div class="row"><a class="ch" href="/c/1-fan">Ch.1</a><a class="grp">AlphaGroup</a></div>
+				<div class="row"><a class="ch" href="/c/1-off">Ch.1</a><a class="grp is-official">OfficialPub</a></div>
+			`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(aggSrv.Close)
+	return aggSrv
+}
+
+func assertAggregatorProviderFilter(t *testing.T, srv *web.Server, libSvc *library.Service) {
+	t.Helper()
+
+	aggSrv := newSampleAggregatorServer(t)
+
+	aggYAML := "schema_version: 1\nid: sample-agg\nname: SampleAgg\nbase_url: " + aggSrv.URL + "\npreset: generic_html\nrate_limit_ms: 1\n" +
+		"search:\n  request:\n    path: \"/search?q={{query}}\"\n  mode: html\n  list_selector: \"div.card\"\n  title:\n    selector: \"a.link\"\n  url:\n    selector: \"a.link\"\n    attr: href\n    filters:\n      - name: url_resolve\n" +
+		"chapters:\n  request:\n    path: \"{{series_url}}\"\n  mode: html\n  list_selector: \"div.row\"\n  number:\n    selector: \"a.ch\"\n    filters:\n      - name: parse_chapter_number\n  url:\n    selector: \"a.ch\"\n    attr: href\n    filters:\n      - name: url_resolve\n  group:\n    selector: \"a.grp\"\n  is_official_selector: \"a.grp.is-official\"\n"
+	if rec := postSameOriginForm(t, srv, "/settings/indexers/definitions", url.Values{"yaml_body": {aggYAML}}); rec.Code != http.StatusSeeOther {
+		t.Fatalf("save sample-agg yaml = %d", rec.Code)
+	}
+	if rec := postSameOriginForm(t, srv, "/settings/indexers", url.Values{
+		testFormName:                {"SampleAgg"},
+		"kind":                      {"direct_yaml"},
+		"definition_id":             {"sample-agg"},
+		"enabled":                   {testBoolTrue},
+		"enable_interactive_search": {testBoolTrue},
+		"enable_auto_search":        {testBoolTrue},
+		"priority":                  {"10"},
+	}); rec.Code != http.StatusSeeOther {
+		t.Fatalf("create sample-agg indexer = %d", rec.Code)
+	}
+
+	list, err := libSvc.ListSeries(t.Context(), library.SeriesListFilter{})
+	if err != nil || len(list) == 0 {
+		t.Fatalf("ListSeries = %d, err=%v", len(list), err)
+	}
+	seriesID := list[0].ID.String()
+
+	searchReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/series/"+seriesID+"/search", nil)
+	searchReq.Header.Set("HX-Request", "true")
+	searchRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(searchRec, searchReq)
+	body := searchRec.Body.String()
+	if searchRec.Code != http.StatusOK {
+		t.Fatalf("GET /series/%s/search = %d", seriesID, searchRec.Code)
+	}
+	body = pollInteractiveSearchUntilDone(t, srv, seriesID, body)
+	for _, want := range []string{"✓ Official", "OfficialPub", "AlphaGroup", "SampleAgg"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("GET /series/%s/search missing %q: %s", seriesID, want, body)
+		}
+	}
+
+	// Extract cached searchID from the filter pill URL and verify zero-re-scrape provider filtering.
+	marker := "/series/" + seriesID + "/search/filter/"
+	idx := strings.Index(body, marker)
+	if idx < 0 {
+		t.Fatalf("expected filter pill URL containing %q", marker)
+	}
+	rest := body[idx+len(marker):]
+	end := strings.IndexAny(rest, `"?&'`)
+	searchID := rest[:end]
+
+	offRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(offRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, marker+searchID+"?provider=__official__", nil))
+	offBody := offRec.Body.String()
+	if offRec.Code != http.StatusOK || !strings.Contains(offBody, "OfficialPub") || strings.Contains(offBody, "Starlight Almanac Ch.1 [AlphaGroup]") {
+		t.Fatalf("official filter failed: code=%d body=%s", offRec.Code, offBody)
+	}
+}
+
+func pollInteractiveSearchUntilDone(t *testing.T, srv *web.Server, seriesID, body string) string {
+	t.Helper()
+	pollMarker := "/series/" + seriesID + "/search/poll/"
+	for range 120 {
+		idx := strings.Index(body, pollMarker)
+		if idx < 0 {
+			return body
+		}
+		rest := body[idx:]
+		end := strings.IndexAny(rest, `"'?&`)
+		pollPath := rest[:end]
+		time.Sleep(100 * time.Millisecond)
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, pollPath, nil)
+		req.Header.Set("HX-Request", "true")
+		srv.Handler().ServeHTTP(rec, req)
+		body = rec.Body.String()
+	}
+	return body
+}
+
+func assertManifestSourcePicker(t *testing.T, srv *web.Server) {
+	t.Helper()
+
+	var manifestSrv *httptest.Server
+	var alphaYAML, betaYAML []byte
+	var alphaSum, betaSum [32]byte
+	manifestSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/manifest.json":
+			_ = json.NewEncoder(w).Encode(scanlator.Manifest{
+				SchemaVersion: 1,
+				Definitions: []scanlator.ManifestEntry{
+					{ID: "manifest-alpha", Name: "Manifest Alpha", Language: "en", Preset: "madara", BaseURL: manifestSrv.URL, URL: "sources/manifest-alpha.yaml", SHA256: hex.EncodeToString(alphaSum[:])},
+					{ID: "manifest-beta", Name: "Manifest Beta", Language: "en", Preset: "mangastream", BaseURL: manifestSrv.URL, URL: "sources/manifest-beta.yaml", SHA256: hex.EncodeToString(betaSum[:])},
+				},
+			})
+		case "/sources/manifest-alpha.yaml":
+			_, _ = w.Write(alphaYAML)
+		case "/sources/manifest-beta.yaml":
+			_, _ = w.Write(betaYAML)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(manifestSrv.Close)
+	alphaYAML = []byte("schema_version: 1\nid: manifest-alpha\nname: Manifest Alpha\nbase_url: " + manifestSrv.URL + "\npreset: madara\n")
+	betaYAML = []byte("schema_version: 1\nid: manifest-beta\nname: Manifest Beta\nbase_url: " + manifestSrv.URL + "\npreset: mangastream\n")
+	alphaSum = sha256.Sum256(alphaYAML)
+	betaSum = sha256.Sum256(betaYAML)
+
+	// Manifest URL field is always visible on /settings/indexers (even without Show Advanced).
+	assertGETContains(t, srv, "/settings/indexers", "Source Manifest URL or Local Path")
+
+	saveGlobal := postSameOriginForm(t, srv, "/settings/indexers/global", url.Values{
+		"flaresolverr_url":    {domain.DefaultFlareSolverrURL},
+		"source_manifest_url": {manifestSrv.URL + "/manifest.json"},
+	})
+	if saveGlobal.Code != http.StatusSeeOther {
+		t.Fatalf("POST /settings/indexers/global = %d, want 303", saveGlobal.Code)
+	}
+	assertGETContains(t, srv, "/settings/indexers", domain.DefaultFlareSolverrURL, "Choose Sources", "Sync Definitions Now")
+	assertGETContains(t, srv, "/settings/indexers/manifest/sources", "Manifest Alpha", "Manifest Beta", "Auto-enable selected as Indexers")
+
+	// Select only manifest-alpha and auto-enable as Indexer.
+	saveSel := postSameOriginForm(t, srv, "/settings/indexers/manifest/selection", url.Values{
+		"definition_id": {"manifest-alpha"},
+		"auto_enable":   {testBoolTrue},
+	})
+	if saveSel.Code != http.StatusSeeOther {
+		t.Fatalf("POST /settings/indexers/manifest/selection = %d, want 303", saveSel.Code)
+	}
+	assertGETContains(t, srv, "/settings/indexers", "Manifest Alpha", "yaml:manifest-alpha", "(1 source(s) selected)")
 }
 
 func assertM3SearchAndGrab(t *testing.T, srv *web.Server, libSvc *library.Service, scanBaseURL string) {

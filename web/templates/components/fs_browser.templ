@@ -1,0 +1,169 @@
+package components
+
+import (
+	"net/url"
+
+	"github.com/ddervisis/ChapterCity/web/templates/view"
+)
+
+// FileBrowserDialog renders the reusable Servarr-style zero-JS File/Folder Browser popover modal.
+templ FileBrowserDialog() {
+	<div
+		id="fs-browser-dialog"
+		popover="auto"
+		class="site-dialog surface w-[min(42rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg"
+		role="dialog"
+		aria-label="File Browser"
+	>
+		<h2 class="border-b-2 border-line pb-3 font-display text-xl font-black text-ink">File Browser</h2>
+		<div id="fs-browser-body" class="mt-4">
+			<div class="flex items-center gap-2 rounded-xl border-2 border-ink bg-powder-soft px-3.5 py-2.5 text-xs font-extrabold text-ink" role="status">
+				<span>Loading filesystem…</span>
+			</div>
+			<div class="mt-4 flex justify-end border-t-2 border-line pt-4">
+				<button type="button" popovertarget="fs-browser-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
+			</div>
+		</div>
+	</div>
+}
+
+// FileBrowserBody renders the path bar, directory/file table, and Cancel/Ok actions inside #fs-browser-body.
+templ FileBrowserBody(v view.FileBrowserView) {
+	<div class="flex flex-col gap-3">
+		<div class="flex flex-col gap-1">
+			<label class="sr-only" for="fs-browser-path">Selected path</label>
+			<input
+				id="fs-browser-path"
+				name="path"
+				type="text"
+				value={ v.SelectedPath }
+				placeholder="Start typing or select a path below"
+				hx-get={ "/settings/fs-browse?list_only=1&target=" + url.QueryEscape(v.TargetID) }
+				hx-trigger="input changed delay:200ms"
+				hx-target="#fs-browser-list"
+				hx-swap="outerHTML"
+				class="h-10 w-full rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"
+			/>
+			<p class="text-[11px] font-semibold text-muted">
+				if v.Mode == "manifest" {
+					Browse folders or select a source list file (<code class="font-mono">.json</code> or <code class="font-mono">.yaml</code>).
+				} else {
+					Browse folders and click <strong>Ok</strong> to select one.
+				}
+			</p>
+		</div>
+		@FileBrowserTable(v)
+		<div class="flex items-center justify-end gap-2 border-t-2 border-line pt-4">
+			<button type="button" popovertarget="fs-browser-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
+			<button
+				type="button"
+				popovertarget="fs-browser-dialog"
+				popovertargetaction="hide"
+				hx-get={ "/settings/fs-browse/apply?target=" + url.QueryEscape(v.TargetID) }
+				hx-include="#fs-browser-path"
+				hx-swap="none"
+				class="cap min-h-9 bg-leaf px-5 text-xs text-ink"
+			>
+				Ok
+			</button>
+		</div>
+	</div>
+}
+
+// FileBrowserTable renders the scrollable Type/Name listing inside #fs-browser-list.
+templ FileBrowserTable(v view.FileBrowserView) {
+	<div id="fs-browser-list" class="max-h-[46vh] overflow-y-auto rounded-xl border-2 border-ink bg-paper">
+		if v.Error != "" {
+			<div class="p-4 text-xs font-bold text-danger">{ v.Error }</div>
+		} else {
+			<table class="w-full border-collapse text-left text-xs">
+				<thead class="sticky top-0 z-10">
+					<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
+						<th class="w-16 px-3 py-2">Type</th>
+						<th class="px-3 py-2">Name</th>
+					</tr>
+				</thead>
+				<tbody class="divide-y divide-line">
+					if v.ParentDir != "" {
+						<tr class="cursor-pointer transition-colors hover:bg-powder-soft">
+							<td class="px-3 py-2 text-muted">
+								<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#arrow-up"></use></svg>
+							</td>
+							<td class="p-0">
+								<button
+									type="button"
+									hx-get={ "/settings/fs-browse?target=" + url.QueryEscape(v.TargetID) + "&path=" + url.QueryEscape(v.ParentDir) }
+									hx-target="#fs-browser-body"
+									hx-swap="innerHTML"
+									class="icon-action flex w-full cursor-pointer items-center justify-start px-3 py-2 text-left font-mono text-xs font-bold text-ink"
+								>
+									..
+								</button>
+							</td>
+						</tr>
+					}
+					if len(v.Entries) == 0 {
+						<tr>
+							<td colspan="2" class="px-3 py-6 text-center text-xs font-semibold text-muted">
+								if v.Mode == "manifest" {
+									No folders or manifest files (.json/.yaml) in this directory.
+								} else {
+									No subdirectories in this folder.
+								}
+							</td>
+						</tr>
+					}
+					for _, e := range v.Entries {
+						<tr class={ fsBrowserRowClass(e.Selected) }>
+							<td class="px-3 py-2 text-ink-soft">
+								if e.IsDir {
+									<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#folder"></use></svg>
+								} else {
+									<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#file"></use></svg>
+								}
+							</td>
+							<td class="p-0">
+								<button
+									type="button"
+									hx-get={ "/settings/fs-browse?target=" + url.QueryEscape(v.TargetID) + "&path=" + url.QueryEscape(e.Path) }
+									hx-target="#fs-browser-body"
+									hx-swap="innerHTML"
+									class="icon-action flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left font-mono text-xs font-semibold text-ink"
+								>
+									<span class="truncate">{ e.Name }</span>
+									if e.Selected {
+										<span class="chip shrink-0 bg-leaf-soft text-[10px]">Selected</span>
+									}
+								</button>
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		}
+	</div>
+}
+
+// FileBrowserInputOOB swaps the target path <input> via HTMX OOB when the user clicks Ok.
+templ FileBrowserInputOOB(v view.FileBrowserInputOOBView) {
+	<input
+		id={ v.ID }
+		name={ v.Name }
+		if v.Form != "" {
+			form={ v.Form }
+		}
+		type="text"
+		value={ v.Value }
+		placeholder={ v.Placeholder }
+		required?={ v.Required }
+		hx-swap-oob="outerHTML"
+		class={ v.Class }
+	/>
+}
+
+func fsBrowserRowClass(selected bool) string {
+	if selected {
+		return "cursor-pointer bg-butter-soft transition-colors"
+	}
+	return "cursor-pointer transition-colors hover:bg-powder-soft"
+}

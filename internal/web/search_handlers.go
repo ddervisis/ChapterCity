@@ -17,7 +17,7 @@ import (
 	"github.com/ddervisis/ChapterCity/web/templates/view"
 )
 
-func handleSeriesInteractiveSearch(acq AcquisitionService) echo.HandlerFunc {
+func handleSeriesInteractiveSearch(acq AcquisitionService, cache *interactiveSearchCache, runs *interactiveSearchTracker) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		SetVaryHTMX(c)
 		if acq == nil {
@@ -35,60 +35,120 @@ func handleSeriesInteractiveSearch(acq AcquisitionService) echo.HandlerFunc {
 			ChapterID: parseOptionalUUID(c.QueryParam("chapter_id")),
 		}
 
+		if IsHTMXPartial(c.Request()) && runs != nil {
+			run := runs.start(c.Request().Context(), acq, cache, seriesID, req)
+			return Render(c, http.StatusOK, pages.InteractiveSearchResults(run.view()))
+		}
+
 		resp, err := acq.InteractiveSearch(c.Request().Context(), req)
 		if err != nil {
 			return err
 		}
 
-		chIDStr := ""
-		if req.ChapterID != nil {
-			chIDStr = req.ChapterID.String()
-		}
-		volIDStr := ""
-		if req.VolumeID != nil {
-			volIDStr = req.VolumeID.String()
-		}
-
-		v := view.InteractiveSearchView{
-			SeriesID:        seriesID.String(),
-			ChapterID:       chIDStr,
-			VolumeID:        volIDStr,
-			SeriesTitle:     resp.SeriesTitle,
-			TargetLabel:     resp.TargetLabel,
-			EnabledIndexers: resp.EnabledIndexers,
-			Warnings:        resp.Warnings,
-		}
-		for _, cand := range resp.Candidates {
-			sizeLbl := "—"
-			if cand.Release.SizeBytes > 0 {
-				sizeLbl = formatByteSize(cand.Release.SizeBytes)
-			}
-			v.Candidates = append(v.Candidates, view.SearchCandidateView{
-				GUID:           cand.Release.GUID,
-				Title:          cand.Release.Title,
-				IndexerID:      cand.Release.IndexerID,
-				IndexerName:    cand.Release.IndexerName,
-				Protocol:       string(cand.Release.Protocol),
-				DownloadURL:    cand.Release.DownloadURL,
-				InfoURL:        cand.Release.InfoURL,
-				Coverage:       cand.Coverage,
-				QualityTier:    string(cand.Parsed.QualityTier),
-				QualityLabel:   cand.QualityStr,
-				LanguageCode:   cand.Parsed.LanguageCode,
-				LanguageLabel:  domain.LanguageLabel(cand.Parsed.LanguageCode),
-				ScanlatorGroup: cand.Parsed.ScanlatorGroup,
-				SizeLabel:      sizeLbl,
-				Seeders:        cand.Release.Seeders,
-				PageCount:      cand.Release.PageCount,
-				Score:          cand.Score.Score,
-				ScoreBreakdown: mapScoreBreakdown(cand.Score.Breakdown),
-				Accepted:       cand.Score.Accepted,
-				Rejections:     cand.Score.Rejections,
-			})
+		v := buildInteractiveSearchView(seriesID, req, resp)
+		if cache != nil {
+			v.SearchID = cache.put(v)
 		}
 
 		return Render(c, http.StatusOK, pages.InteractiveSearchResults(v))
 	}
+}
+
+func handleSeriesInteractiveSearchPoll(runs *interactiveSearchTracker) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		if runs == nil {
+			return domain.ErrNotFound
+		}
+		seriesID := strings.TrimSpace(c.Param("id"))
+		searchID := strings.TrimSpace(c.Param("searchID"))
+		run, ok := runs.get(seriesID, searchID)
+		if !ok {
+			return Render(c, http.StatusOK, pages.InteractiveSearchResults(view.InteractiveSearchView{
+				SeriesID: seriesID,
+				Warnings: []string{"Search session expired; please click Interactive Search again."},
+			}))
+		}
+		return Render(c, http.StatusOK, pages.InteractiveSearchResults(run.view()))
+	}
+}
+
+func handleSeriesInteractiveSearchFilter(cache *interactiveSearchCache) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		if cache == nil {
+			return domain.ErrNotFound
+		}
+		seriesID := strings.TrimSpace(c.Param("id"))
+		searchID := strings.TrimSpace(c.Param("searchID"))
+		provider := strings.TrimSpace(c.QueryParam("provider"))
+
+		v, ok := cache.getFiltered(seriesID, searchID, provider)
+		if !ok {
+			return Render(c, http.StatusOK, pages.InteractiveSearchResults(view.InteractiveSearchView{
+				SeriesID: seriesID,
+				Warnings: []string{"Search results expired; please click Interactive Search again."},
+			}))
+		}
+
+		return Render(c, http.StatusOK, pages.InteractiveSearchResults(v))
+	}
+}
+
+func buildInteractiveSearchView(seriesID uuid.UUID, req acquisition.SearchRequest, resp *acquisition.SearchResponse) view.InteractiveSearchView {
+	chIDStr := ""
+	if req.ChapterID != nil {
+		chIDStr = req.ChapterID.String()
+	}
+	volIDStr := ""
+	if req.VolumeID != nil {
+		volIDStr = req.VolumeID.String()
+	}
+
+	v := view.InteractiveSearchView{
+		SeriesID:        seriesID.String(),
+		ChapterID:       chIDStr,
+		VolumeID:        volIDStr,
+		SeriesTitle:     resp.SeriesTitle,
+		TargetLabel:     resp.TargetLabel,
+		EnabledIndexers: resp.EnabledIndexers,
+		Warnings:        resp.Warnings,
+	}
+	for _, cand := range resp.Candidates {
+		sizeLbl := "—"
+		if cand.Release.SizeBytes > 0 {
+			sizeLbl = formatByteSize(cand.Release.SizeBytes)
+		}
+		isOfficial := cand.Release.IsOfficial ||
+			cand.Parsed.QualityTier == domain.QualityTierOfficialDigitalChapter ||
+			cand.Parsed.QualityTier == domain.QualityTierOfficialDigitalVolume
+		v.Candidates = append(v.Candidates, view.SearchCandidateView{
+			GUID:           cand.Release.GUID,
+			Title:          cand.Release.Title,
+			IndexerID:      cand.Release.IndexerID,
+			IndexerName:    cand.Release.IndexerName,
+			Protocol:       string(cand.Release.Protocol),
+			DownloadURL:    cand.Release.DownloadURL,
+			InfoURL:        cand.Release.InfoURL,
+			Coverage:       cand.Coverage,
+			QualityTier:    string(cand.Parsed.QualityTier),
+			QualityLabel:   cand.QualityStr,
+			LanguageCode:   cand.Parsed.LanguageCode,
+			LanguageLabel:  domain.LanguageLabel(cand.Parsed.LanguageCode),
+			ScanlatorGroup: cand.Parsed.ScanlatorGroup,
+			IsOfficial:     isOfficial,
+			SizeLabel:      sizeLbl,
+			Seeders:        cand.Release.Seeders,
+			PageCount:      cand.Release.PageCount,
+			Score:          cand.Score.Score,
+			ScoreBreakdown: mapScoreBreakdown(cand.Score.Breakdown),
+			Accepted:       cand.Score.Accepted,
+			Rejections:     cand.Score.Rejections,
+		})
+	}
+	v.TotalCandidates = len(v.Candidates)
+	v.OfficialCount, v.ProviderFilters = buildProviderFilters(v.Candidates)
+	return v
 }
 
 func handleSeriesAutoSearch(libSvc LibraryService, tasks TaskQueueService) echo.HandlerFunc {

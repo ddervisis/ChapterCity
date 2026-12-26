@@ -484,14 +484,15 @@ type IndexerRowView struct {
 	LastCheckedAt           string
 }
 
-// YAMLDefinitionView represents one loaded scanlator YAML definition (custom > synced > embedded).
+// YAMLDefinitionView represents one loaded scanlator YAML definition (custom > synced).
 type YAMLDefinitionView struct {
 	ID              string
 	Name            string
 	BaseURL         string
+	Mirrors         []string
 	Preset          string
 	Language        string
-	Tier            string // "custom" | "synced" | "embedded"
+	Tier            string // "custom" | "synced"
 	RateLimitMS     int
 	UseFlareSolverr bool
 	HasIndexer      bool
@@ -512,13 +513,40 @@ type ScraperTestView struct {
 	Error          string
 }
 
+// ManifestSourceRowView represents one selectable scanlator source inside the Remote Manifest picker modal.
+type ManifestSourceRowView struct {
+	ID          string
+	Name        string
+	Version     string
+	Language    string
+	NSFW        bool
+	BaseURL     string
+	Preset      string
+	Description string
+	Selected    bool
+	Synced      bool
+	HasCustom   bool
+	HasIndexer  bool
+}
+
+// ManifestSourcesView backs the HTMX Remote Manifest source picker fragment.
+type ManifestSourcesView struct {
+	ManifestURL   string
+	FilterEnabled bool
+	Items         []ManifestSourceRowView
+	Error         string
+}
+
 // IndexersPageView backs Settings -> Indexers (/settings/indexers).
 type IndexersPageView struct {
-	FlareSolverrURL   string
-	SourceManifestURL string
-	Indexers          []IndexerRowView
-	Definitions       []YAMLDefinitionView
-	NewYAMLTemplate   string
+	FlareSolverrURL       string
+	BrowserCDPURL         string
+	SourceManifestURL     string
+	ManifestFilterEnabled bool
+	ManifestSelectedCount int
+	Indexers              []IndexerRowView
+	Definitions           []YAMLDefinitionView
+	NewYAMLTemplate       string
 }
 
 // SearchCandidateView displays one Decision-Engine-scored release inside the Interactive Search dialog.
@@ -536,6 +564,7 @@ type SearchCandidateView struct {
 	LanguageLabel  string
 	LanguageCode   string
 	ScanlatorGroup string
+	IsOfficial     bool
 	SizeLabel      string
 	Seeders        int
 	PageCount      int
@@ -545,14 +574,41 @@ type SearchCandidateView struct {
 	Rejections     []string
 }
 
+// ProviderFilterView represents one clickable group/provider filter pill inside Interactive Search.
+type ProviderFilterView struct {
+	Key        string
+	Label      string
+	Count      int
+	IsOfficial bool
+}
+
+// IndexerProgressView displays one indexer's live status during Interactive Search.
+type IndexerProgressView struct {
+	IndexerName  string
+	State        string // "running" | "done" | "error"
+	Phase        string
+	HitCount     int
+	ElapsedLabel string
+	Error        string
+}
+
 // InteractiveSearchView backs the Interactive Search modal table for Series, Volume, or Chapter.
 type InteractiveSearchView struct {
+	SearchID        string
+	PollURL         string
+	Running         bool
+	CompletedCount  int
 	SeriesID        string
 	ChapterID       string
 	VolumeID        string
 	SeriesTitle     string
 	TargetLabel     string
 	EnabledIndexers int
+	ActiveProvider  string
+	TotalCandidates int
+	OfficialCount   int
+	Indexers        []IndexerProgressView
+	ProviderFilters []ProviderFilterView
 	Candidates      []SearchCandidateView
 	Warnings        []string
 }
@@ -845,4 +901,34 @@ type APIDocsPageView struct {
 	Version string
 	SpecURL string
 	Groups  []APIEndpointGroupView
+}
+
+// FileBrowserEntryView represents one folder or file row inside the Servarr-style File Browser modal.
+type FileBrowserEntryView struct {
+	Name     string
+	Path     string
+	IsDir    bool
+	Selected bool
+}
+
+// FileBrowserView backs the zero-JS HTMX File/Folder Browser modal (#fs-browser-dialog).
+type FileBrowserView struct {
+	TargetID     string
+	Mode         string // "dir" | "manifest"
+	CurrentDir   string
+	ParentDir    string
+	SelectedPath string
+	Error        string
+	Entries      []FileBrowserEntryView
+}
+
+// FileBrowserInputOOBView renders an out-of-band <input> replacement when Ok is clicked in File Browser.
+type FileBrowserInputOOBView struct {
+	ID          string
+	Name        string
+	Form        string
+	Value       string
+	Placeholder string
+	Class       string
+	Required    bool
 }

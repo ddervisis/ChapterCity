@@ -133,13 +133,14 @@ func NewServer(deps ServerDeps) *Server {
 		}
 	})
 	scraperTests := newScraperTestTracker()
+	searchRuns := newInteractiveSearchTracker()
 
 	ui.GET("/ui/toast/clear", func(c echo.Context) error {
 		return c.HTML(http.StatusOK, "")
 	})
 	ui.GET("/media/covers/:key", handleCoverServe(covers))
 	ui.GET("/api/v1/docs", handleAPIDocsPage(authSvc, libSvc, api))
-	registerShellRoutes(ui, cfg, deps.LogLevelVar, authSvc, libSvc, tasks, acq, notifySvc, sysSvc, scraperTests)
+	registerShellRoutes(ui, cfg, deps.LogLevelVar, authSvc, libSvc, tasks, acq, notifySvc, sysSvc, scraperTests, searchRuns)
 
 	// OpenAPI 3.0.3 JSON spec accepts either header-only X-Api-Key or an authenticated Web UI session.
 	e.GET("/api/v1/openapi.json", handleOpenAPISpec(api), openAPIAuthMiddleware(authSvc))
@@ -168,11 +169,14 @@ func NewServer(deps ServerDeps) *Server {
 	}
 
 	return &Server{
-		cfg:      cfg,
-		echo:     e,
-		httpSrv:  httpSrv,
-		logger:   logger,
-		bgCancel: scraperTests.stopAll,
+		cfg:     cfg,
+		echo:    e,
+		httpSrv: httpSrv,
+		logger:  logger,
+		bgCancel: func() {
+			scraperTests.stopAll()
+			searchRuns.stopAll()
+		},
 	}
 }
 
@@ -200,13 +204,14 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	return s.httpSrv.Shutdown(ctx)
 }
 
-func registerShellRoutes(g *echo.Group, cfg *config.Config, logLevelVar *slog.LevelVar, authSvc AuthService, libSvc LibraryService, tasks TaskQueueService, acq AcquisitionService, notifySvc NotifyService, sysSvc SystemOpsService, scraperTests *scraperTestTracker) {
-	registerConsoleRoutes(g, authSvc, libSvc, tasks, acq)
+func registerShellRoutes(g *echo.Group, cfg *config.Config, logLevelVar *slog.LevelVar, authSvc AuthService, libSvc LibraryService, tasks TaskQueueService, acq AcquisitionService, notifySvc NotifyService, sysSvc SystemOpsService, scraperTests *scraperTestTracker, searchRuns *interactiveSearchTracker) {
+	registerConsoleRoutes(g, authSvc, libSvc, tasks, acq, searchRuns)
 	registerSettingsRoutes(g, cfg, logLevelVar, authSvc, libSvc, acq, notifySvc, scraperTests)
 	registerSystemRoutes(g, authSvc, libSvc, tasks, sysSvc)
 }
 
-func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibraryService, tasks TaskQueueService, acq AcquisitionService) {
+func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibraryService, tasks TaskQueueService, acq AcquisitionService, searchRuns *interactiveSearchTracker) {
+	searchCache := newInteractiveSearchCache()
 	g.GET("/", handleSeriesIndex(authSvc, libSvc))
 	g.GET("/add", handleAddSeriesGet(authSvc, libSvc))
 	g.POST("/add", handleAddSeriesPost(libSvc))
@@ -215,7 +220,9 @@ func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibrarySer
 	g.POST("/add/import", handleImportExistingPost(libSvc))
 	g.GET("/series/:id", handleSeriesDetail(authSvc, libSvc))
 	g.GET("/series/:id/chapters-poll", handleSeriesChaptersPoll(libSvc))
-	g.GET("/series/:id/search", handleSeriesInteractiveSearch(acq))
+	g.GET("/series/:id/search", handleSeriesInteractiveSearch(acq, searchCache, searchRuns))
+	g.GET("/series/:id/search/poll/:searchID", handleSeriesInteractiveSearchPoll(searchRuns))
+	g.GET("/series/:id/search/filter/:searchID", handleSeriesInteractiveSearchFilter(searchCache))
 	g.POST("/series/:id/search/auto", handleSeriesAutoSearch(libSvc, tasks))
 	g.POST("/series/:id/grab", handleSeriesGrab(libSvc, acq))
 	g.POST("/series/:id/monitor", handleSeriesToggleMonitor(libSvc))
@@ -249,6 +256,8 @@ func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibrarySer
 
 func registerSettingsRoutes(g *echo.Group, cfg *config.Config, logLevelVar *slog.LevelVar, authSvc AuthService, libSvc LibraryService, acq AcquisitionService, notifySvc NotifyService, scraperTests *scraperTestTracker) {
 	g.GET("/settings", handleSettingsIndexGet(authSvc, libSvc))
+	g.GET("/settings/fs-browse", handleFSBrowserGet())
+	g.GET("/settings/fs-browse/apply", handleFSBrowserApply())
 	g.POST("/settings/root-folders", handleLibrariesCreate(libSvc))
 	g.POST("/settings/root-folders/:id", handleLibrariesUpdate(libSvc))
 	g.POST("/settings/root-folders/:id/delete", handleLibrariesDelete(libSvc))
@@ -264,12 +273,17 @@ func registerSettingsRoutes(g *echo.Group, cfg *config.Config, logLevelVar *slog
 
 	g.GET("/settings/media", handleMediaManagementGet(authSvc, libSvc))
 	g.POST("/settings/media", handleMediaManagementPost(libSvc))
+	g.POST("/settings/media/dirty", handleMediaManagementDirtyCheck(libSvc))
 	g.GET("/settings/media/preview", handleMediaNamingPreview())
 
 	g.GET("/settings/indexers", handleIndexersGet(authSvc, libSvc, acq))
 	g.POST("/settings/indexers/global", handleIndexersGlobalPost(acq))
+	g.POST("/settings/indexers/dirty", handleIndexersDirtyCheck(acq))
 	g.POST("/settings/indexers/flaresolverr/test", handleIndexersTestFlareSolverr(acq))
+	g.POST("/settings/indexers/browser/test", handleIndexersTestBrowserCDP(acq))
 	g.POST("/settings/indexers/sync", handleIndexersSyncPost(acq))
+	g.GET("/settings/indexers/manifest/sources", handleIndexersManifestBrowse(acq))
+	g.POST("/settings/indexers/manifest/selection", handleIndexersManifestSave(acq))
 	g.POST("/settings/indexers/reload", handleIndexersReloadDefinitions(acq))
 	g.POST("/settings/indexers", handleIndexersCreate(acq))
 	g.POST("/settings/indexers/:id", handleIndexersUpdate(acq))
@@ -289,6 +303,7 @@ func registerSettingsRoutes(g *echo.Group, cfg *config.Config, logLevelVar *slog
 
 	g.GET("/settings/general", handleGeneralSettingsGet(cfg, authSvc, libSvc))
 	g.POST("/settings/general", handleGeneralSettingsPost(cfg, logLevelVar, authSvc, libSvc))
+	g.POST("/settings/general/dirty", handleGeneralSettingsDirtyCheck(authSvc, libSvc))
 	g.POST("/settings/general/nsfw", handleGeneralNSFWPost(libSvc))
 	g.POST("/settings/general/api-key/reveal", handleGeneralAPIKeyReveal(authSvc))
 	g.POST("/settings/general/api-key/regenerate", handleGeneralAPIKeyRegenerate(authSvc))
