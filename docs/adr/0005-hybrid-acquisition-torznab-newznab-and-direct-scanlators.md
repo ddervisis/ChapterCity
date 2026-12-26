@@ -9,7 +9,7 @@ Official tankōbon volumes and complete series/season batch packs live primarily
 
 ## Decision
 
-1. Model both **Torznab/Newznab indexers** and **direct web scanlator sources** behind a unified `internal/indexer` search & RSS abstraction fed into one shared **Decision Engine** (`QualityProfile` + `ReleaseProfile` + `Blocklist`). Per [ADR 0009](0009-declarative-yaml-scanlator-engine-and-definition-sync.md), direct web scanlators run on a generic declarative YAML scraping engine (with 3-tier `/config/sources/` definitions + optional SHA-256 manifest sync) alongside a native Go adapter for structured APIs like MangaDex.
+1. Model both **Torznab/Newznab indexers** and **direct web scanlator sources** behind a unified `internal/indexer` search & RSS abstraction fed into one shared **Decision Engine** (`QualityProfile` + `ReleaseProfile` + `Blocklist`). Per [ADR 0009](0009-declarative-yaml-scanlator-engine-and-definition-sync.md), direct web scanlators run on a generic declarative YAML scraping engine (with 2-tier `/config/sources/{custom,synced}/` definitions + optional SHA-256 remote/local manifest sync) alongside a native Go adapter for structured APIs like MangaDex.
 2. Support three download clients in v1 behind `DownloadClient`:
    - **Built-in HTTP Image-to-CBZ Downloader** (for direct scanlators, bounded concurrency & per-host polite rate limiting).
    - **qBittorrent** Web API v2 (for torrents).

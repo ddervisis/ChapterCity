@@ -13,6 +13,7 @@ services:
       - "${APP_PORT:-8080}:8080"
     volumes:
       - .:/app
+      - ${SCANLATORS_DIR:-../ChapterCityScanlators}:/scanlators:ro
       - go_mod_cache:/go/pkg/mod
       - go_build_cache:/tmp/go-build
     command: >
@@ -33,6 +34,13 @@ services:
       TZ: ${TZ:-UTC}
     ports:
       - "${FLARESOLVERR_PORT:-8191}:8191"
+    restart: unless-stopped
+
+  browser:
+    image: chromedp/headless-shell:latest
+    shm_size: 1gb
+    ports:
+      - "${BROWSER_CDP_PORT:-9222}:9222"
     restart: unless-stopped
 
 volumes:

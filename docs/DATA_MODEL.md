@@ -100,7 +100,7 @@ A named top-level collection mapped to a folder on disk (e.g., `Manga -> /manga`
 - **`Connection`**:
   - `name`, `kind` (`komga | kavita | discord | ntfy | webhook`), `enabled` (`bool`), `on_grab`, `on_import`, `on_upgrade`, `on_health_issue`, `config_json` (non-secret URLs/library IDs), `secrets_enc` (AES-256-GCM encrypted API keys/webhook tokens/auth headers).
 - **`AppSetting` & `UserSession`**:
-  - `AppSetting`: singleton operational settings persisted in SQLite (`auth_username`, `auth_password_hash` Argon2id, `nsfw_enabled`, `flaresolverr_url`, `source_manifest_url`, `recycle_bin_path`, `recycle_bin_cleanup_days`, `use_hardlinks`, `default_chapter_template`, `default_volume_template`, `cbz_image_format`, `cbz_image_quality`, `backup_interval_days`, `backup_retention_count`). Bootstrap/recovery settings (`server.addr`, `server.base_url`, `auth.method`, `auth.api_key`, `log.level`) live in `/config/config.toml` (overridable via env vars).
+  - `AppSetting`: singleton operational settings persisted in SQLite (`auth_username`, `auth_password_hash` Argon2id, `nsfw_enabled`, `flaresolverr_url`, `browser_cdp_url`, `source_manifest_url`, `recycle_bin_path`, `recycle_bin_cleanup_days`, `use_hardlinks`, `default_chapter_template`, `default_volume_template`, `cbz_image_format`, `cbz_image_quality`, `backup_interval_days`, `backup_retention_count`). Bootstrap/recovery settings (`server.addr`, `server.base_url`, `auth.method`, `auth.api_key`, `log.level`) live in `/config/config.toml` (overridable via env vars).
   - `UserSession`: `token_hash` (SHA-256), `expires_at`, `user_agent`.
 
 ## 3. SQLite FTS5 Full-Text Search

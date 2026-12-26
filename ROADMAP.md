@@ -138,6 +138,5 @@ For the full feature-by-feature comparison against Sonarr, Radarr, and Mangarr/R
 - **PDF-to-CBZ Conversion**, opt-in **Watch Root Folders** (`fsnotify` auto-rescan), and optional `chmod`/`chown` permissions.
 - Optional Prowlarr auto-sync `/api/v1` compatibility shim.
 
-### v2.0 — Optional Built-In Reader & Multi-User Extensions
-- Optional built-in web reader (RTL / LTR / Long-Strip directly from local `.cbz` files) for users who don't run Komga/Kavita.
+### v2.0 — Multi-User Extensions
 - Request front-end integration (Overseerr / Jellyseerr / Storyrr-compatible request API).

@@ -43,7 +43,7 @@ For instant zero-copy hardlinks when using qBittorrent:
 - If separate mounts are used, Chapter City automatically falls back to atomic copy + rename and surfaces an informational hint in `System -> Status`.
 
 ### 1.3 Local Development (`docker-compose.yml`)
-- `dev` container mounting `.:/app`, running `go generate ./ent`, `templ generate --watch`, `tailwindcss --watch`, and `air` hot reload against a local `./tmp/dev-config/chaptercity.db` + `./tmp/dev-manga` + `./tmp/dev-downloads` sandbox, alongside an optional dev companion `flaresolverr` container (`http://flaresolverr:8191/v1`, untouched by `make lint` / `make test`).
+- `dev` container mounting `.:/app` and optional read-only `${SCANLATORS_DIR:-../ChapterCityScanlators}:/scanlators:ro`, running `go generate ./ent`, `templ generate --watch`, `tailwindcss --watch`, and `air` hot reload against a local `./tmp/dev-config/chaptercity.db` + `./tmp/dev-manga` + `./tmp/dev-downloads` sandbox, alongside optional dev companion `flaresolverr` (`http://flaresolverr:8191/v1`) and `browser` (`chromedp/headless-shell`, `http://browser:9222`) containers (untouched by `make lint` / `make test`; production stays a single distroless container).
 - Zero host tool prerequisites (`make dev`, `make lint`, `make test`, `make generate`, `make assets`, `make migrate-diff`).
 - Optional native Nix dev shell: run `nix develop` (or allow `.envrc` with `direnv`) to load Go 1.26, `gopls`, `delve`, `templ`, standalone `tailwindcss` v4, `golangci-lint`, `govulncheck`, `air`, `atlas`, `sqlite3`, and `make` directly on the host.
 
@@ -54,7 +54,7 @@ Chapter City cleanly separates **bootstrap & recovery configuration** from **ric
 - **Bootstrap & Recovery File (`/config/config.toml`)**: Auto-generated on first boot (`chmod 0600`) for minimal host/recovery settings (analogous to Servarr's `config.xml`, using TOML to avoid YAML's type-coercion and indentation footguns). Editing `auth.method = "none"` in `config.toml` and restarting provides instant admin lockout recovery without touching SQLite.
 - **Strict Precedence**: **Environment variables > `/config/config.toml` > defaults**.
 - **Master Key (`/config/master.key`)**: Auto-generated 32-byte random key (`chmod 0600`, or supplied via `CHAPTERCITY_MASTER_KEY` hex/base64 env var) used for **AES-256-GCM** encryption of third-party credentials stored in SQLite (`Indexer`, `DownloadClient`, `Connection`).
-- **Operational Domain Data (`/config/chaptercity.db`)**: Libraries, Quality/Release Profiles, Series, Chapters, Indexers, Download Clients, Connections, NSFW toggle, FlareSolverr URL, and Recycle Bin settings live in SQLite and are managed from the Web UI.
+- **Operational Domain Data (`/config/chaptercity.db`)**: Libraries, Quality/Release Profiles, Series, Chapters, Indexers, Download Clients, Connections, NSFW toggle, FlareSolverr URL, Headless Browser URL, and Recycle Bin settings live in SQLite and are managed from the Web UI.
 
 ### 2.1 Example `/config/config.toml`
 

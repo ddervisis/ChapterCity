@@ -1,4 +1,4 @@
-# ADR 0009: Declarative YAML Scanlator Engine & 3-Tier Definition Sync
+# ADR 0009: Declarative YAML Scanlator Engine & 2-Tier Definition Sync
 
 - **Status**: Accepted
 - **Date**: 2026-12-24
@@ -22,14 +22,13 @@ At the same time, Chapter City ships as a single `CGO_ENABLED=0` distroless cont
    - Keep **native Go adapters** strictly for structured multi-step official APIs (such as **MangaDex** `/at-home/server` + rate-limit headers).
 
 2. **Clean Core Repository (Zero Hardcoded Third-Party Scanlator Domains)**:
-   - The main Chapter City repository ships only the generic engine, the 5 reusable CMS presets, the native **MangaDex** API adapter, and documented example YAML templates — never hardcoded third-party scanlator domains.
-   - Real scanlator definitions are supplied by users in `/config/sources/custom/` or via an optional remote definition manifest URL.
+   - The main Chapter City repository ships only the generic engine, the 5 reusable CMS presets, and the native **MangaDex** API adapter — never hardcoded third-party scanlator domains or pre-loaded example definition cards.
+   - Real scanlator definitions are supplied by users in `/config/sources/custom/` or via an optional remote HTTP(S) or `os.Root`-confined local definition manifest.
 
-3. **3-Tier `/config/sources/` Layering + Web UI YAML Editor & Live Test Runner**:
+3. **2-Tier `/config/sources/` Layering + Web UI YAML Editor & Live Test Runner**:
    - Definitions resolve with strict precedence:
      1. `/config/sources/custom/<id>.yaml` (user-owned local overrides & custom sites — always wins)
-     2. `/config/sources/synced/<id>.yaml` (definitions synced from optional remote manifest URL)
-     3. Embedded engine presets & example templates
+     2. `/config/sources/synced/<id>.yaml` (definitions synced from optional remote/local manifest)
    - `Settings -> Indexers` provides live disk reload (`mtime` check + **Reload Sources**), an **Edit Definition (YAML)** drawer writing safely to `/config/sources/custom/<id>.yaml` via `os.Root`, and a **Test Scraper** runner showing sample search hits, chapter rows, and extracted page counts without restarting the container.
 
 4. **Optional Remote Definition Sync via HTTP Manifest + SHA-256 Verification**:
