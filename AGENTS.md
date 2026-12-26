@@ -23,7 +23,7 @@ Load matching domain skills before editing specialized areas:
 - Preserve user work: keep unrelated local modifications and untracked files intact.
 - Link every PR to a GitHub issue (`Fixes #N` when closing on merge; `Refs #N` for partial work) and verify via `gh pr view <PR> --json closingIssuesReferences`. If no issue exists yet, create one with `gh issue create` first (and add it to the [Chapter City Project](https://github.com/users/ddervisis/projects/3)) unless the user explicitly opts out. Keep the linked issue's Project status current (`In Progress` while coding, `In Review` once the PR is open).
 - Commit in clean logical slices using capitalized Git imperative mood with no trailing period and no AI co-author trailers (matching existing history). Always GPG-sign commits (never pass `--no-gpg-sign` — if signing fails due to a locked YubiKey/pinentry error, ask the user to unlock in their terminal via `echo test | gpg --clearsign >/dev/null` and retry).
-- When ready, push the feature branch and open a ready-for-review PR (never a draft) with `gh pr create` unless the user asks not to.
+- When ready, push the feature branch and open a ready-for-review PR (never a draft) with `gh pr create --label ...` (copying the linked issue's non-`epic` labels onto the PR so `.github/release.yml` categorizes GitHub Release notes accurately) unless the user asks not to.
 - Monitor `.github/workflows/ci.yml` checks to completion. If a check fails, diagnose and fix it on the same branch, push, and wait for green. **Merging is the maintainer's job — agents never merge PRs.**
 - Start each subsequent change on a new branch from fresh `main`; never reuse a merged branch.
 

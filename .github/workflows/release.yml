@@ -24,6 +24,7 @@ jobs:
       version: ${{ steps.parse.outputs.version }}
       major: ${{ steps.parse.outputs.major }}
       minor: ${{ steps.parse.outputs.minor }}
+      patch: ${{ steps.parse.outputs.patch }}
       is_prerelease: ${{ steps.parse.outputs.is_prerelease }}
       image: ${{ steps.parse.outputs.image }}
       build_date: ${{ steps.parse.outputs.build_date }}
@@ -46,6 +47,7 @@ jobs:
           fi
           MAJOR="${BASH_REMATCH[1]}"
           MINOR="${BASH_REMATCH[2]}"
+          PATCH="${BASH_REMATCH[3]}"
           PRERELEASE="${BASH_REMATCH[4]}"
           VERSION="${TAG#v}"
           IS_PRE="false"
@@ -59,6 +61,7 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "major=${MAJOR}" >> "$GITHUB_OUTPUT"
           echo "minor=${MINOR}" >> "$GITHUB_OUTPUT"
+          echo "patch=${PATCH}" >> "$GITHUB_OUTPUT"
           echo "is_prerelease=${IS_PRE}" >> "$GITHUB_OUTPUT"
           echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
           echo "build_date=${BUILD_DATE}" >> "$GITHUB_OUTPUT"
@@ -169,6 +172,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      issues: read
+      pull-requests: read
       packages: write
       id-token: write
       attestations: write
@@ -236,36 +241,98 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
           TAG: ${{ needs.validate.outputs.tag }}
           VERSION: ${{ needs.validate.outputs.version }}
           MAJOR: ${{ needs.validate.outputs.major }}
           MINOR: ${{ needs.validate.outputs.minor }}
+          PATCH: ${{ needs.validate.outputs.patch }}
           IS_PRE: ${{ needs.validate.outputs.is_prerelease }}
           IMAGE: ${{ needs.validate.outputs.image }}
           DIGEST: ${{ steps.push.outputs.digest }}
         run: |
           set -euo pipefail
+
+          # 1. Generate categorized PR changelog using .github/release.yml
+          PR_NOTES="$(gh api -X POST "repos/${REPO}/releases/generate-notes" \
+            -f tag_name="$TAG" \
+            -f target_commitish="$SHA" \
+            --jq '.body // ""')"
+
+          # 2. Resolve matching Milestone (vMAJOR.MINOR) and linked closed Epics / Issues
+          MS_TITLE="v${MAJOR}.${MINOR}"
+          MS_FILE="$(mktemp)"
+          MS_ISSUES_FILE="$(mktemp)"
           NOTES_FILE="$(mktemp)"
-          {
-            echo "## Container Image"
-            echo ""
-            echo "Multi-architecture (\`linux/amd64\`, \`linux/arm64\`) distroless container published to GitHub Container Registry with SBOM and build provenance attestations:"
-            echo ""
-            echo '```bash'
-            echo "docker pull ${IMAGE}:${VERSION}"
-            if [ "$IS_PRE" != "true" ]; then
-              echo "docker pull ${IMAGE}:${MAJOR}.${MINOR}"
-              echo "docker pull ${IMAGE}:${MAJOR}"
-              echo "docker pull ${IMAGE}:latest"
+          trap 'rm -f "$MS_FILE" "$MS_ISSUES_FILE" "$NOTES_FILE"' EXIT
+
+          gh api "repos/${REPO}/milestones?state=all&per_page=100" \
+            | jq --arg t "$MS_TITLE" '[.[] | select(.title == $t)][0] // {}' > "$MS_FILE"
+          MS_NUM="$(jq -r '.number // ""' "$MS_FILE")"
+          MS_URL="$(jq -r '.html_url // ""' "$MS_FILE")"
+          MS_DESC="$(jq -r '.description // ""' "$MS_FILE")"
+
+          EPICS_MD=""
+          ISSUES_MD=""
+          if [ "$PATCH" = "0" ] && [ -n "$MS_NUM" ]; then
+            gh api --paginate "repos/${REPO}/issues?milestone=${MS_NUM}&state=closed&per_page=100" \
+              | jq -s 'add // []' > "$MS_ISSUES_FILE"
+            EPICS_MD="$(jq -r '[.[] | select(.pull_request == null and ([.labels[].name] | index("epic") != null))] | sort_by(.number)[] | "- #\(.number) \(.title)"' "$MS_ISSUES_FILE")"
+            ISSUES_MD="$(jq -r '[.[] | select(.pull_request == null and ([.labels[].name] | index("epic") == null))] | sort_by(.number)[] | "- #\(.number) \(.title)"' "$MS_ISSUES_FILE")"
+          else
+            # For patch releases (or tags without a milestone), collect issues closed by PRs in this release.
+            PR_NUMS="$(printf '%s\n' "$PR_NOTES" | grep -oE '/pull/[0-9]+' | sed 's|/pull/||' | sort -un || true)"
+            if [ -n "$PR_NUMS" ]; then
+              CLOSED_LINES=""
+              for PR_N in $PR_NUMS; do
+                LINES="$(gh pr view "$PR_N" --repo "$REPO" --json closingIssuesReferences \
+                  --jq '.closingIssuesReferences[] | "\(.number)\t\(.title)"' 2>/dev/null || true)"
+                if [ -n "$LINES" ]; then
+                  CLOSED_LINES+="${LINES}"$'\n'
+                fi
+              done
+              ISSUES_MD="$(printf '%s' "$CLOSED_LINES" | sort -t$'\t' -k1,1n -u | awk -F'\t' 'NF>=2 { printf "- #%s %s\n", $1, $2 }')"
             fi
-            echo '```'
-            echo ""
-            echo "**Multi-arch index digest:** \`${IMAGE}@${DIGEST}\`"
+          fi
+
+          # 3. Assemble deterministic Release Notes file
+          {
+            if [ -n "$MS_URL" ] || [ -n "$EPICS_MD" ] || [ -n "$ISSUES_MD" ]; then
+              printf '## Milestone & Resolved Issues\n\n'
+              if [ -n "$MS_URL" ]; then
+                if [ -n "$MS_DESC" ]; then
+                  printf '**Milestone:** [%s](%s) — %s\n\n' "$MS_TITLE" "$MS_URL" "$MS_DESC"
+                else
+                  printf '**Milestone:** [%s](%s)\n\n' "$MS_TITLE" "$MS_URL"
+                fi
+              fi
+              if [ -n "$EPICS_MD" ]; then
+                printf '### Completed Epics\n%s\n\n' "$EPICS_MD"
+              fi
+              if [ -n "$ISSUES_MD" ]; then
+                printf '### Resolved Issues\n%s\n\n' "$ISSUES_MD"
+              fi
+            fi
+
+            if [ -n "$PR_NOTES" ]; then
+              printf '%s\n\n' "$PR_NOTES"
+            fi
+
+            printf '## Container Image\n\n'
+            printf 'Multi-architecture (`linux/amd64`, `linux/arm64`) distroless container published to GitHub Container Registry with SBOM and build provenance attestations:\n\n'
+            printf '```bash\n'
+            printf 'docker pull %s:%s\n' "$IMAGE" "$VERSION"
+            if [ "$IS_PRE" != "true" ]; then
+              printf 'docker pull %s:%s.%s\n' "$IMAGE" "$MAJOR" "$MINOR"
+              printf 'docker pull %s:%s\n' "$IMAGE" "$MAJOR"
+              printf 'docker pull %s:latest\n' "$IMAGE"
+            fi
+            printf '```\n\n'
+            printf '**Multi-arch index digest:** `%s@%s`\n' "$IMAGE" "$DIGEST"
           } > "$NOTES_FILE"
 
-          ARGS=(--repo "$REPO" --title "Chapter City ${TAG}" --generate-notes --notes-file "$NOTES_FILE")
+          ARGS=(--repo "$REPO" --title "Chapter City ${TAG}" --notes-file "$NOTES_FILE")
           if [ "$IS_PRE" = "true" ]; then
             ARGS+=(--prerelease --latest=false)
           fi
           gh release create "$TAG" "${ARGS[@]}"
-          rm -f "$NOTES_FILE"
