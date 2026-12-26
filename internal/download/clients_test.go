@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ddervisis/ChapterCity/internal/domain"
 	"github.com/ddervisis/ChapterCity/internal/download"
 	"github.com/ddervisis/ChapterCity/internal/indexer"
 	"github.com/ddervisis/ChapterCity/internal/media"
@@ -165,11 +166,11 @@ func TestDownloadChapterCBZWithRetryAndComicInfo(t *testing.T) {
 			{Index: 1, URL: srv.URL + "/p1.png"},
 			{Index: 2, URL: srv.URL + "/p2.png"},
 		},
-		PageDelayMS:   0,
-		TranscodeWebP: true,
-		WebPQuality:   80,
-		ComicInfo:     &media.ComicInfo{Series: "Starlight Almanac", Number: "1", Volume: "1"},
-		PublicHTTP:    srv.Client(),
+		PageDelayMS:  0,
+		ImageFormat:  domain.CBZImageFormatWebP,
+		ImageQuality: 80,
+		ComicInfo:    &media.ComicInfo{Series: "Starlight Almanac", Number: "1", Volume: "1"},
+		PublicHTTP:   srv.Client(),
 		OnProgress: func(done, total int) {
 			lastDone, lastTotal = done, total
 		},

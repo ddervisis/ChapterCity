@@ -65,11 +65,6 @@ type Config struct {
 	MasterKeyEnv string `toml:"-"`
 }
 
-// LoadFromEnv loads configuration using os.Getenv.
-func LoadFromEnv() (*Config, error) {
-	return Load(os.Getenv)
-}
-
 // ResolveAddr resolves the HTTP listen address using Env > config.toml > defaults
 // without creating directories or files (safe for read-only --healthcheck probes).
 func ResolveAddr(getenv func(string) string) string {
@@ -205,11 +200,6 @@ func (c *Config) ConfigPath() string {
 // DBPath returns the full path to chaptercity.db.
 func (c *Config) DBPath() string {
 	return filepath.Join(c.ConfigDir, "chaptercity.db")
-}
-
-// MasterKeyPath returns the full path to master.key.
-func (c *Config) MasterKeyPath() string {
-	return filepath.Join(c.ConfigDir, "master.key")
 }
 
 // LogLevel returns the parsed slog.Level for Logging.Level.

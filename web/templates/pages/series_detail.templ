@@ -140,7 +140,7 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 						<span class="inline-flex items-center rounded-lg border border-ink bg-paper-soft px-2.5 py-1 font-display font-extrabold tabular-nums text-ink">
 							{ data.DiskSizeLabel }
 						</span>
-						<span class="inline-flex items-center rounded-lg border border-ink bg-paper-soft px-2.5 py-1 font-display font-extrabold text-ink" title="Library">
+						<span class="inline-flex items-center rounded-lg border border-ink bg-paper-soft px-2.5 py-1 font-display font-extrabold text-ink" title="Root Folder">
 							{ data.LibraryName }
 						</span>
 						if data.QualityProfileName != "" {
@@ -1343,9 +1343,9 @@ templ SeriesEditDialog(data view.SeriesDetailView) {
 				<select id="edit-series-rp" name="release_profile_id" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
 					<option value="" selected?={ data.ReleaseProfileID == "" }>
 						if data.LibraryDefaultReleaseProfileName != "" {
-							Library Default ({ data.LibraryDefaultReleaseProfileName })
+							Root Folder Default ({ data.LibraryDefaultReleaseProfileName })
 						} else {
-							Library Default (None)
+							Root Folder Default (None)
 						}
 					</option>
 					for _, opt := range data.ReleaseProfileOptions {
@@ -1355,13 +1355,13 @@ templ SeriesEditDialog(data view.SeriesDetailView) {
 				<p class="text-[11px] font-semibold text-muted">Overrides language, scanlator group, and keyword rules for this series.</p>
 			</div>
 			<div class="flex flex-col gap-1">
-				<label for="edit-series-lib" class="font-display text-xs font-extrabold text-ink uppercase">Library</label>
+				<label for="edit-series-lib" class="font-display text-xs font-extrabold text-ink uppercase">Root Folder</label>
 				<select id="edit-series-lib" name="library_id" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
 					for _, opt := range data.LibraryOptions {
 						<option value={ opt.ID } selected?={ opt.ID == data.LibraryID }>{ opt.Label }</option>
 					}
 				</select>
-				<p class="text-[11px] font-semibold text-muted">Updates library assignment without moving existing files on disk.</p>
+				<p class="text-[11px] font-semibold text-muted">Updates root folder assignment without moving existing files on disk.</p>
 			</div>
 			<div class="mt-2 flex items-center justify-end gap-2">
 				<button type="button" popovertarget="edit-series-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">

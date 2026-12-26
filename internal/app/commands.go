@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ddervisis/ChapterCity/internal/acquisition"
+	"github.com/ddervisis/ChapterCity/internal/auth"
 	"github.com/ddervisis/ChapterCity/internal/db"
 	"github.com/ddervisis/ChapterCity/internal/ent"
 	"github.com/ddervisis/ChapterCity/internal/ent/chapter"
@@ -17,7 +18,7 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/sysops"
 )
 
-func registerCommandHandlers(q *jobs.Queue, store *db.Store, libSvc *library.Service, acqSvc *acquisition.Service, sysSvc *sysops.Service, notifier notify.Dispatcher) {
+func registerCommandHandlers(q *jobs.Queue, store *db.Store, authSvc *auth.Service, libSvc *library.Service, acqSvc *acquisition.Service, sysSvc *sysops.Service, notifier notify.Dispatcher) {
 	q.Register(command.NameCheckHealth, func(ctx context.Context, _ *ent.Command) (string, error) {
 		if err := store.HealthCheck(ctx); err != nil {
 			if notifier != nil {
@@ -36,7 +37,15 @@ func registerCommandHandlers(q *jobs.Queue, store *db.Store, libSvc *library.Ser
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("Housekeeping complete (%d recycled file(s) pruned).", removed), nil
+		purged := 0
+		if authSvc != nil {
+			n, pErr := authSvc.PurgeExpiredSessions(ctx)
+			if pErr != nil {
+				return "", pErr
+			}
+			purged = n
+		}
+		return fmt.Sprintf("Housekeeping complete (%d recycled file(s) pruned, %d expired session(s) purged).", removed, purged), nil
 	})
 
 	q.Register(command.NameSyncDefinitions, func(ctx context.Context, _ *ent.Command) (string, error) {

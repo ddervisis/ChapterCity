@@ -71,8 +71,6 @@ func (Indexer) Fields() []ent.Field {
 // Edges of the Indexer entity.
 func (Indexer) Edges() []ent.Edge {
 	return []ent.Edge{
-		edge.To("source_links", SeriesSourceLink.Type).
-			Annotations(entsql.OnDelete(entsql.Cascade)),
 		edge.To("tracked_downloads", TrackedDownload.Type).
 			Annotations(entsql.OnDelete(entsql.SetNull)),
 	}

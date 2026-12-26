@@ -1,8 +1,6 @@
 package schema
 
 import (
-	"time"
-
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/schema/edge"
@@ -81,8 +79,6 @@ func (MediaFile) Fields() []ent.Field {
 		field.Enum("match_source").
 			Values("unmatched", "filename", "comicinfo", "manual").
 			Default("unmatched"),
-		field.Time("imported_at").
-			Default(time.Now),
 	}
 }
 

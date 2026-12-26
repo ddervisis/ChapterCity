@@ -41,7 +41,7 @@ func TestScanlatorEngineMangaStreamAndNextJS(t *testing.T) {
 	}
 
 	eng := scanlator.NewEngine(msServer.Client())
-	report := eng.RunTest(t.Context(), def, "Starlight", nil)
+	report := eng.RunTestWithProgress(t.Context(), def, "Starlight", scanlator.BrowserProxies{}, nil)
 	if report.Error != "" || len(report.SeriesHits) != 1 || len(report.SampleChapters) != 2 || report.SamplePages != 2 {
 		t.Fatalf("RunTest unexpected report: %+v", report)
 	}
@@ -92,7 +92,7 @@ func TestScanlatorEngineNextDataExtraction(t *testing.T) {
 	}
 
 	eng := scanlator.NewEngine(nextSrv.Client())
-	report := eng.RunTest(t.Context(), def, "Iron Lantern", nil)
+	report := eng.RunTestWithProgress(t.Context(), def, "Iron Lantern", scanlator.BrowserProxies{}, nil)
 	if report.Error != "" || len(report.SeriesHits) != 1 || len(report.SampleChapters) != 1 || report.SamplePages != 3 {
 		t.Fatalf("Next.js RunTest failed: %+v", report)
 	}
@@ -269,7 +269,7 @@ chapters:
 		t.Fatalf("ParseDefinition(html_json_path): %v", err)
 	}
 	eng := scanlator.NewEngine(srv.Client())
-	chapters, err := eng.ListChapters(t.Context(), def, srv.URL+"/chapters-json", nil)
+	chapters, err := eng.ListChaptersWithProxies(t.Context(), def, srv.URL+"/chapters-json", scanlator.BrowserProxies{})
 	if err != nil || len(chapters) != 1 || chapters[0].NumberDisplay != "12" {
 		t.Fatalf("ListChapters(html_json_path) = %+v, err=%v", chapters, err)
 	}
@@ -352,7 +352,7 @@ chapters:
 
 	eng := scanlator.NewEngine(aggSrv.Client())
 	targetCh10 := 10.0
-	entries, err := eng.ListChaptersForTarget(t.Context(), def, aggSrv.URL+"/series/starlight", &targetCh10, nil)
+	entries, err := eng.ListChaptersForTargetWithProxies(t.Context(), def, aggSrv.URL+"/series/starlight", &targetCh10, scanlator.BrowserProxies{})
 	if err != nil {
 		t.Fatalf("ListChaptersForTarget(10): %v", err)
 	}
@@ -368,14 +368,14 @@ chapters:
 	def.RenderJS = true
 	def.RenderWaitMS = 3500
 	flare := &indexer.FlareSolverrClient{Endpoint: aggSrv.URL + "/flare", HTTPClient: aggSrv.Client(), AllowPrivateTargets: true}
-	rendered, err := eng.ListChapters(t.Context(), def, aggSrv.URL+"/series/starlight", flare)
+	rendered, err := eng.ListChaptersWithProxies(t.Context(), def, aggSrv.URL+"/series/starlight", scanlator.BrowserProxies{Flare: flare})
 	if err != nil || len(rendered) != 1 || !rendered[0].IsOfficial || lastWait != 4 {
 		t.Fatalf("RenderJS ListChapters = %+v, lastWait=%d, err=%v", rendered, lastWait, err)
 	}
 
 	// Production SSRF guard blocks loopback/private targets BEFORE forwarding to FlareSolverr or CDP.
 	prodFlare := &indexer.FlareSolverrClient{Endpoint: aggSrv.URL + "/flare", HTTPClient: aggSrv.Client()}
-	if _, err := eng.ListChapters(t.Context(), def, "http://127.0.0.1/internal", prodFlare); err == nil {
+	if _, err := eng.ListChaptersWithProxies(t.Context(), def, "http://127.0.0.1/internal", scanlator.BrowserProxies{Flare: prodFlare}); err == nil {
 		t.Fatal("expected SSRF guard to block loopback target before FlareSolverr")
 	}
 	prodCDP := &indexer.CDPClient{Endpoint: aggSrv.URL, HTTPClient: aggSrv.Client()}
@@ -454,7 +454,7 @@ chapters:
 
 	eng := scanlator.NewEngine(srv.Client())
 	target1 := 1.0
-	entries, err := eng.ListChaptersForTarget(t.Context(), def, srv.URL+"/series/epic", &target1, nil)
+	entries, err := eng.ListChaptersForTargetWithProxies(t.Context(), def, srv.URL+"/series/epic", &target1, scanlator.BrowserProxies{})
 	if err != nil {
 		t.Fatalf("ListChaptersForTarget(1): %v", err)
 	}

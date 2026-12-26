@@ -133,8 +133,6 @@ func (Series) Edges() []ent.Edge {
 			Unique(),
 		edge.To("aliases", SeriesAlias.Type).
 			Annotations(entsql.OnDelete(entsql.Cascade)),
-		edge.To("source_links", SeriesSourceLink.Type).
-			Annotations(entsql.OnDelete(entsql.Cascade)),
 		edge.To("volumes", Volume.Type).
 			Annotations(entsql.OnDelete(entsql.Cascade)),
 		edge.To("chapters", Chapter.Type).

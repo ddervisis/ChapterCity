@@ -21,10 +21,6 @@ type CreateInput struct {
 	RootPath              string
 	DefaultQualityProfile uuid.UUID
 	DefaultReleaseProfile *uuid.UUID
-	NamingTemplate        string
-	VolumeNamingTemplate  string
-	TranscodeWebP         bool
-	WebPQuality           int
 	WriteSidecarMetadata  bool
 }
 
@@ -80,8 +76,6 @@ func (s *Service) ListLibraries(ctx context.Context) ([]Summary, error) {
 
 // CreateLibrary validates and creates a named Library pointing to an absolute root path.
 func (s *Service) CreateLibrary(ctx context.Context, in CreateInput) (*ent.Library, error) {
-	s.fillDefaultNamingTemplates(ctx, &in)
-
 	clean, err := validateLibraryInput(in)
 	if err != nil {
 		return nil, err
@@ -91,10 +85,6 @@ func (s *Service) CreateLibrary(ctx context.Context, in CreateInput) (*ent.Libra
 		SetName(clean.Name).
 		SetRootPath(clean.RootPath).
 		SetDefaultQualityProfileID(clean.DefaultQualityProfile).
-		SetNamingTemplate(clean.NamingTemplate).
-		SetVolumeNamingTemplate(clean.VolumeNamingTemplate).
-		SetTranscodeWebp(clean.TranscodeWebP).
-		SetWebpQuality(clean.WebPQuality).
 		SetWriteSidecarMetadata(clean.WriteSidecarMetadata)
 
 	if clean.DefaultReleaseProfile != nil {
@@ -104,7 +94,7 @@ func (s *Service) CreateLibrary(ctx context.Context, in CreateInput) (*ent.Libra
 	row, err := builder.Save(ctx)
 	if err != nil {
 		if ent.IsConstraintError(err) {
-			return nil, fmt.Errorf("%w: library name or root path already exists", domain.ErrConflict)
+			return nil, fmt.Errorf("%w: root folder name or path already exists", domain.ErrConflict)
 		}
 
 		return nil, fmt.Errorf("create library: %w", err)
@@ -124,10 +114,6 @@ func (s *Service) UpdateLibrary(ctx context.Context, id uuid.UUID, in CreateInpu
 		SetName(clean.Name).
 		SetRootPath(clean.RootPath).
 		SetDefaultQualityProfileID(clean.DefaultQualityProfile).
-		SetNamingTemplate(clean.NamingTemplate).
-		SetVolumeNamingTemplate(clean.VolumeNamingTemplate).
-		SetTranscodeWebp(clean.TranscodeWebP).
-		SetWebpQuality(clean.WebPQuality).
 		SetWriteSidecarMetadata(clean.WriteSidecarMetadata)
 
 	if clean.DefaultReleaseProfile != nil {
@@ -139,10 +125,10 @@ func (s *Service) UpdateLibrary(ctx context.Context, id uuid.UUID, in CreateInpu
 	row, err := builder.Save(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
-			return nil, fmt.Errorf("%w: library not found", domain.ErrNotFound)
+			return nil, fmt.Errorf("%w: root folder not found", domain.ErrNotFound)
 		}
 		if ent.IsConstraintError(err) {
-			return nil, fmt.Errorf("%w: library name or root path already exists", domain.ErrConflict)
+			return nil, fmt.Errorf("%w: root folder name or path already exists", domain.ErrConflict)
 		}
 
 		return nil, fmt.Errorf("update library: %w", err)
@@ -160,12 +146,12 @@ func (s *Service) DeleteLibrary(ctx context.Context, id uuid.UUID) error {
 		return fmt.Errorf("count series in library: %w", err)
 	}
 	if count > 0 {
-		return fmt.Errorf("%w: library still contains %d series", domain.ErrConflict, count)
+		return fmt.Errorf("%w: root folder still contains %d series", domain.ErrConflict, count)
 	}
 
 	if err := s.store.WriteClient().Library.DeleteOneID(id).Exec(ctx); err != nil {
 		if ent.IsNotFound(err) {
-			return fmt.Errorf("%w: library not found", domain.ErrNotFound)
+			return fmt.Errorf("%w: root folder not found", domain.ErrNotFound)
 		}
 
 		return fmt.Errorf("delete library: %w", err)
@@ -178,12 +164,12 @@ func validateLibraryInput(in CreateInput) (CreateInput, error) {
 	out := in
 	out.Name = strings.TrimSpace(in.Name)
 	if out.Name == "" {
-		return CreateInput{}, fmt.Errorf("%w: library name is required", domain.ErrInvalidInput)
+		return CreateInput{}, fmt.Errorf("%w: root folder name is required", domain.ErrInvalidInput)
 	}
 
 	rawPath := strings.TrimSpace(in.RootPath)
 	if rawPath == "" || !filepath.IsAbs(rawPath) {
-		return CreateInput{}, fmt.Errorf("%w: library root path must be an absolute path", domain.ErrInvalidInput)
+		return CreateInput{}, fmt.Errorf("%w: root folder path must be an absolute path", domain.ErrInvalidInput)
 	}
 	out.RootPath = filepath.Clean(rawPath)
 	if err := validateWritableDir(out.RootPath); err != nil {
@@ -194,41 +180,7 @@ func validateLibraryInput(in CreateInput) (CreateInput, error) {
 		return CreateInput{}, fmt.Errorf("%w: default quality profile is required", domain.ErrInvalidInput)
 	}
 
-	out.NamingTemplate = strings.TrimSpace(in.NamingTemplate)
-	if out.NamingTemplate == "" {
-		out.NamingTemplate = domain.DefaultChapterNamingTemplate
-	}
-
-	out.VolumeNamingTemplate = strings.TrimSpace(in.VolumeNamingTemplate)
-	if out.VolumeNamingTemplate == "" {
-		out.VolumeNamingTemplate = domain.DefaultVolumeNamingTemplate
-	}
-
-	if out.WebPQuality == 0 {
-		out.WebPQuality = 85
-	}
-	if out.WebPQuality < 50 || out.WebPQuality > 100 {
-		return CreateInput{}, fmt.Errorf("%w: webp quality must be between 50 and 100", domain.ErrInvalidInput)
-	}
-
 	return out, nil
-}
-
-func (s *Service) fillDefaultNamingTemplates(ctx context.Context, in *CreateInput) {
-	if strings.TrimSpace(in.NamingTemplate) != "" && strings.TrimSpace(in.VolumeNamingTemplate) != "" {
-		return
-	}
-
-	mediaCfg, err := s.GetMediaManagementSettings(ctx)
-	if err != nil {
-		return
-	}
-	if strings.TrimSpace(in.NamingTemplate) == "" {
-		in.NamingTemplate = mediaCfg.DefaultChapterTemplate
-	}
-	if strings.TrimSpace(in.VolumeNamingTemplate) == "" {
-		in.VolumeNamingTemplate = mediaCfg.DefaultVolumeTemplate
-	}
 }
 
 func isDirAccessible(dir string) bool {

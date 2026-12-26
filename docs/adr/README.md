@@ -10,7 +10,7 @@ This directory records the foundational architectural decisions for **Chapter Ci
 | [0002](0002-pure-go-sqlite-ent-atlas-fts5.md) | Pure-Go SQLite (`modernc.org/sqlite`) with Ent ORM, Atlas Migrations, and FTS5 | Accepted |
 | [0003](0003-servarr-command-queue-and-tracked-downloads.md) | Servarr-Style SQLite Command Queue and Tracked Downloads Manager | Accepted |
 | [0004](0004-multi-metadata-hierarchy-and-opt-in-nsfw.md) | Merged Multi-Metadata (`AniList` + `MangaDex` + `MangaUpdates`) with Opt-In NSFW | Accepted |
-| [0005](0005-hybrid-acquisition-torznab-newznab-and-direct-scanlators.md) | Unified Acquisition Across Torznab/Newznab and Direct Web Scanlators (Optional FlareSolverr) | Accepted |
+| [0005](0005-hybrid-acquisition-torznab-newznab-and-direct-scanlators.md) | Unified Acquisition Across Torznab/Newznab and Direct Web Scanlators (Optional FlareSolverr & Headless Browser CDP) | Accepted |
 | [0006](0006-cbz-comicinfo-hardlinks-and-recycle-bin.md) | `.cbz` + `ComicInfo.xml` Standard, Opt-In WebP, Hardlinks, and Recycle Bin | Accepted |
 | [0007](0007-servarr-auth-modes-and-api-key.md) | Servarr-Style Optional Auth (`none`/`forms`/`external`), `X-Api-Key`, and OPDS v1.2 | Accepted |
 | [0008](0008-single-distroless-container-deployment.md) | Single Self-Contained Distroless Container (`:8080`, `UID:GID`, Built-In SQLite Backups) | Accepted |

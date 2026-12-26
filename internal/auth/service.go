@@ -293,15 +293,16 @@ func (s *Service) DeleteSession(ctx context.Context, rawToken string) error {
 	return nil
 }
 
-// PurgeExpiredSessions removes expired rows from user_sessions.
-func (s *Service) PurgeExpiredSessions(ctx context.Context) error {
-	if _, err := s.store.WriteClient().UserSession.Delete().
+// PurgeExpiredSessions removes expired rows from user_sessions and returns the number deleted.
+func (s *Service) PurgeExpiredSessions(ctx context.Context) (int, error) {
+	n, err := s.store.WriteClient().UserSession.Delete().
 		Where(usersession.ExpiresAtLTE(time.Now().UTC())).
-		Exec(ctx); err != nil {
-		return fmt.Errorf("purge expired sessions: %w", err)
+		Exec(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("purge expired sessions: %w", err)
 	}
 
-	return nil
+	return n, nil
 }
 
 // APIKey returns the currently active instance API key.

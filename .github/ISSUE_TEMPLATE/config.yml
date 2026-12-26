@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Scanlator YAML Definitions & Site Requests
+    url: https://github.com/ddervisis/ChapterCityScanlators/issues
+    about: Request or report broken third-party scanlator YAML definitions in the companion scanlators repository
+  - name: Roadmap & Project Board
+    url: https://github.com/users/ddervisis/projects/3
+    about: Browse planned milestones, Epics, and in-progress tasks

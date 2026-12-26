@@ -230,8 +230,6 @@ func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibrarySer
 	g.POST("/series/:id/monitor", handleSeriesToggleMonitor(libSvc))
 	g.POST("/series/:id/monitoring", handleSeriesBulkMonitor(libSvc))
 	g.POST("/series/:id/refresh", handleSeriesRefresh(libSvc))
-	g.POST("/series/:id/rescan", handleSeriesRescan(libSvc))
-	g.POST("/series/:id/files/map", handleSeriesManageFiles(libSvc))
 	g.POST("/series/:id/files/manage", handleSeriesManageFiles(libSvc))
 	g.POST("/series/:id/files/bulk", handleSeriesFilesBulkUpdate(libSvc))
 	g.POST("/series/:id/display-title", handleSeriesSetDisplayTitle(libSvc))
@@ -239,7 +237,6 @@ func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibrarySer
 	g.POST("/series/:id/delete", handleSeriesDelete(libSvc))
 	g.POST("/volumes/:id/monitor", handleVolumeToggleMonitor(libSvc))
 	g.POST("/chapters/:id/monitor", handleChapterToggleMonitor(libSvc))
-	g.POST("/chapters/:id/delete-file", handleChapterDeleteFile(libSvc))
 
 	g.GET("/wanted/missing", handleWantedGet(authSvc, libSvc, "missing"))
 	g.GET("/wanted/cutoff", handleWantedGet(authSvc, libSvc, "cutoff"))

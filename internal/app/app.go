@@ -241,6 +241,7 @@ func provideAppServices(ctx context.Context, injector do.Injector) {
 
 	do.Provide(injector, func(i do.Injector) (*jobs.Queue, error) {
 		store := do.MustInvoke[*db.Store](i)
+		authSvc := do.MustInvoke[*auth.Service](i)
 		libSvc := do.MustInvoke[*library.Service](i)
 		acqSvc := do.MustInvoke[*acquisition.Service](i)
 		sysSvc := do.MustInvoke[*sysops.Service](i)
@@ -251,7 +252,7 @@ func provideAppServices(ctx context.Context, injector do.Injector) {
 		if err != nil {
 			return nil, err
 		}
-		registerCommandHandlers(q, store, libSvc, acqSvc, sysSvc, notifier)
+		registerCommandHandlers(q, store, authSvc, libSvc, acqSvc, sysSvc, notifier)
 		q.Start(context.Background()) //nolint:contextcheck // worker lifecycle is owned by q.Shutdown during graceful app shutdown.
 		return q, nil
 	})

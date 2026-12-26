@@ -16,6 +16,7 @@ import (
 
 	"github.com/ddervisis/ChapterCity/internal/app"
 	"github.com/ddervisis/ChapterCity/internal/config"
+	"github.com/ddervisis/ChapterCity/internal/netutil"
 	"github.com/ddervisis/ChapterCity/internal/sysops"
 )
 
@@ -84,7 +85,7 @@ func runHealthcheck(addr string) error {
 		return err
 	}
 
-	client := &http.Client{Timeout: healthcheckTimeout}
+	client := netutil.NewLocalIntegrationHTTPClient(healthcheckTimeout)
 	resp, err := client.Do(req)
 	if err != nil {
 		return err

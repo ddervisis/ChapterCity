@@ -74,11 +74,6 @@ func NewEngine(publicHTTP *http.Client) *Engine {
 	}
 }
 
-// SearchSeries runs def.Search for queryText and returns matched series titles & URLs.
-func (e *Engine) SearchSeries(ctx context.Context, def Definition, queryText string, flare *indexer.FlareSolverrClient) ([]indexer.SeriesMatch, error) {
-	return e.SearchSeriesWithProxies(ctx, def, queryText, BrowserProxies{Flare: flare})
-}
-
 // SearchSeriesWithProxies runs def.Search for queryText using optional FlareSolverr/CDP proxies.
 func (e *Engine) SearchSeriesWithProxies(ctx context.Context, def Definition, queryText string, proxies BrowserProxies) ([]indexer.SeriesMatch, error) {
 	cleanQ := strings.TrimSpace(queryText)
@@ -108,29 +103,13 @@ func (e *Engine) SearchSeriesWithProxies(ctx context.Context, def Definition, qu
 	}
 }
 
-// ListChapters runs def.Chapters for seriesURL (single page for smoke tests) and returns extracted chapter entries.
-func (e *Engine) ListChapters(ctx context.Context, def Definition, seriesURL string, flare *indexer.FlareSolverrClient) ([]indexer.ChapterEntry, error) {
-	return e.ListChaptersWithProxies(ctx, def, seriesURL, BrowserProxies{Flare: flare})
-}
-
 // ListChaptersWithProxies runs def.Chapters for seriesURL (single page for smoke tests) using optional proxies.
 func (e *Engine) ListChaptersWithProxies(ctx context.Context, def Definition, seriesURL string, proxies BrowserProxies) ([]indexer.ChapterEntry, error) {
 	return e.listChaptersPaginated(ctx, def, seriesURL, nil, 1, proxies)
 }
 
-// ListChaptersForTarget runs def.Chapters for seriesURL with optional pagination (interpolation + binary search)
-// and boundary expansion for multi-group chapters.
-func (e *Engine) ListChaptersForTarget(
-	ctx context.Context,
-	def Definition,
-	seriesURL string,
-	targetChapter *float64,
-	flare *indexer.FlareSolverrClient,
-) ([]indexer.ChapterEntry, error) {
-	return e.ListChaptersForTargetWithProxies(ctx, def, seriesURL, targetChapter, BrowserProxies{Flare: flare})
-}
-
-// ListChaptersForTargetWithProxies runs def.Chapters for seriesURL using optional FlareSolverr/CDP proxies.
+// ListChaptersForTargetWithProxies runs def.Chapters for seriesURL with optional pagination
+// (interpolation + binary search + boundary expansion) using optional FlareSolverr/CDP proxies.
 func (e *Engine) ListChaptersForTargetWithProxies(
 	ctx context.Context,
 	def Definition,
@@ -218,11 +197,6 @@ func (e *Engine) fetchChapterPageWithBody(
 	return chapterPageFetch{entries: entries, body: htmlBody}, nil
 }
 
-// FetchPages runs def.Pages for chapterURL and returns ordered ChapterPage URLs + image headers.
-func (e *Engine) FetchPages(ctx context.Context, def Definition, chapterURL string, flare *indexer.FlareSolverrClient) ([]indexer.ChapterPage, error) {
-	return e.FetchPagesWithProxies(ctx, def, chapterURL, BrowserProxies{Flare: flare})
-}
-
 // FetchPagesWithProxies runs def.Pages for chapterURL using optional FlareSolverr/CDP proxies.
 func (e *Engine) FetchPagesWithProxies(ctx context.Context, def Definition, chapterURL string, proxies BrowserProxies) ([]indexer.ChapterPage, error) {
 	cleanURL := strings.TrimSpace(chapterURL)
@@ -295,11 +269,6 @@ func buildChapterPages(rawURLs []string, targetURL string, spec PagesSpec, vars 
 	}
 
 	return pages
-}
-
-// RunTest executes an end-to-end search -> first series chapters -> first chapter pages smoke test.
-func (e *Engine) RunTest(ctx context.Context, def Definition, sampleQuery string, flare *indexer.FlareSolverrClient) TestReport {
-	return e.RunTestWithProgress(ctx, def, sampleQuery, BrowserProxies{Flare: flare}, nil)
 }
 
 // RunTestWithProgress executes an end-to-end smoke test and invokes onProgress before each phase

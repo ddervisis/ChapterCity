@@ -36,8 +36,6 @@ type CBZDownloadRequest struct {
 	PageDelayMS   int
 	ImageFormat   domain.CBZImageFormat
 	ImageQuality  int
-	TranscodeWebP bool
-	WebPQuality   int
 	ComicInfo     *media.ComicInfo
 	PublicHTTP    *http.Client
 	OnProgress    func(done, total int)
@@ -82,11 +80,9 @@ func ChapterCBZ(ctx context.Context, req CBZDownloadRequest) (*CBZDownloadResult
 	}
 
 	err = media.PackageCBZ(req.StagingRoot, cleanOut, pageInputs, media.PackageOptions{
-		ImageFormat:   req.ImageFormat,
-		ImageQuality:  req.ImageQuality,
-		TranscodeWebP: req.TranscodeWebP,
-		WebPQuality:   req.WebPQuality,
-		ComicInfo:     req.ComicInfo,
+		ImageFormat:  req.ImageFormat,
+		ImageQuality: req.ImageQuality,
+		ComicInfo:    req.ComicInfo,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("package downloaded cbz: %w", err)

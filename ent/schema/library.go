@@ -35,16 +35,6 @@ func (Library) Fields() []ent.Field {
 		field.UUID("default_release_profile_id", uuid.UUID{}).
 			Optional().
 			Nillable(),
-		field.String("naming_template").
-			Default("{Series Title}/Vol.{Volume:00} Ch.{Chapter:000} - {Chapter Title} [{Group}].cbz"),
-		field.String("volume_naming_template").
-			Default("{Series Title}/{Series Title} - Vol.{Volume:00} [{Group}].cbz"),
-		field.Bool("transcode_webp").
-			Default(false),
-		field.Int("webp_quality").
-			Default(85).
-			Min(50).
-			Max(100),
 		field.Bool("write_sidecar_metadata").
 			Default(false),
 	}

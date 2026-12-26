@@ -431,21 +431,6 @@
     display: flex;
   }
 
-  /* Collapsible Browse Sidebar Explorer (pure CSS :has(), zero JS) */
-  .browse-explorer summary::-webkit-details-marker {
-    display: none;
-  }
-
-  @media (min-width: 64rem) {
-    .browse-explorer {
-      grid-template-columns: 16rem minmax(0, 1fr);
-    }
-
-    .browse-explorer:has(> aside > details.browse-filters-desktop:not([open])) {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-
   @keyframes toon-pulse {
     0%,
     100% {
@@ -906,19 +891,6 @@
     }
   }
 
-  .app-shell[data-collapsed="true"] {
-    grid-template-columns: 4.25rem minmax(0, 1fr);
-  }
-
-  .app-shell[data-collapsed="true"] .app-shell-label {
-    display: none;
-  }
-
-  .app-shell[data-collapsed="true"] .app-shell-item {
-    justify-content: center;
-    padding-inline: 0.5rem;
-  }
-
   /* Nested <details> tree view (.tree-view) */
   .tree-view ul {
     margin: 0.25rem 0 0.25rem 0.9rem;
@@ -933,53 +905,6 @@
 
   .tree-view details[open] > summary .tree-chev {
     transform: rotate(90deg);
-  }
-
-  /* MangaDex-style collapsible multi-provider chapter tree (.chapter-tree) */
-  .chapter-tree > summary::-webkit-details-marker {
-    display: none;
-  }
-
-  .chapter-tree[open] > summary .chapter-tree-chev {
-    transform: rotate(180deg);
-  }
-
-  .chapter-tree-list {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .chapter-tree-branch {
-    position: relative;
-    padding-left: 1.85rem;
-  }
-
-  .chapter-tree-branch::before {
-    content: "";
-    position: absolute;
-    left: 0.9rem;
-    top: 0;
-    bottom: 0;
-    width: 2px;
-    background: var(--color-line);
-    pointer-events: none;
-  }
-
-  .chapter-tree-branch:last-child::before {
-    bottom: 50%;
-  }
-
-  .chapter-tree-branch::after {
-    content: "";
-    position: absolute;
-    left: 0.9rem;
-    top: 50%;
-    width: 0.65rem;
-    height: 2px;
-    background: var(--color-line);
-    transform: translateY(-50%);
-    pointer-events: none;
   }
 
   /* Draggable resizable split pane (.split-pane) */

@@ -69,7 +69,6 @@ type Event struct {
 	SeriesID     string    `json:"series_id,omitempty"`
 	SeriesTitle  string    `json:"series_title,omitempty"`
 	ReleaseTitle string    `json:"release_title,omitempty"`
-	ChapterLabel string    `json:"chapter,omitempty"`
 	QualityLabel string    `json:"quality,omitempty"`
 	LibraryName  string    `json:"library,omitempty"`
 	Message      string    `json:"message"`

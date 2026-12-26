@@ -301,11 +301,6 @@ func (s *Service) UpdateMediaFilesBulk(ctx context.Context, seriesID uuid.UUID, 
 	return updated, nil
 }
 
-// UpdateMediaFilesLanguage updates language_code for the specified MediaFile rows belonging to seriesID.
-func (s *Service) UpdateMediaFilesLanguage(ctx context.Context, seriesID uuid.UUID, fileIDs []uuid.UUID, langCode string) (int, error) {
-	return s.UpdateMediaFilesBulk(ctx, seriesID, fileIDs, BulkFileUpdate{LanguageCode: &langCode})
-}
-
 // DeleteMediaFiles recycles or deletes selected MediaFile rows belonging to seriesID, clears chapter ownership,
 // removes the database rows, and records Deleted history events.
 func (s *Service) DeleteMediaFiles(ctx context.Context, seriesID uuid.UUID, fileIDs []uuid.UUID) (int, error) {

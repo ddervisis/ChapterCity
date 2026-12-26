@@ -20,7 +20,7 @@ templ ImportExistingPage(meta view.PageMeta, data view.ImportExistingPageView) {
 				</p>
 				if len(data.Libraries) > 0 {
 					<form method="get" action="/add/import" class="mt-4 flex flex-wrap items-center gap-3">
-						<label class="sr-only" for="import-lib-select">Select Library to scan</label>
+						<label class="sr-only" for="import-lib-select">Select Root Folder to scan</label>
 						<select id="import-lib-select" name="library_id" class="select-chevron h-11 min-w-56 rounded-xl border-2 border-ink bg-paper-soft px-3.5 text-sm font-bold text-ink">
 							for _, opt := range data.Libraries {
 								<option value={ opt.ID } selected?={ opt.ID == data.SelectedLibraryID }>{ opt.Label }</option>
@@ -43,8 +43,8 @@ templ ImportExistingPage(meta view.PageMeta, data view.ImportExistingPageView) {
 			}
 			if data.SelectedLibraryID != "" && len(data.UnmappedFolders) == 0 && data.ScanError == "" {
 				<div class="surface rounded-2xl border-2 border-dashed border-line bg-paper-soft p-8 text-center">
-					<p class="font-display text-lg font-black text-ink">All folders in this library are mapped</p>
-					<p class="mt-1 text-sm font-semibold text-muted">No unmapped subdirectories were found inside the selected library root.</p>
+					<p class="font-display text-lg font-black text-ink">All folders in this root folder are mapped</p>
+					<p class="mt-1 text-sm font-semibold text-muted">No unmapped subdirectories were found inside the selected root folder.</p>
 				</div>
 			}
 			if len(data.UnmappedFolders) > 0 {
@@ -143,7 +143,7 @@ templ ImportFolderCandidates(c view.ImportFolderCandidatesView) {
 							}
 						</select>
 						<select name="release_profile_id" aria-label="Release profile" class="select-chevron h-9 rounded-lg border-2 border-ink bg-paper-soft px-2.5 text-xs font-bold text-ink">
-							<option value="">Release Profile: Library Default</option>
+							<option value="">Release Profile: Root Folder Default</option>
 							for _, opt := range c.ReleaseProfiles {
 								<option value={ opt.ID }>{ opt.Label }</option>
 							}
