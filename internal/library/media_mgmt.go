@@ -15,6 +15,7 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/domain"
 	"github.com/ddervisis/ChapterCity/internal/ent"
 	"github.com/ddervisis/ChapterCity/internal/ent/appsetting"
+	"github.com/ddervisis/ChapterCity/internal/ent/scheduledtask"
 	"github.com/ddervisis/ChapterCity/internal/media"
 )
 
@@ -186,6 +187,89 @@ func validateMediaManagementSettings(in MediaManagementSettings) (MediaManagemen
 		CBZImageFormat:         domain.ParseCBZImageFormat(string(in.CBZImageFormat)),
 		CBZImageQuality:        imgQuality,
 	}, nil
+}
+
+// GetBackupSettings loads the BackupDatabase interval (days) and backup retention count.
+func (s *Service) GetBackupSettings(ctx context.Context) (intervalDays, retentionCount int, err error) {
+	intervalDays = 7
+	retentionCount = 10
+
+	if row, qErr := s.store.ReadClient().AppSetting.Query().
+		Where(appsetting.SingletonKeyEQ(defaultSingletonKey)).
+		Only(ctx); qErr == nil && row.BackupRetentionCount > 0 {
+		retentionCount = row.BackupRetentionCount
+	}
+	if task, tErr := s.store.ReadClient().ScheduledTask.Query().
+		Where(scheduledtask.NameEQ("BackupDatabase")).
+		Only(ctx); tErr == nil && task.IntervalMinutes >= 1440 {
+		intervalDays = max(1, task.IntervalMinutes/1440)
+	}
+	return intervalDays, retentionCount, nil
+}
+
+// UpdateBackupSettings persists backup retention count in AppSetting and BackupDatabase interval in ScheduledTask.
+func (s *Service) UpdateBackupSettings(ctx context.Context, intervalDays, retentionCount int) error {
+	if intervalDays < 1 || intervalDays > 365 {
+		return fmt.Errorf("%w: backup interval must be between 1 and 365 days", domain.ErrInvalidInput)
+	}
+	if retentionCount < 1 || retentionCount > 365 {
+		return fmt.Errorf("%w: backup retention must be between 1 and 365 backups", domain.ErrInvalidInput)
+	}
+
+	existing, err := s.store.WriteClient().AppSetting.Query().
+		Where(appsetting.SingletonKeyEQ(defaultSingletonKey)).
+		Only(ctx)
+	if err != nil {
+		if !ent.IsNotFound(err) {
+			return fmt.Errorf("query app settings: %w", err)
+		}
+		if _, cErr := s.store.WriteClient().AppSetting.Create().
+			SetSingletonKey(defaultSingletonKey).
+			SetBackupRetentionCount(retentionCount).
+			Save(ctx); cErr != nil {
+			return fmt.Errorf("create backup retention setting: %w", cErr)
+		}
+	} else if _, uErr := s.store.WriteClient().AppSetting.UpdateOneID(existing.ID).
+		SetBackupRetentionCount(retentionCount).
+		Save(ctx); uErr != nil {
+		return fmt.Errorf("update backup retention setting: %w", uErr)
+	}
+
+	return s.updateBackupTaskInterval(ctx, intervalDays)
+}
+
+func (s *Service) updateBackupTaskInterval(ctx context.Context, intervalDays int) error {
+	task, err := s.store.WriteClient().ScheduledTask.Query().
+		Where(scheduledtask.NameEQ("BackupDatabase")).
+		Only(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return nil
+		}
+		return fmt.Errorf("query backup task: %w", err)
+	}
+
+	intervalMin := intervalDays * 1440
+	now := time.Now().UTC()
+	nextExec := computeNextScheduledRun(now, task.LastExecutionAt, intervalMin)
+	if _, err := s.store.WriteClient().ScheduledTask.UpdateOneID(task.ID).
+		SetIntervalMinutes(intervalMin).
+		SetNextExecutionAt(nextExec).
+		Save(ctx); err != nil {
+		return fmt.Errorf("update backup task interval: %w", err)
+	}
+	return nil
+}
+
+func computeNextScheduledRun(now time.Time, lastExec *time.Time, intervalMinutes int) time.Time {
+	dur := time.Duration(intervalMinutes) * time.Minute
+	if lastExec == nil {
+		return now.Add(dur)
+	}
+	if candidate := lastExec.Add(dur); candidate.After(now) {
+		return candidate
+	}
+	return now
 }
 
 // ImportFile places SrcRoot/SrcRelPath into DstRoot/DstRelPath safely:

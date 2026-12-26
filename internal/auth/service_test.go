@@ -137,6 +137,23 @@ func TestFormsAuthRateLimitAndAPIKeys(t *testing.T) {
 	if !svc.VerifyOPDSBasic(ctx, "10.0.0.3", "admin", "very-secure-password-123") {
 		t.Fatal("VerifyOPDSBasic(admin creds) = false, want true")
 	}
+
+	assertAPIKeyRotation(t, svc)
+}
+
+func assertAPIKeyRotation(t *testing.T, svc *auth.Service) {
+	t.Helper()
+	oldKey := svc.APIKey()
+	newKey, err := svc.RegenerateAPIKey()
+	if err != nil || len(newKey) != 64 || newKey == oldKey {
+		t.Fatalf("RegenerateAPIKey = %q, err=%v (old=%q)", newKey, err, oldKey)
+	}
+	if svc.VerifyAPIKey(oldKey) {
+		t.Fatal("old API key should be rejected after rotation")
+	}
+	if !svc.VerifyAPIKey(newKey) {
+		t.Fatal("new API key should be accepted after rotation")
+	}
 }
 
 func TestLoginRateLimiterIsolation(t *testing.T) {

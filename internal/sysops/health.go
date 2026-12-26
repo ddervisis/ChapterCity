@@ -14,6 +14,7 @@ import (
 
 	"github.com/ddervisis/ChapterCity/internal/config"
 	"github.com/ddervisis/ChapterCity/internal/db"
+	"github.com/ddervisis/ChapterCity/internal/domain"
 	"github.com/ddervisis/ChapterCity/internal/ent"
 	"github.com/ddervisis/ChapterCity/internal/ent/appsetting"
 	entdl "github.com/ddervisis/ChapterCity/internal/ent/downloadclient"
@@ -66,6 +67,10 @@ type SystemStatus struct {
 // PublicExposureChecker checks whether auth.method is unsafe for the incoming request host/headers.
 type PublicExposureChecker interface {
 	IsLikelyPublicExposure(reqHost, xForwardedFor string) bool
+}
+
+type authMethodProvider interface {
+	Method() domain.AuthMethod
 }
 
 // Service coordinates System Status, Health Checks, Backups, and Structured Logs.
@@ -153,6 +158,11 @@ func (s *Service) InspectStatus(ctx context.Context, exposureChecker PublicExpos
 }
 
 func (s *Service) inspectLocalStatus(ctx context.Context, exposureChecker PublicExposureChecker, reqHost, xff string) *SystemStatus {
+	authMethod := string(s.cfg.Auth.Method)
+	if amp, ok := exposureChecker.(authMethodProvider); ok {
+		authMethod = string(amp.Method())
+	}
+
 	st := &SystemStatus{
 		AppVersion: "v1.0.0",
 		GoVersion:  runtime.Version(),
@@ -161,7 +171,7 @@ func (s *Service) inspectLocalStatus(ctx context.Context, exposureChecker Public
 		Uptime:     time.Since(s.startedAt).Round(time.Second).String(),
 		ConfigDir:  s.cfg.ConfigDir,
 		DBPath:     s.store.Path(),
-		AuthMethod: string(s.cfg.Auth.Method),
+		AuthMethod: authMethod,
 	}
 
 	if fi, err := os.Stat(st.DBPath); err == nil {

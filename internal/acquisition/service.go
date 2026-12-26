@@ -267,12 +267,21 @@ func (s *Service) SyncDefinitions(ctx context.Context) (*scanlator.SyncResult, e
 
 // TestDefinition runs a live search -> chapters -> pages smoke test against a YAML definition ID.
 func (s *Service) TestDefinition(ctx context.Context, defID, sampleQuery string) (scanlator.TestReport, error) {
+	return s.TestDefinitionWithProgress(ctx, defID, sampleQuery, nil)
+}
+
+// TestDefinitionWithProgress runs a live smoke test with step-by-step progress callbacks.
+func (s *Service) TestDefinitionWithProgress(
+	ctx context.Context,
+	defID, sampleQuery string,
+	onProgress func(step string, partial scanlator.TestReport),
+) (scanlator.TestReport, error) {
 	loaded, ok := s.sources.Get(defID)
 	if !ok {
 		return scanlator.TestReport{}, fmt.Errorf("%w: definition %q not found", domain.ErrNotFound, defID)
 	}
 	flare := s.buildFlareClient(ctx)
-	return s.engine.RunTest(ctx, loaded.Def, sampleQuery, flare), nil
+	return s.engine.RunTestWithProgress(ctx, loaded.Def, sampleQuery, flare, onProgress), nil
 }
 
 // ListIndexers returns all configured indexers ordered by priority then name.

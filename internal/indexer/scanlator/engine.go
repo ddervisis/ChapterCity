@@ -200,6 +200,18 @@ func buildChapterPages(rawURLs []string, targetURL string, spec PagesSpec, vars 
 
 // RunTest executes an end-to-end search -> first series chapters -> first chapter pages smoke test.
 func (e *Engine) RunTest(ctx context.Context, def Definition, sampleQuery string, flare *indexer.FlareSolverrClient) TestReport {
+	return e.RunTestWithProgress(ctx, def, sampleQuery, flare, nil)
+}
+
+// RunTestWithProgress executes an end-to-end smoke test and invokes onProgress before each phase
+// so callers can surface live step-by-step status and incremental hits.
+func (e *Engine) RunTestWithProgress(
+	ctx context.Context,
+	def Definition,
+	sampleQuery string,
+	flare *indexer.FlareSolverrClient,
+	onProgress func(step string, partial TestReport),
+) TestReport {
 	q := strings.TrimSpace(sampleQuery)
 	if q == "" {
 		q = "a"
@@ -210,7 +222,13 @@ func (e *Engine) RunTest(ctx context.Context, def Definition, sampleQuery string
 		DefinitionName: def.Name,
 		Query:          q,
 	}
+	notify := func(step string) {
+		if onProgress != nil {
+			onProgress(step, report)
+		}
+	}
 
+	notify("Step 1/3 · Searching series catalog…")
 	hits, err := e.SearchSeries(ctx, def, q, flare)
 	if err != nil {
 		report.Error = err.Error()
@@ -224,6 +242,7 @@ func (e *Engine) RunTest(ctx context.Context, def Definition, sampleQuery string
 		return report
 	}
 
+	notify("Step 2/3 · Fetching chapters for " + hits[0].Title + "…")
 	chapters, chErr := e.ListChapters(ctx, def, hits[0].URL, flare)
 	if chErr != nil {
 		report.Error = "search ok, chapters failed: " + chErr.Error()
@@ -238,6 +257,7 @@ func (e *Engine) RunTest(ctx context.Context, def Definition, sampleQuery string
 		return report
 	}
 
+	notify("Step 3/3 · Extracting pages from Ch. " + chapters[0].NumberDisplay + "…")
 	pages, pErr := e.FetchPages(ctx, def, chapters[0].URL, flare)
 	if pErr != nil {
 		report.Error = "search & chapters ok, pages failed: " + pErr.Error()

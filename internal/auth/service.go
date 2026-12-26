@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ddervisis/ChapterCity/internal/config"
@@ -37,6 +38,7 @@ type Service struct {
 	store       *db.Store
 	rateLimiter *LoginRateLimiter
 	dummyHash   string
+	cfgMu       sync.RWMutex
 }
 
 // NewService initializes the authentication service.
@@ -54,9 +56,149 @@ func NewService(cfg *config.Config, store *db.Store) (*Service, error) {
 	}, nil
 }
 
+// BootstrapSnapshot holds a concurrency-safe copy of editable bootstrap configuration fields.
+type BootstrapSnapshot struct {
+	ListenAddr string
+	BaseURL    string
+	AuthMethod domain.AuthMethod
+	LogLevel   string
+}
+
+// BootstrapSnapshot returns a thread-safe snapshot of editable bootstrap settings.
+func (s *Service) BootstrapSnapshot() BootstrapSnapshot {
+	s.cfgMu.RLock()
+	defer s.cfgMu.RUnlock()
+	return BootstrapSnapshot{
+		ListenAddr: s.cfg.Server.Addr,
+		BaseURL:    s.cfg.Server.BaseURL,
+		AuthMethod: s.cfg.Auth.Method,
+		LogLevel:   s.cfg.Logging.Level,
+	}
+}
+
 // Method returns the configured Web UI authentication method.
 func (s *Service) Method() domain.AuthMethod {
+	s.cfgMu.RLock()
+	defer s.cfgMu.RUnlock()
 	return s.cfg.Auth.Method
+}
+
+// AdminUsername returns the configured forms-auth admin username (empty if not configured).
+func (s *Service) AdminUsername(ctx context.Context) string {
+	username, _, err := s.loadAdminCredentials(ctx)
+	if err != nil {
+		return ""
+	}
+	return username
+}
+
+// UpdateAdminCredentials creates or updates the forms-auth admin username and optional password.
+func (s *Service) UpdateAdminCredentials(ctx context.Context, username, password string) error {
+	cleanUser := strings.TrimSpace(username)
+	if len(cleanUser) < minUsernameLen || len(cleanUser) > maxUsernameLen {
+		return fmt.Errorf("%w: username must be %d-%d characters", domain.ErrInvalidInput, minUsernameLen, maxUsernameLen)
+	}
+
+	existingUser, existingHash, err := s.loadAdminCredentials(ctx)
+	if err != nil {
+		return err
+	}
+
+	hash := existingHash
+	if password != "" {
+		hashed, hErr := HashPassword(password)
+		if hErr != nil {
+			return fmt.Errorf("%w: %w", domain.ErrInvalidInput, hErr)
+		}
+		hash = hashed
+	} else if existingUser == "" || existingHash == "" {
+		return fmt.Errorf("%w: password is required when creating the administrator account", domain.ErrInvalidInput)
+	}
+
+	return s.saveAdminCredentials(ctx, cleanUser, hash)
+}
+
+func (s *Service) saveAdminCredentials(ctx context.Context, username, hash string) error {
+	row, err := s.store.WriteClient().AppSetting.Query().
+		Where(appsetting.SingletonKeyEQ(defaultSingletonKey)).
+		Only(ctx)
+	if err != nil {
+		if !ent.IsNotFound(err) {
+			return fmt.Errorf("query app settings: %w", err)
+		}
+		if _, cErr := s.store.WriteClient().AppSetting.Create().
+			SetSingletonKey(defaultSingletonKey).
+			SetAuthUsername(username).
+			SetAuthPasswordHash(hash).
+			Save(ctx); cErr != nil {
+			return fmt.Errorf("create admin credentials: %w", cErr)
+		}
+		return nil
+	}
+
+	if _, uErr := s.store.WriteClient().AppSetting.UpdateOneID(row.ID).
+		SetAuthUsername(username).
+		SetAuthPasswordHash(hash).
+		Save(ctx); uErr != nil {
+		return fmt.Errorf("update admin credentials: %w", uErr)
+	}
+	return nil
+}
+
+// ValidateBootstrapSettings validates editable bootstrap fields before any side effects occur.
+func (s *Service) ValidateBootstrapSettings(addr, baseURL, logLevel string, authMethod domain.AuthMethod) error {
+	s.cfgMu.RLock()
+	candidate := *s.cfg
+	s.cfgMu.RUnlock()
+
+	if cleanAddr := strings.TrimSpace(addr); cleanAddr != "" {
+		candidate.Server.Addr = cleanAddr
+	}
+	candidate.Server.BaseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if candidate.Server.BaseURL != "" {
+		if err := domain.ValidateHTTPURL(candidate.Server.BaseURL); err != nil {
+			return fmt.Errorf("%w: application URL: %w", domain.ErrInvalidInput, err)
+		}
+	}
+	candidate.Logging.Level = strings.ToLower(strings.TrimSpace(logLevel))
+	candidate.Auth.Method = authMethod
+	return candidate.Validate()
+}
+
+// UpdateBootstrapSettings validates and atomically persists Host, Security Auth Method, and Logging Level to config.toml.
+func (s *Service) UpdateBootstrapSettings(addr, baseURL, logLevel string, authMethod domain.AuthMethod) (restartRequired bool, err error) {
+	if err := s.ValidateBootstrapSettings(addr, baseURL, logLevel, authMethod); err != nil {
+		return false, err
+	}
+
+	cleanAddr := strings.TrimSpace(addr)
+	cleanBaseURL := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	cleanLevel := strings.ToLower(strings.TrimSpace(logLevel))
+
+	s.cfgMu.Lock()
+	defer s.cfgMu.Unlock()
+
+	prevAddr := s.cfg.Server.Addr
+	prevBaseURL := s.cfg.Server.BaseURL
+	prevLevel := s.cfg.Logging.Level
+	prevAuth := s.cfg.Auth.Method
+
+	if cleanAddr != "" {
+		s.cfg.Server.Addr = cleanAddr
+	}
+	s.cfg.Server.BaseURL = cleanBaseURL
+	s.cfg.Logging.Level = cleanLevel
+	s.cfg.Auth.Method = authMethod
+
+	if err := s.cfg.Save(); err != nil {
+		s.cfg.Server.Addr = prevAddr
+		s.cfg.Server.BaseURL = prevBaseURL
+		s.cfg.Logging.Level = prevLevel
+		s.cfg.Auth.Method = prevAuth
+		return false, fmt.Errorf("persist general settings: %w", err)
+	}
+
+	return s.cfg.Server.Addr != prevAddr || s.cfg.Server.BaseURL != prevBaseURL, nil
 }
 
 // HasAdminUser reports whether a forms-auth admin username and password hash exist in SQLite.
@@ -89,33 +231,7 @@ func (s *Service) SetupAdmin(ctx context.Context, username, password string) err
 		return fmt.Errorf("%w: %w", domain.ErrInvalidInput, err)
 	}
 
-	existing, err := s.store.WriteClient().AppSetting.Query().
-		Where(appsetting.SingletonKeyEQ(defaultSingletonKey)).
-		Only(ctx)
-	if err != nil {
-		if !ent.IsNotFound(err) {
-			return fmt.Errorf("query app settings: %w", err)
-		}
-
-		if _, createErr := s.store.WriteClient().AppSetting.Create().
-			SetSingletonKey(defaultSingletonKey).
-			SetAuthUsername(cleanUser).
-			SetAuthPasswordHash(hash).
-			Save(ctx); createErr != nil {
-			return fmt.Errorf("create admin credentials: %w", createErr)
-		}
-
-		return nil
-	}
-
-	if _, updateErr := s.store.WriteClient().AppSetting.UpdateOneID(existing.ID).
-		SetAuthUsername(cleanUser).
-		SetAuthPasswordHash(hash).
-		Save(ctx); updateErr != nil {
-		return fmt.Errorf("update admin credentials: %w", updateErr)
-	}
-
-	return nil
+	return s.saveAdminCredentials(ctx, cleanUser, hash)
 }
 
 // AuthenticateUser verifies credentials under per-IP rate limiting and creates a persistent SQLite session.
@@ -188,9 +304,37 @@ func (s *Service) PurgeExpiredSessions(ctx context.Context) error {
 	return nil
 }
 
+// APIKey returns the currently active instance API key.
+func (s *Service) APIKey() string {
+	s.cfgMu.RLock()
+	defer s.cfgMu.RUnlock()
+	return s.cfg.Auth.APIKey
+}
+
+// RegenerateAPIKey generates a fresh 64-char hex API key and persists it atomically to config.toml.
+func (s *Service) RegenerateAPIKey() (string, error) {
+	next, err := config.GenerateAPIKey()
+	if err != nil {
+		return "", err
+	}
+
+	s.cfgMu.Lock()
+	defer s.cfgMu.Unlock()
+
+	prev := s.cfg.Auth.APIKey
+	s.cfg.Auth.APIKey = next
+	if err := s.cfg.Save(); err != nil {
+		s.cfg.Auth.APIKey = prev
+		return "", fmt.Errorf("persist regenerated api key: %w", err)
+	}
+	return next, nil
+}
+
 // VerifyAPIKey compares a candidate API key against the configured API key in constant time.
 func (s *Service) VerifyAPIKey(candidate string) bool {
+	s.cfgMu.RLock()
 	expected := s.cfg.Auth.APIKey
+	s.cfgMu.RUnlock()
 	if expected == "" || candidate == "" {
 		return false
 	}
@@ -206,7 +350,7 @@ func (s *Service) VerifyOPDSBasic(ctx context.Context, clientIP, username, passw
 		return true
 	}
 
-	if s.cfg.Auth.Method != domain.AuthForms {
+	if s.Method() != domain.AuthForms {
 		return false
 	}
 
@@ -220,12 +364,13 @@ func (s *Service) VerifyOPDSBasic(ctx context.Context, clientIP, username, passw
 
 // IsLikelyPublicExposure reports whether auth.method is none/external while host or base_url looks public.
 func (s *Service) IsLikelyPublicExposure(reqHost, xForwardedFor string) bool {
-	if s.cfg.Auth.Method == domain.AuthForms {
+	snap := s.BootstrapSnapshot()
+	if snap.AuthMethod == domain.AuthForms {
 		return false
 	}
 
-	if s.cfg.Server.BaseURL != "" {
-		if parsed, err := url.Parse(s.cfg.Server.BaseURL); err == nil {
+	if snap.BaseURL != "" {
+		if parsed, err := url.Parse(snap.BaseURL); err == nil {
 			if isPublicHost(parsed.Hostname()) {
 				return true
 			}
