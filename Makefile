@@ -1,4 +1,4 @@
-.PHONY: dev down generate assets lint test build migrate-diff docker-build
+.PHONY: dev down generate assets lint test build migrate-diff docker-build screenshots
 
 export DEV_UID := $(shell id -u)
 export DEV_GID := $(shell id -g)
@@ -36,3 +36,7 @@ migrate-diff:
 
 docker-build:
 	docker build -f deploy/docker/Dockerfile -t chaptercity:local .
+
+screenshots:
+	$(DC) up -d browser
+	$(DEV_RUN) sh -c "$(GEN_CMD) && $(ASSETS_CMD) && go run -tags nodynamic ./scripts/screenshots"
