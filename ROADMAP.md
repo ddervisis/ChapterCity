@@ -16,7 +16,7 @@ Record of Chapter City's completed v1.0 implementation milestones (`M0`–`M6`) 
 - [x] Render the Toonkit `.app-shell` Servarr sidebar layout (`Series` with `Add New` & `Library Import`, `Calendar`, `Activity`, `Wanted`, `Settings`, `System`), server-rendered Go cookie theme (`POST /preferences/theme`), and `#toast-region` OOB toasts.
 - [x] Implement Servarr-style authentication modes (`none`, `forms` username+password with Argon2id + per-IP login brute-force rate limit + timing-safe checks + SQLite `user_sessions`, `external` reverse-proxy mode) and generated header-only `X-Api-Key` for `/api/v1/*` (with `X-Api-Key` or HTTP Basic for `/opds/*`).
 
-**Done when:** `docker compose up` serves the Toonkit `.app-shell` on `:8080`, `/config/config.toml`, `/config/master.key`, and `/config/chaptercity.db` initialize cleanly with `0600` key/config perms, Light/Dark/Auto works with zero FOUC, auth modes / rate-limiting / header-only API key middleware / AES-256-GCM cipher pass unit tests, and `make lint && make test` pass inside Docker.
+**Done when:** `docker compose up` serves the Toonkit `.app-shell` on `:9393`, `/config/config.toml`, `/config/master.key`, and `/config/chaptercity.db` initialize cleanly with `0600` key/config perms, Light/Dark/Auto works with zero FOUC, auth modes / rate-limiting / header-only API key middleware / AES-256-GCM cipher pass unit tests, and `make lint && make test` pass inside Docker.
 
 ---
 

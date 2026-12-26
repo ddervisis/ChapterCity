@@ -6,11 +6,11 @@ services:
     user: "${DEV_UID:-1000}:${DEV_GID:-100}"
     environment:
       APP_ENV: ${APP_ENV:-development}
-      APP_ADDR: ${APP_ADDR:-:8080}
+      APP_ADDR: ${APP_ADDR:-:9393}
       CONFIG_DIR: ${CONFIG_DIR:-/app/tmp/dev-config}
       LOG_LEVEL: ${LOG_LEVEL:-debug}
     ports:
-      - "${APP_PORT:-8080}:8080"
+      - "${APP_PORT:-9393}:9393"
     volumes:
       - .:/app
       - ${SCANLATORS_DIR:-../ChapterCityScanlators}:/scanlators:ro

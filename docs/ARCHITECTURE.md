@@ -8,7 +8,7 @@ Chapter City is a **single-binary, single-container Go modular monolith** backed
                          ┌────────────────────────────────────────────────────────────┐
                          │                Chapter City (Single Container)             │
                          │                                                            │
-  Browser (HTMX) ───────▶│  Echo HTTP Server (:8080)                                  │
+  Browser (HTMX) ───────▶│  Echo HTTP Server (:9393)                                  │
   API Clients ──────────▶│   ├─ Web UI (templ + HTMX + Toonkit, zero custom JS)       │
   OPDS Readers ─────────▶│   ├─ /api/v1 (OpenAPI 3.0.3, X-Api-Key auth)               │
                          │   └─ /opds   (OPDS v1.2 catalog + local CBZ streaming)     │

@@ -2,7 +2,7 @@
 
 ## 1. Single-Container Docker Deployment
 
-Chapter City ships as **one self-contained distroless container** (`gcr.io/distroless/static-debian12:nonroot`) running both the HTTP server and all background workers in one process on port `8080`, using pure-Go SQLite (`CGO_ENABLED=0`, `-tags nodynamic`) with zero external database containers.
+Chapter City ships as **one self-contained distroless container** (`gcr.io/distroless/static-debian12:nonroot`) running both the HTTP server and all background workers in one process on port `9393`, using pure-Go SQLite (`CGO_ENABLED=0`, `-tags nodynamic`) with zero external database containers.
 
 ### 1.1 Production `docker-compose.prod.yml`
 
@@ -13,9 +13,9 @@ services:
     container_name: chaptercity
     user: "1000:1000" # Match host UID:GID owning /data
     ports:
-      - "8080:8080"
+      - "9393:9393"
     environment:
-      APP_ADDR: ":8080"
+      APP_ADDR: ":9393"
       CONFIG_DIR: "/config"
       TZ: "UTC"
     volumes:
@@ -67,7 +67,7 @@ Chapter City cleanly separates **bootstrap & recovery configuration** from **ric
 
 ```toml
 [server]
-addr = ":8080"
+addr = ":9393"
 base_url = ""
 
 [auth]
@@ -85,7 +85,7 @@ anilist_rpm_limit = 60
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `APP_ADDR` | `:8080` | HTTP listen address (overrides `server.addr`) |
+| `APP_ADDR` | `:9393` | HTTP listen address (overrides `server.addr`) |
 | `APP_ENV` | `production` | `development` or `production` (log format & secure cookie defaults) |
 | `CONFIG_DIR` | `/config` | Writable directory for `config.toml`, `master.key`, `chaptercity.db`, `sources/{custom,synced}/`, `media/covers/`, `backups/`, `logs/` |
 | `APP_BASE_URL` | `""` | Optional external URL (overrides `server.base_url`; reverse proxy subpaths, OPDS absolute URLs, webhook links) |

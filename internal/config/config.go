@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	defaultAddr            = ":8080"
+	defaultAddr            = ":9393"
 	defaultAppEnv          = "production"
 	defaultConfigDir       = "/config"
 	defaultLogLevel        = "info"

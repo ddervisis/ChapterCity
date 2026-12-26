@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	defaultPort        = 8080
+	defaultPort        = 9393
 	maxPort            = 65535
 	healthcheckTimeout = 3 * time.Second
 )

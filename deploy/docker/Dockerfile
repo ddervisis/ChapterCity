@@ -82,7 +82,7 @@ LABEL org.opencontainers.image.title="Chapter City" \
 
 COPY --from=builder /out/chaptercity /usr/local/bin/chaptercity
 
-EXPOSE 8080
+EXPOSE 9393
 USER nonroot:nonroot
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

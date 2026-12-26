@@ -29,8 +29,8 @@ func TestLoadAutoGeneratesConfigWith0600Perms(t *testing.T) {
 		t.Fatalf("Load() error = %v", err)
 	}
 
-	if cfg.Server.Addr != ":8080" {
-		t.Fatalf("Server.Addr = %q, want :8080", cfg.Server.Addr)
+	if cfg.Server.Addr != ":9393" {
+		t.Fatalf("Server.Addr = %q, want :9393", cfg.Server.Addr)
 	}
 	if cfg.Auth.Method != domain.AuthNone {
 		t.Fatalf("Auth.Method = %q, want none", cfg.Auth.Method)
@@ -156,10 +156,10 @@ func TestLoadRejectsInvalidOverrides(t *testing.T) {
 func TestResolveAddrPrecedenceAndReadOnly(t *testing.T) {
 	t.Parallel()
 
-	// Missing directory defaults to :8080 without creating files.
+	// Missing directory defaults to :9393 without creating files.
 	missingDir := filepath.Join(t.TempDir(), "nonexistent")
-	if got := config.ResolveAddr(envMap(map[string]string{envConfigDir: missingDir})); got != ":8080" {
-		t.Fatalf("ResolveAddr(missing) = %q, want :8080", got)
+	if got := config.ResolveAddr(envMap(map[string]string{envConfigDir: missingDir})); got != ":9393" {
+		t.Fatalf("ResolveAddr(missing) = %q, want :9393", got)
 	}
 	if _, err := os.Stat(missingDir); !os.IsNotExist(err) {
 		t.Fatalf("ResolveAddr must not create missing config dir, stat err = %v", err)
