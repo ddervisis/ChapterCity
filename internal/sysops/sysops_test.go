@@ -18,6 +18,7 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/library"
 	"github.com/ddervisis/ChapterCity/internal/media"
 	"github.com/ddervisis/ChapterCity/internal/sysops"
+	"github.com/ddervisis/ChapterCity/internal/version"
 )
 
 func TestBackupRestoreDrillHealthAndLogs(t *testing.T) {
@@ -65,6 +66,9 @@ func TestBackupRestoreDrillHealthAndLogs(t *testing.T) {
 
 	// Health inspection detects missing library root folder before it is created.
 	status := svc.InspectStatus(ctx, nil, "localhost:8080", "")
+	if status.AppVersion != version.Version {
+		t.Fatalf("InspectStatus().AppVersion = %q, want %q", status.AppVersion, version.Version)
+	}
 	if len(status.HealthIssues) == 0 || !strings.Contains(status.HealthIssues[0].Message, "missing") {
 		t.Fatalf("expected missing library root health issue, got %+v", status.HealthIssues)
 	}

@@ -23,6 +23,7 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/domain"
 	"github.com/ddervisis/ChapterCity/internal/ent/appsetting"
 	"github.com/ddervisis/ChapterCity/internal/media"
+	"github.com/ddervisis/ChapterCity/internal/version"
 )
 
 const (
@@ -98,7 +99,7 @@ func (m *BackupManager) CreateBackup(ctx context.Context, trigger string) (*Back
 	}
 
 	manifest := BackupManifest{
-		AppVersion: "v1.0.0",
+		AppVersion: version.Version,
 		CreatedAt:  now,
 		Trigger:    cleanTrigger,
 		DBSHA256:   dbSum,

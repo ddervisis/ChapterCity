@@ -18,6 +18,7 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/config"
 	"github.com/ddervisis/ChapterCity/internal/netutil"
 	"github.com/ddervisis/ChapterCity/internal/sysops"
+	"github.com/ddervisis/ChapterCity/internal/version"
 )
 
 const (
@@ -34,9 +35,15 @@ func main() {
 }
 
 func run() error {
+	showVersion := flag.Bool("version", false, "print Chapter City version metadata and exit")
 	healthcheck := flag.Bool("healthcheck", false, "probe local /readyz endpoint and exit 0 when healthy")
 	restoreZip := flag.String("restore", "", "verify and restore a Chapter City SQLite backup ZIP before startup, then exit")
 	flag.Parse()
+
+	if *showVersion {
+		_, _ = fmt.Fprintln(os.Stdout, version.Summary())
+		return nil
+	}
 
 	if *healthcheck {
 		if err := runHealthcheck(config.ResolveAddr(os.Getenv)); err != nil {

@@ -20,6 +20,7 @@ import (
 	entdl "github.com/ddervisis/ChapterCity/internal/ent/downloadclient"
 	entindexer "github.com/ddervisis/ChapterCity/internal/ent/indexer"
 	"github.com/ddervisis/ChapterCity/internal/netutil"
+	"github.com/ddervisis/ChapterCity/internal/version"
 )
 
 const (
@@ -164,7 +165,7 @@ func (s *Service) inspectLocalStatus(ctx context.Context, exposureChecker Public
 	}
 
 	st := &SystemStatus{
-		AppVersion: "v1.0.0",
+		AppVersion: version.Version,
 		GoVersion:  runtime.Version(),
 		OSArch:     runtime.GOOS + "/" + runtime.GOARCH,
 		StartTime:  s.startedAt,
