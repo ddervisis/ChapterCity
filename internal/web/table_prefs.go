@@ -28,10 +28,10 @@ type tableColumnDef struct {
 var tableDefinitions = map[string][]tableColumnDef{
 	tableKeyChapters: {
 		{key: colKeyChapter, label: "Chapter", defaultVisible: true},
-		{key: "source", label: "Source", defaultVisible: true},
+		{key: colKeySource, label: "Source", defaultVisible: true},
 		{key: "released", label: "Release Date", defaultVisible: true},
 		{key: "pages", label: "Pages", defaultVisible: false},
-		{key: "size", label: "File Size", defaultVisible: false},
+		{key: colKeySize, label: "File Size", defaultVisible: false},
 		{key: colKeyLanguage, label: "Language", defaultVisible: false},
 		{key: colKeyGroup, label: "Group", defaultVisible: false},
 		{key: colKeyScore, label: "Score", defaultVisible: false},

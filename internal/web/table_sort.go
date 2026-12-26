@@ -15,6 +15,10 @@ const (
 	sortDirAsc     = "asc"
 	sortDirDesc    = "desc"
 	colKeyChapter  = "chapter"
+	colKeySource   = "source"
+	colKeySize     = "size"
+	colKeyCoverage = "coverage"
+	colKeyAge      = "age"
 	colKeyLanguage = "language"
 	colKeyQuality  = "quality"
 	colKeyGroup    = "group"
@@ -24,7 +28,7 @@ const (
 
 // parseChapterTableSort parses the Chapter table's allowed sort columns with default chapter asc.
 func parseChapterTableSort(c echo.Context) (col, dir string) {
-	return parseTableSort(c, colKeyChapter, sortDirAsc, colKeyChapter, "source", "released", "pages", "size", colKeyLanguage, colKeyGroup, colKeyScore, jsonKeyStatus)
+	return parseTableSort(c, colKeyChapter, sortDirAsc, colKeyChapter, colKeySource, "released", "pages", colKeySize, colKeyLanguage, colKeyGroup, colKeyScore, jsonKeyStatus)
 }
 
 // parseTableSort extracts and validates ?sort=<col>&dir=<asc|desc> against an allowlist,
@@ -114,13 +118,13 @@ func sortVolumeGroupChapters(groups []view.VolumeGroupView, col, dir string) {
 		slices.SortStableFunc(groups[i].Chapters, func(a, b view.ChapterRowView) int {
 			var order int
 			switch col {
-			case "source":
+			case colKeySource:
 				order = cmpFold(a.Source, b.Source)
 			case "released":
 				order = cmp.Compare(a.ReleasedAt, b.ReleasedAt)
 			case "pages":
 				order = cmp.Compare(a.PageCount, b.PageCount)
-			case "size":
+			case colKeySize:
 				order = cmp.Compare(a.SizeBytes, b.SizeBytes)
 			case colKeyLanguage:
 				order = cmpFold(a.Language, b.Language)
@@ -280,4 +284,211 @@ func sortCommandRows(rows []view.CommandRowView, col, dir string) {
 		}
 		return applySortDir(order, dir)
 	})
+}
+
+// parseInteractiveSearchSort validates ?sort=&dir= strictly from the request's own query params
+// (never inheriting HX-Current-URL sort state from the Chapters/Files tabs on the parent Series page).
+func parseInteractiveSearchSort(rawCol, rawDir string) (col, dir string) {
+	col = strings.ToLower(strings.TrimSpace(rawCol))
+	dir = strings.ToLower(strings.TrimSpace(rawDir))
+
+	allowed := []string{colKeySource, "title", colKeyCoverage, colKeyQuality, colKeyLanguage, colKeyAge, colKeySize, colKeyScore}
+	if !slices.Contains(allowed, col) {
+		col = colKeyScore
+	}
+	if dir != sortDirAsc && dir != sortDirDesc {
+		dir = interactiveSearchDefaultDir(col)
+	}
+
+	return col, dir
+}
+
+func interactiveSearchDefaultDir(col string) string {
+	switch col {
+	case colKeyQuality, colKeyAge, colKeySize, colKeyScore:
+		return sortDirDesc
+	default:
+		return sortDirAsc
+	}
+}
+
+// sortSearchCandidates orders Interactive Search candidates by one of the 8 sortable columns,
+// pinning missing ("—") values last regardless of direction and falling back to Decision Engine rank.
+func sortSearchCandidates(items []view.SearchCandidateView, col, dir string) {
+	slices.SortStableFunc(items, func(a, b view.SearchCandidateView) int {
+		if c := compareSearchCandidateColumn(a, b, col, dir); c != 0 {
+			return c
+		}
+		return compareSearchCandidateTieBreak(a, b)
+	})
+}
+
+func compareSearchCandidateColumn(a, b view.SearchCandidateView, col, dir string) int {
+	switch col {
+	case colKeySource:
+		return compareSearchSource(a, b, dir)
+	case "title":
+		return compareSearchStringOpt(a.Title, b.Title, dir)
+	case colKeyCoverage:
+		return compareSearchCoverage(a, b, dir)
+	case colKeyQuality:
+		return compareSearchQuality(a, b, dir)
+	case colKeyLanguage:
+		return compareSearchLanguage(a, b, dir)
+	case colKeyAge:
+		return compareSearchAge(a, b, dir)
+	case colKeySize:
+		return compareSearchSizePeers(a, b, dir)
+	default: // colKeyScore
+		return compareSearchScore(a, b, dir)
+	}
+}
+
+func cmpMissingLast(aMissing, bMissing bool) (order int, decided bool) {
+	switch {
+	case aMissing && bMissing:
+		return 0, true
+	case aMissing:
+		return 1, true
+	case bMissing:
+		return -1, true
+	default:
+		return 0, false
+	}
+}
+
+func compareSearchStringOpt(a, b, dir string) int {
+	ta, tb := strings.TrimSpace(a), strings.TrimSpace(b)
+	if order, done := cmpMissingLast(ta == "", tb == ""); done {
+		return order
+	}
+	return applySortDir(cmpFold(ta, tb), dir)
+}
+
+func compareSearchSource(a, b view.SearchCandidateView, dir string) int {
+	aMissing := strings.TrimSpace(a.IndexerName) == "" && strings.TrimSpace(a.Protocol) == ""
+	bMissing := strings.TrimSpace(b.IndexerName) == "" && strings.TrimSpace(b.Protocol) == ""
+	if order, done := cmpMissingLast(aMissing, bMissing); done {
+		return order
+	}
+	order := cmpFold(a.IndexerName, b.IndexerName)
+	if order == 0 {
+		order = cmpFold(a.Protocol, b.Protocol)
+	}
+	if order == 0 {
+		order = cmpFold(a.ScanlatorGroup, b.ScanlatorGroup)
+	}
+	return applySortDir(order, dir)
+}
+
+func compareSearchCoverage(a, b view.SearchCandidateView, dir string) int {
+	ka, aMissing := searchCoverageKey(a)
+	kb, bMissing := searchCoverageKey(b)
+	if order, done := cmpMissingLast(aMissing, bMissing); done {
+		return order
+	}
+	order := cmp.Compare(ka.kind, kb.kind)
+	if order == 0 {
+		order = cmp.Compare(ka.start, kb.start)
+	}
+	if order == 0 {
+		order = cmp.Compare(ka.end, kb.end)
+	}
+	if order == 0 {
+		order = cmpFold(ka.label, kb.label)
+	}
+	return applySortDir(order, dir)
+}
+
+type coverageSortKey struct {
+	kind  int // 0 = chapter, 1 = volume, 2 = complete, 3 = fallback text
+	start float64
+	end   float64
+	label string
+}
+
+func searchCoverageKey(c view.SearchCandidateView) (coverageSortKey, bool) {
+	lbl := strings.TrimSpace(c.Coverage)
+	if c.IsComplete {
+		return coverageSortKey{kind: 2, label: lbl}, false
+	}
+	if c.IsVolumePack || c.HasVolumeStart {
+		return coverageSortKey{kind: 1, start: c.VolumeStart, end: c.VolumeEnd, label: lbl}, false
+	}
+	if c.HasChapterStart {
+		return coverageSortKey{kind: 0, start: c.ChapterStart, end: c.ChapterEnd, label: lbl}, false
+	}
+	if lbl == "" || lbl == "—" {
+		return coverageSortKey{}, true
+	}
+	return coverageSortKey{kind: 3, label: lbl}, false
+}
+
+func compareSearchQuality(a, b view.SearchCandidateView, dir string) int {
+	aMissing := a.QualityRank <= 0 && strings.TrimSpace(a.QualityLabel) == ""
+	bMissing := b.QualityRank <= 0 && strings.TrimSpace(b.QualityLabel) == ""
+	if order, done := cmpMissingLast(aMissing, bMissing); done {
+		return order
+	}
+	order := cmp.Compare(a.QualityRank, b.QualityRank)
+	if order == 0 {
+		order = cmpFold(a.QualityLabel, b.QualityLabel)
+	}
+	return applySortDir(order, dir)
+}
+
+func compareSearchLanguage(a, b view.SearchCandidateView, dir string) int {
+	aMissing := strings.TrimSpace(a.LanguageCode) == "" || strings.EqualFold(strings.TrimSpace(a.LanguageLabel), "unknown")
+	bMissing := strings.TrimSpace(b.LanguageCode) == "" || strings.EqualFold(strings.TrimSpace(b.LanguageLabel), "unknown")
+	if order, done := cmpMissingLast(aMissing, bMissing); done {
+		return order
+	}
+	return applySortDir(cmpFold(a.LanguageLabel, b.LanguageLabel), dir)
+}
+
+func compareSearchAge(a, b view.SearchCandidateView, dir string) int {
+	if order, done := cmpMissingLast(a.PublishedAtUnix <= 0, b.PublishedAtUnix <= 0); done {
+		return order
+	}
+	return applySortDir(cmp.Compare(a.PublishedAtUnix, b.PublishedAtUnix), dir)
+}
+
+func compareSearchSizePeers(a, b view.SearchCandidateView, dir string) int {
+	aMissing := a.SizeBytes <= 0 && a.Seeders <= 0 && a.PageCount <= 0
+	bMissing := b.SizeBytes <= 0 && b.Seeders <= 0 && b.PageCount <= 0
+	if order, done := cmpMissingLast(aMissing, bMissing); done {
+		return order
+	}
+	order := cmp.Compare(a.SizeBytes, b.SizeBytes)
+	if order == 0 {
+		order = cmp.Compare(a.Seeders, b.Seeders)
+	}
+	if order == 0 {
+		order = cmp.Compare(a.PageCount, b.PageCount)
+	}
+	return applySortDir(order, dir)
+}
+
+func compareSearchScore(a, b view.SearchCandidateView, dir string) int {
+	order := cmpBool(a.Accepted, b.Accepted)
+	if order == 0 {
+		order = cmp.Compare(a.Score, b.Score)
+	}
+	return applySortDir(order, dir)
+}
+
+func compareSearchCandidateTieBreak(a, b view.SearchCandidateView) int {
+	if a.Accepted != b.Accepted {
+		if a.Accepted {
+			return -1
+		}
+		return 1
+	}
+	if a.Score != b.Score {
+		return cmp.Compare(b.Score, a.Score)
+	}
+	if a.IndexerPriority != b.IndexerPriority {
+		return cmp.Compare(a.IndexerPriority, b.IndexerPriority)
+	}
+	return cmpFold(a.Title, b.Title)
 }

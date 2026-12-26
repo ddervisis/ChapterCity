@@ -104,7 +104,6 @@ func (t *interactiveSearchTracker) start(
 		})
 
 		run.mu.Lock()
-		run.running = false
 		if err != nil {
 			run.errMsg = err.Error()
 		} else if resp != nil {
@@ -117,11 +116,19 @@ func (t *interactiveSearchTracker) start(
 			run.snapshot.Warnings = resp.Warnings
 		}
 		finalView := run.buildViewLocked()
+		finalView.Running = false
+		finalView.PollURL = ""
 		run.mu.Unlock()
 
+		// Populate cache BEFORE publishing run.running = false so no sort/filter click
+		// rendered from the final poll response can ever race ahead of cache insertion.
 		if cache != nil && err == nil {
 			cache.putWithID(run.id, finalView)
 		}
+
+		run.mu.Lock()
+		run.running = false
+		run.mu.Unlock()
 	}()
 
 	select {
@@ -194,7 +201,17 @@ func (r *interactiveSearchRun) buildViewLocked() view.InteractiveSearchView {
 	v.Running = r.running
 	v.CompletedCount = r.snapshot.CompletedCount
 	if r.running {
-		v.PollURL = "/series/" + r.seriesID.String() + "/search/poll/" + r.id
+		chID, volID := "", ""
+		if r.req.ChapterID != nil {
+			chID = r.req.ChapterID.String()
+		}
+		if r.req.VolumeID != nil {
+			volID = r.req.VolumeID.String()
+		}
+		v.PollURL = view.QueryURL("/series/"+r.seriesID.String()+"/search/poll/"+r.id, [][2]string{
+			{"chapter_id", chID},
+			{"volume_id", volID},
+		})
 	}
 	v.Indexers = make([]view.IndexerProgressView, 0, len(r.snapshot.Indexers))
 	for _, idx := range r.snapshot.Indexers {

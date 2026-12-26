@@ -1657,7 +1657,9 @@ templ InteractiveSearchResults(v view.InteractiveSearchView) {
 	>
 		<div class="flex flex-wrap items-center justify-between gap-2 text-xs">
 			<span class="font-display font-black text-ink">
-				if v.TargetLabel != "" {
+				if v.Expired {
+					Search session expired
+				} else if v.TargetLabel != "" {
 					Target: { v.TargetLabel }
 				} else {
 					Starting interactive search…
@@ -1729,7 +1731,7 @@ templ InteractiveSearchResults(v view.InteractiveSearchView) {
 			<div class="flex flex-wrap items-center gap-1.5 text-[11px]" role="group" aria-label="Filter by provider or group">
 				<button
 					type="button"
-					hx-get={ "/series/" + v.SeriesID + "/search/filter/" + v.SearchID }
+					hx-get={ interactiveSearchFilterURL(v, "") }
 					hx-target="#interactive-search-body"
 					hx-swap="innerHTML"
 					class={ providerFilterPillClass(v.ActiveProvider == "", false) }
@@ -1739,7 +1741,7 @@ templ InteractiveSearchResults(v view.InteractiveSearchView) {
 				if v.OfficialCount > 0 {
 					<button
 						type="button"
-						hx-get={ "/series/" + v.SeriesID + "/search/filter/" + v.SearchID + "?provider=__official__" }
+						hx-get={ interactiveSearchFilterURL(v, "__official__") }
 						hx-target="#interactive-search-body"
 						hx-swap="innerHTML"
 						class={ providerFilterPillClass(v.ActiveProvider == "__official__", true) }
@@ -1750,7 +1752,7 @@ templ InteractiveSearchResults(v view.InteractiveSearchView) {
 				for _, pf := range v.ProviderFilters {
 					<button
 						type="button"
-						hx-get={ "/series/" + v.SeriesID + "/search/filter/" + v.SearchID + "?provider=" + url.QueryEscape(pf.Key) }
+						hx-get={ interactiveSearchFilterURL(v, pf.Key) }
 						hx-target="#interactive-search-body"
 						hx-swap="innerHTML"
 						class={ providerFilterPillClass(strings.EqualFold(v.ActiveProvider, pf.Key), pf.IsOfficial) }
@@ -1772,7 +1774,21 @@ templ InteractiveSearchResults(v view.InteractiveSearchView) {
 		}
 		if len(v.Candidates) == 0 {
 			<div class="rounded-xl border-2 border-dashed border-line bg-paper p-8 text-center">
-				if v.Running {
+				if v.Expired {
+					<p class="font-display text-base font-black text-ink">Search session expired</p>
+					<p class="mt-1 text-xs font-semibold text-muted">Cached results expired or the server restarted. Run Interactive Search again to fetch fresh candidates.</p>
+					<div class="mt-4">
+						<button
+							type="button"
+							hx-get={ interactiveSearchAgainURL(v) }
+							hx-target="#interactive-search-body"
+							hx-swap="innerHTML"
+							class="cap min-h-9 bg-butter px-4 text-xs text-ink"
+						>
+							Search Again
+						</button>
+					</div>
+				} else if v.Running {
 					<div class="flex flex-col items-center gap-2.5">
 						<span class="inline-block size-5 animate-spin rounded-full border-2 border-ink border-t-transparent" aria-hidden="true"></span>
 						<p class="font-display text-base font-black text-ink">Waiting for first release hits…</p>
@@ -1797,17 +1813,26 @@ templ InteractiveSearchResults(v view.InteractiveSearchView) {
 					<thead class="sticky top-0 z-10">
 						<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
 							if !v.Running && v.SearchID != "" {
-								<th class="w-9 px-2.5 py-2 text-center" title="Select up to 3 direct releases to compare">Cmp</th>
+								<th class="w-9 px-2.5 py-2 text-center whitespace-nowrap" title="Select up to 3 direct releases to compare">Cmp</th>
+								@components.SortHeaderCell(interactiveSearchSortHeader(v, "Source", "source", "asc", "px-3 py-2 whitespace-nowrap"))
+								@components.SortHeaderCell(interactiveSearchSortHeader(v, "Release Title", "title", "asc", "px-3 py-2 whitespace-nowrap"))
+								@components.SortHeaderCell(interactiveSearchSortHeader(v, "Coverage", "coverage", "asc", "px-3 py-2 whitespace-nowrap"))
+								@components.SortHeaderCell(interactiveSearchSortHeader(v, "Quality", "quality", "desc", "px-3 py-2 whitespace-nowrap"))
+								@components.SortHeaderCell(interactiveSearchSortHeader(v, "Lang", "language", "asc", "px-3 py-2 whitespace-nowrap"))
+								@components.SortHeaderCell(interactiveSearchSortHeader(v, "Age", "age", "desc", "px-3 py-2 whitespace-nowrap"))
+								@components.SortHeaderCell(interactiveSearchSortHeader(v, "Size / Peers", "size", "desc", "px-3 py-2 whitespace-nowrap"))
+								@components.SortHeaderCell(interactiveSearchSortHeader(v, "Score", "score", "desc", "px-3 py-2 whitespace-nowrap"))
+							} else {
+								<th class="px-3 py-2 whitespace-nowrap">Source</th>
+								<th class="px-3 py-2 whitespace-nowrap">Release Title</th>
+								<th class="px-3 py-2 whitespace-nowrap">Coverage</th>
+								<th class="px-3 py-2 whitespace-nowrap">Quality</th>
+								<th class="px-3 py-2 whitespace-nowrap">Lang</th>
+								<th class="px-3 py-2 whitespace-nowrap">Age</th>
+								<th class="px-3 py-2 whitespace-nowrap">Size / Peers</th>
+								<th class="px-3 py-2 whitespace-nowrap">Score</th>
 							}
-							<th class="px-3 py-2">Source</th>
-							<th class="px-3 py-2">Release Title</th>
-							<th class="px-3 py-2">Coverage</th>
-							<th class="px-3 py-2">Quality</th>
-							<th class="px-3 py-2">Lang</th>
-							<th class="px-3 py-2">Age</th>
-							<th class="px-3 py-2">Size / Peers</th>
-							<th class="px-3 py-2">Score</th>
-							<th class="w-36 px-3 py-2 text-right">Actions</th>
+							<th class="w-36 px-3 py-2 text-right whitespace-nowrap">Actions</th>
 						</tr>
 					</thead>
 					<tbody class="divide-y divide-line">
@@ -1940,6 +1965,50 @@ func compareGridClass(n int) string {
 		return "grid gap-4 md:grid-cols-2"
 	default:
 		return "grid gap-4"
+	}
+}
+
+func interactiveSearchAgainURL(v view.InteractiveSearchView) string {
+	return view.QueryURL("/series/"+v.SeriesID+"/search", [][2]string{
+		{"chapter_id", v.ChapterID},
+		{"volume_id", v.VolumeID},
+	})
+}
+
+func interactiveSearchFilterURL(v view.InteractiveSearchView, provider string) string {
+	base := "/series/" + v.SeriesID + "/search/filter/" + v.SearchID
+	params := [][2]string{
+		{"provider", provider},
+		{"sort", v.SortCol},
+		{"dir", v.SortDir},
+		{"chapter_id", v.ChapterID},
+		{"volume_id", v.VolumeID},
+	}
+	return view.QueryURL(base, params)
+}
+
+func interactiveSearchSortHeader(v view.InteractiveSearchView, label, col, defaultDir, class string) view.SortHeader {
+	activeCol := v.SortCol
+	activeDir := v.SortDir
+	if activeCol == "" {
+		activeCol = "score"
+		activeDir = "desc"
+	}
+	base := "/series/" + v.SeriesID + "/search/filter/" + v.SearchID
+	return view.SortHeader{
+		Label:     label,
+		Column:    col,
+		ActiveCol: activeCol,
+		ActiveDir: activeDir,
+		Href: view.SortURL(base, [][2]string{
+			{"provider", v.ActiveProvider},
+			{"chapter_id", v.ChapterID},
+			{"volume_id", v.VolumeID},
+		}, col, activeCol, activeDir, defaultDir),
+		Class:     class,
+		HXTarget:  "#interactive-search-body",
+		HXSwap:    "innerHTML",
+		HXPushURL: false,
 	}
 }
 

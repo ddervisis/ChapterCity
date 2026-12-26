@@ -27,11 +27,12 @@ type EvaluationContext struct {
 
 // EvaluatedRelease pairs an indexer.Release with its parsed attributes and Decision Engine score.
 type EvaluatedRelease struct {
-	Release    indexer.Release
-	Parsed     domain.ParsedRelease
-	Score      domain.ScoreResult
-	Coverage   string // human summary e.g. "Ch. 12", "Vol. 1-3", "Vol. 1"
-	QualityStr string
+	Release     indexer.Release
+	Parsed      domain.ParsedRelease
+	Score       domain.ScoreResult
+	QualityRank int    // series QualityProfile tier rank (higher = better)
+	Coverage    string // human summary e.g. "Ch. 12", "Vol. 1-3", "Vol. 1"
+	QualityStr  string
 }
 
 // EvaluateReleases parses, scores, and deterministically ranks all releases (accepted first, then highest score).
@@ -153,12 +154,15 @@ func evaluateOne(rel indexer.Release, ctx EvaluationContext, blockSet map[string
 		res.Accepted = false
 	}
 
+	qualityRank, _ := ctx.QualityProfile.TierRank(parsed.QualityTier)
+
 	return EvaluatedRelease{
-		Release:    rel,
-		Parsed:     parsed,
-		Score:      res,
-		Coverage:   formatCoverage(parsed),
-		QualityStr: parsed.QualityTier.Label(),
+		Release:     rel,
+		Parsed:      parsed,
+		Score:       res,
+		QualityRank: qualityRank,
+		Coverage:    formatCoverage(parsed),
+		QualityStr:  parsed.QualityTier.Label(),
 	}
 }
 

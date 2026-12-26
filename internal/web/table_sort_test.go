@@ -263,3 +263,206 @@ func TestIntegrityStatusMappingAndHistoryLabel(t *testing.T) {
 		t.Fatalf("formatHistoryVerifiedLabel = %q, want Verified · 14 pages", lbl)
 	}
 }
+
+func TestParseInteractiveSearchSort(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		rawCol  string
+		rawDir  string
+		wantCol string
+		wantDir string
+	}{
+		{name: "default empty", rawCol: "", rawDir: "", wantCol: colKeyScore, wantDir: sortDirDesc},
+		{name: "invalid column falls back to score", rawCol: "cmp", rawDir: "asc", wantCol: colKeyScore, wantDir: sortDirAsc},
+		{name: "actions disallowed", rawCol: "actions", rawDir: "", wantCol: colKeyScore, wantDir: sortDirDesc},
+		{name: "title defaults asc", rawCol: "TITLE", rawDir: "", wantCol: "title", wantDir: sortDirAsc},
+		{name: "coverage defaults asc", rawCol: colKeyCoverage, rawDir: "invalid", wantCol: colKeyCoverage, wantDir: sortDirAsc},
+		{name: "age defaults desc", rawCol: colKeyAge, rawDir: "", wantCol: colKeyAge, wantDir: sortDirDesc},
+		{name: "size defaults desc", rawCol: colKeySize, rawDir: "", wantCol: colKeySize, wantDir: sortDirDesc},
+		{name: "quality explicit asc", rawCol: colKeyQuality, rawDir: sortDirAsc, wantCol: colKeyQuality, wantDir: sortDirAsc},
+		{name: "language explicit desc", rawCol: colKeyLanguage, rawDir: "DESC", wantCol: colKeyLanguage, wantDir: sortDirDesc},
+		{name: "source explicit asc", rawCol: colKeySource, rawDir: sortDirAsc, wantCol: colKeySource, wantDir: sortDirAsc},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gotCol, gotDir := parseInteractiveSearchSort(tc.rawCol, tc.rawDir)
+			if gotCol != tc.wantCol || gotDir != tc.wantDir {
+				t.Fatalf("parseInteractiveSearchSort(%q, %q) = (%q, %q), want (%q, %q)",
+					tc.rawCol, tc.rawDir, gotCol, gotDir, tc.wantCol, tc.wantDir)
+			}
+		})
+	}
+}
+
+const (
+	testGUIDCh10  = "cand-ch10"
+	testGUIDCh2   = "cand-ch2"
+	testGUIDVol1  = "cand-vol1"
+	testGUIDBlank = "cand-blank"
+)
+
+func sampleSearchSortCandidates() []view.SearchCandidateView {
+	return []view.SearchCandidateView{
+		{
+			GUID:            testGUIDCh10,
+			Title:           "Starlight Almanac Ch. 10",
+			IndexerName:     "BetaScans",
+			Protocol:        "direct",
+			Coverage:        "Ch. 10",
+			HasChapterStart: true,
+			ChapterStart:    10,
+			ChapterEnd:      10,
+			QualityLabel:    "Direct Web Chapter",
+			QualityRank:     3,
+			LanguageCode:    "en",
+			LanguageLabel:   "English",
+			PublishedAtUnix: 1700000100,
+			Score:           3150,
+			Accepted:        true,
+			IndexerPriority: 20,
+		},
+		{
+			GUID:            testGUIDCh2,
+			Title:           "Amber Lantern Ch. 2",
+			IndexerName:     "AlphaTracker",
+			Protocol:        "torrent",
+			Coverage:        "Ch. 2",
+			HasChapterStart: true,
+			ChapterStart:    2,
+			ChapterEnd:      2,
+			QualityLabel:    "Official Digital Chapter",
+			QualityRank:     4,
+			LanguageCode:    "ja",
+			LanguageLabel:   "Japanese",
+			PublishedAtUnix: 1700000500,
+			SizeBytes:       45_000_000,
+			Seeders:         12,
+			Score:           4150,
+			Accepted:        true,
+			IndexerPriority: 10,
+		},
+		{
+			GUID:            testGUIDVol1,
+			Title:           "Iron Lantern Vol. 1",
+			IndexerName:     "GammaUsenet",
+			Protocol:        "usenet",
+			Coverage:        "Vol. 1",
+			IsVolumePack:    true,
+			HasVolumeStart:  true,
+			VolumeStart:     1,
+			VolumeEnd:       1,
+			QualityLabel:    "Official Digital Volume",
+			QualityRank:     6,
+			LanguageCode:    "fr",
+			LanguageLabel:   "French",
+			SizeBytes:       250_000_000,
+			Score:           6150,
+			Accepted:        true,
+			IndexerPriority: 15,
+		},
+		{
+			GUID:            testGUIDBlank,
+			Title:           "Zeta Release",
+			IndexerName:     "DeltaScans",
+			Protocol:        "direct",
+			Coverage:        "—",
+			QualityLabel:    "Raw Chapter",
+			QualityRank:     1,
+			LanguageLabel:   "Unknown",
+			PageCount:       18,
+			Score:           1000,
+			Accepted:        false,
+			IndexerPriority: 30,
+		},
+	}
+}
+
+func TestInteractiveSearchSorting(t *testing.T) {
+	t.Parallel()
+
+	base := sampleSearchSortCandidates()
+	tests := []struct {
+		name     string
+		col      string
+		dir      string
+		wantGUID []string
+	}{
+		{name: "source asc", col: colKeySource, dir: sortDirAsc, wantGUID: []string{testGUIDCh2, testGUIDCh10, testGUIDBlank, testGUIDVol1}},
+		{name: "source desc", col: colKeySource, dir: sortDirDesc, wantGUID: []string{testGUIDVol1, testGUIDBlank, testGUIDCh10, testGUIDCh2}},
+		{name: "title asc", col: "title", dir: sortDirAsc, wantGUID: []string{testGUIDCh2, testGUIDVol1, testGUIDCh10, testGUIDBlank}},
+		{name: "title desc", col: "title", dir: sortDirDesc, wantGUID: []string{testGUIDBlank, testGUIDCh10, testGUIDVol1, testGUIDCh2}},
+		{name: "coverage asc numeric ch2 before ch10 and missing last", col: colKeyCoverage, dir: sortDirAsc, wantGUID: []string{testGUIDCh2, testGUIDCh10, testGUIDVol1, testGUIDBlank}},
+		{name: "coverage desc vol before ch10 before ch2 and missing still last", col: colKeyCoverage, dir: sortDirDesc, wantGUID: []string{testGUIDVol1, testGUIDCh10, testGUIDCh2, testGUIDBlank}},
+		{name: "quality desc by profile rank", col: colKeyQuality, dir: sortDirDesc, wantGUID: []string{testGUIDVol1, testGUIDCh2, testGUIDCh10, testGUIDBlank}},
+		{name: "quality asc by profile rank", col: colKeyQuality, dir: sortDirAsc, wantGUID: []string{testGUIDBlank, testGUIDCh10, testGUIDCh2, testGUIDVol1}},
+		{name: "language asc with unknown pinned last", col: colKeyLanguage, dir: sortDirAsc, wantGUID: []string{testGUIDCh10, testGUIDVol1, testGUIDCh2, testGUIDBlank}},
+		{name: "language desc with unknown still pinned last", col: colKeyLanguage, dir: sortDirDesc, wantGUID: []string{testGUIDCh2, testGUIDVol1, testGUIDCh10, testGUIDBlank}},
+		{name: "age desc newest first and missing last", col: colKeyAge, dir: sortDirDesc, wantGUID: []string{testGUIDCh2, testGUIDCh10, testGUIDVol1, testGUIDBlank}},
+		{name: "age asc oldest first and missing still last", col: colKeyAge, dir: sortDirAsc, wantGUID: []string{testGUIDCh10, testGUIDCh2, testGUIDVol1, testGUIDBlank}},
+		{name: "size desc largest first and missing last", col: colKeySize, dir: sortDirDesc, wantGUID: []string{testGUIDVol1, testGUIDCh2, testGUIDBlank, testGUIDCh10}},
+		{name: "size asc smallest non-zero first and missing still last", col: colKeySize, dir: sortDirAsc, wantGUID: []string{testGUIDBlank, testGUIDCh2, testGUIDVol1, testGUIDCh10}},
+		{name: "score desc accepted highest first", col: colKeyScore, dir: sortDirDesc, wantGUID: []string{testGUIDVol1, testGUIDCh2, testGUIDCh10, testGUIDBlank}},
+		{name: "score asc rejected lowest first", col: colKeyScore, dir: sortDirAsc, wantGUID: []string{testGUIDBlank, testGUIDCh10, testGUIDCh2, testGUIDVol1}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := make([]view.SearchCandidateView, len(base))
+			copy(got, base)
+			sortSearchCandidates(got, tc.col, tc.dir)
+
+			gotGUIDs := make([]string, len(got))
+			for i, c := range got {
+				gotGUIDs[i] = c.GUID
+			}
+			for i := range tc.wantGUID {
+				if gotGUIDs[i] != tc.wantGUID[i] {
+					t.Fatalf("sort(%s, %s) = %v, want %v", tc.col, tc.dir, gotGUIDs, tc.wantGUID)
+				}
+			}
+		})
+	}
+}
+
+func TestInteractiveSearchCacheSortImmutability(t *testing.T) {
+	t.Parallel()
+
+	cache := newInteractiveSearchCache()
+	searchID := cache.put(view.InteractiveSearchView{
+		SeriesID: "series-1",
+		Candidates: []view.SearchCandidateView{
+			{GUID: "a", Title: "B Title", IndexerName: "IdxA", Score: 4000, Accepted: true},
+			{GUID: "b", Title: "A Title", IndexerName: "IdxB", Score: 3000, Accepted: true},
+		},
+	})
+
+	ascView, ok := cache.getFilteredSorted("series-1", searchID, "", "title", sortDirAsc)
+	if !ok || len(ascView.Candidates) != 2 || ascView.Candidates[0].GUID != "b" {
+		t.Fatalf("title asc = %+v (ok=%v)", ascView.Candidates, ok)
+	}
+
+	// Re-fetching default score desc must still return original order (cached slice not mutated)
+	// and refresh the sliding TTL timestamp.
+	cache.mu.Lock()
+	staleAt := time.Now().Add(-10 * time.Minute)
+	e := cache.entries[searchID]
+	e.createdAt = staleAt
+	cache.entries[searchID] = e
+	cache.mu.Unlock()
+
+	defView, ok := cache.getFilteredSorted("series-1", searchID, "", colKeyScore, sortDirDesc)
+	if !ok || len(defView.Candidates) != 2 || defView.Candidates[0].GUID != "a" {
+		t.Fatalf("default score desc after title sort = %+v (ok=%v)", defView.Candidates, ok)
+	}
+	cache.mu.Lock()
+	refreshedAt := cache.entries[searchID].createdAt
+	cache.mu.Unlock()
+	if !refreshedAt.After(staleAt) {
+		t.Fatalf("expected sliding TTL to refresh createdAt (%v <= %v)", refreshedAt, staleAt)
+	}
+}
