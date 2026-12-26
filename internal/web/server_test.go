@@ -1256,7 +1256,80 @@ func assertAggregatorProviderFilter(t *testing.T, srv *web.Server, libSvc *libra
 		t.Fatalf("official filter failed: code=%d body=%s", offRec.Code, offBody)
 	}
 
+	assertInteractiveSearchSorting(t, srv, seriesID, searchID, body)
 	assertInteractiveCompareAndPreview(t, srv, seriesID, searchID, aggSrv.URL)
+}
+
+func assertInteractiveSearchSorting(t *testing.T, srv *web.Server, seriesID, searchID, initialBody string) {
+	t.Helper()
+
+	// All 8 data columns render sortable headers; Cmp and Actions stay plain non-sortable headers.
+	for _, want := range []string{
+		"sort=source", "sort=title", "sort=coverage", "sort=quality",
+		"sort=language", "sort=age", "sort=size", "sort=score",
+		`aria-sort="descending"`,
+		`<th class="w-9 px-2.5 py-2 text-center whitespace-nowrap" title="Select up to 3 direct releases to compare">Cmp</th>`,
+		`<th class="w-36 px-3 py-2 text-right whitespace-nowrap">Actions</th>`,
+	} {
+		if !strings.Contains(initialBody, want) {
+			t.Fatalf("interactive search table missing %q", want)
+		}
+	}
+
+	assertTBodyOrder(t, initialBody, "OfficialPub", "AlphaGroup", "default score desc")
+
+	ascBody := fetchSearchFilterHTML(t, srv, "/series/"+seriesID+"/search/filter/"+searchID+"?sort=score&dir=asc")
+	if !strings.Contains(ascBody, `aria-sort="ascending"`) {
+		t.Fatalf("expected aria-sort=ascending on score asc response")
+	}
+	assertTBodyOrder(t, ascBody, "AlphaGroup", "OfficialPub", "score asc")
+	if !strings.Contains(ascBody, "dir=asc&amp;provider=__official__&amp;sort=score") {
+		t.Fatalf("expected provider pill to preserve sort=score&dir=asc: %s", ascBody)
+	}
+
+	combBody := fetchSearchFilterHTML(t, srv, "/series/"+seriesID+"/search/filter/"+searchID+"?provider=__official__&sort=title&dir=asc")
+	if !strings.Contains(combBody, "OfficialPub") || strings.Contains(combBody, "Starlight Almanac Ch.1 [AlphaGroup]") {
+		t.Fatalf("combined filter+sort failed: %s", combBody)
+	}
+	if !strings.Contains(combBody, "dir=desc&amp;provider=__official__&amp;sort=title") {
+		t.Fatalf("expected active title sort header to preserve provider=__official__ and toggle dir=desc")
+	}
+
+	// Regression: expired search session must NEVER claim "No enabled indexers configured" or "Starting interactive search…".
+	expBody := fetchSearchFilterHTML(t, srv, "/series/"+seriesID+"/search/filter/expired-id?chapter_id=ch-99&sort=score&dir=asc")
+	for _, want := range []string{"Search session expired", "Search Again", "/series/" + seriesID + "/search?chapter_id=ch-99"} {
+		if !strings.Contains(expBody, want) {
+			t.Fatalf("expired search response missing %q: %s", want, expBody)
+		}
+	}
+	for _, forbid := range []string{"No enabled indexers configured", "Starting interactive search"} {
+		if strings.Contains(expBody, forbid) {
+			t.Fatalf("expired search response must not contain %q: %s", forbid, expBody)
+		}
+	}
+}
+
+func fetchSearchFilterHTML(t *testing.T, srv *web.Server, targetURL string) string {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, targetURL, nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Vary"), "HX-Request") {
+		t.Fatalf("GET %s = %d vary=%q", targetURL, rec.Code, rec.Header().Get("Vary"))
+	}
+	return rec.Body.String()
+}
+
+func assertTBodyOrder(t *testing.T, htmlBody, first, second, label string) {
+	t.Helper()
+	_, tbody, ok := strings.Cut(htmlBody, "<tbody")
+	if !ok {
+		t.Fatalf("%s: missing <tbody>", label)
+	}
+	idxFirst := strings.Index(tbody, first)
+	idxSecond := strings.Index(tbody, second)
+	if idxFirst < 0 || idxSecond < 0 || idxFirst > idxSecond {
+		t.Fatalf("%s: expected %q before %q inside <tbody>", label, first, second)
+	}
 }
 
 func assertInteractiveCompareAndPreview(t *testing.T, srv *web.Server, seriesID, searchID, aggURL string) {

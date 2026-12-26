@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	searchCacheTTL       = 5 * time.Minute
+	searchCacheTTL       = 15 * time.Minute
 	searchCacheMaxItems  = 32
 	previewCacheMaxItems = 48
 	providerFilterAll    = ""
@@ -65,12 +65,16 @@ func (c *interactiveSearchCache) putWithID(id string, v view.InteractiveSearchVi
 	}
 }
 
-func (c *interactiveSearchCache) getFiltered(seriesID, searchID, provider string) (view.InteractiveSearchView, bool) {
+func (c *interactiveSearchCache) getFilteredSorted(seriesID, searchID, provider, sortCol, sortDir string) (view.InteractiveSearchView, bool) {
 	c.mu.Lock()
 	entry, ok := c.entries[searchID]
 	if ok && time.Since(entry.createdAt) > searchCacheTTL {
 		delete(c.entries, searchID)
 		ok = false
+	}
+	if ok && entry.seriesID == seriesID {
+		entry.createdAt = time.Now()
+		c.entries[searchID] = entry
 	}
 	c.mu.Unlock()
 	if !ok || entry.seriesID != seriesID {
@@ -80,17 +84,17 @@ func (c *interactiveSearchCache) getFiltered(seriesID, searchID, provider string
 	out := entry.fullView
 	key := strings.TrimSpace(provider)
 	out.ActiveProvider = key
-	if key == providerFilterAll {
-		return out, true
-	}
+	out.SortCol = sortCol
+	out.SortDir = sortDir
 
-	filtered := make([]view.SearchCandidateView, 0, len(entry.fullView.Candidates))
+	candidates := make([]view.SearchCandidateView, 0, len(entry.fullView.Candidates))
 	for _, cand := range entry.fullView.Candidates {
-		if matchesProviderFilter(cand, key) {
-			filtered = append(filtered, cand)
+		if key == providerFilterAll || matchesProviderFilter(cand, key) {
+			candidates = append(candidates, cand)
 		}
 	}
-	out.Candidates = filtered
+	sortSearchCandidates(candidates, sortCol, sortDir)
+	out.Candidates = candidates
 
 	return out, true
 }
@@ -101,6 +105,10 @@ func (c *interactiveSearchCache) getCandidatesByGUIDs(seriesID, searchID string,
 	if ok && time.Since(entry.createdAt) > searchCacheTTL {
 		delete(c.entries, searchID)
 		ok = false
+	}
+	if ok && entry.seriesID == seriesID {
+		entry.createdAt = time.Now()
+		c.entries[searchID] = entry
 	}
 	c.mu.Unlock()
 	if !ok || entry.seriesID != seriesID {

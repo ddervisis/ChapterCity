@@ -539,14 +539,25 @@ type SearchCandidateView struct {
 	DownloadURL     string
 	InfoURL         string
 	Coverage        string
+	IsVolumePack    bool
+	IsComplete      bool
+	VolumeStart     float64
+	HasVolumeStart  bool
+	VolumeEnd       float64
+	ChapterStart    float64
+	HasChapterStart bool
+	ChapterEnd      float64
 	QualityTier     string
 	QualityLabel    string
+	QualityRank     int
 	LanguageLabel   string
 	LanguageCode    string
 	ScanlatorGroup  string
 	IsOfficial      bool
 	AgeLabel        string
+	PublishedAtUnix int64
 	SizeLabel       string
+	SizeBytes       int64
 	Seeders         int
 	PageCount       int
 	Score           int
@@ -608,6 +619,7 @@ type InteractiveSearchView struct {
 	SearchID        string
 	PollURL         string
 	Running         bool
+	Expired         bool
 	CompletedCount  int
 	SeriesID        string
 	ChapterID       string
@@ -616,6 +628,8 @@ type InteractiveSearchView struct {
 	TargetLabel     string
 	EnabledIndexers int
 	ActiveProvider  string
+	SortCol         string
+	SortDir         string
 	TotalCandidates int
 	OfficialCount   int
 	Indexers        []IndexerProgressView

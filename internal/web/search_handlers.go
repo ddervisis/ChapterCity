@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/ddervisis/ChapterCity/internal/acquisition"
+	"github.com/ddervisis/ChapterCity/internal/decision"
 	"github.com/ddervisis/ChapterCity/internal/domain"
 	"github.com/ddervisis/ChapterCity/internal/ent/command"
 	"github.com/ddervisis/ChapterCity/internal/indexer"
@@ -70,8 +71,10 @@ func handleSeriesInteractiveSearchPoll(runs *interactiveSearchTracker) echo.Hand
 		run, ok := runs.get(seriesID, searchID)
 		if !ok {
 			return Render(c, http.StatusOK, pages.InteractiveSearchResults(view.InteractiveSearchView{
-				SeriesID: seriesID,
-				Warnings: []string{"Search session expired; please click Interactive Search again."},
+				SeriesID:  seriesID,
+				ChapterID: strings.TrimSpace(c.QueryParam("chapter_id")),
+				VolumeID:  strings.TrimSpace(c.QueryParam("volume_id")),
+				Expired:   true,
 			}))
 		}
 		return Render(c, http.StatusOK, pages.InteractiveSearchResults(run.view()))
@@ -87,12 +90,15 @@ func handleSeriesInteractiveSearchFilter(cache *interactiveSearchCache) echo.Han
 		seriesID := strings.TrimSpace(c.Param("id"))
 		searchID := strings.TrimSpace(c.Param("searchID"))
 		provider := strings.TrimSpace(c.QueryParam("provider"))
+		sortCol, sortDir := parseInteractiveSearchSort(c.QueryParam("sort"), c.QueryParam("dir"))
 
-		v, ok := cache.getFiltered(seriesID, searchID, provider)
+		v, ok := cache.getFilteredSorted(seriesID, searchID, provider, sortCol, sortDir)
 		if !ok {
 			return Render(c, http.StatusOK, pages.InteractiveSearchResults(view.InteractiveSearchView{
-				SeriesID: seriesID,
-				Warnings: []string{"Search results expired; please click Interactive Search again."},
+				SeriesID:  seriesID,
+				ChapterID: strings.TrimSpace(c.QueryParam("chapter_id")),
+				VolumeID:  strings.TrimSpace(c.QueryParam("volume_id")),
+				Expired:   true,
 			}))
 		}
 
@@ -272,57 +278,91 @@ func buildInteractiveSearchView(seriesID uuid.UUID, req acquisition.SearchReques
 		SeriesTitle:     resp.SeriesTitle,
 		TargetLabel:     resp.TargetLabel,
 		EnabledIndexers: resp.EnabledIndexers,
+		SortCol:         colKeyScore,
+		SortDir:         sortDirDesc,
 		Warnings:        resp.Warnings,
 	}
 	for _, cand := range resp.Candidates {
-		sizeLbl := "—"
-		if cand.Release.SizeBytes > 0 {
-			sizeLbl = formatByteSize(cand.Release.SizeBytes)
-		}
-		ageLbl := "—"
-		if cand.Release.PublishedAt != nil && !cand.Release.PublishedAt.IsZero() {
-			ageLbl = toTimestampView(now, cand.Release.PublishedAt, "—").Relative
-		}
-		prio := 25
-		if p, ok := resp.IndexerPriorities[cand.Release.IndexerID]; ok && p > 0 {
-			prio = p
-		}
-		breakdown := mapScoreBreakdown(cand.Score.Breakdown)
-		breakdown = append(breakdown, view.ScoreFactorView{
-			Label: fmt.Sprintf("Tie-breaker · Priority %d", prio),
-		})
-		isOfficial := cand.Release.IsOfficial ||
-			cand.Parsed.QualityTier == domain.QualityTierOfficialDigitalChapter ||
-			cand.Parsed.QualityTier == domain.QualityTierOfficialDigitalVolume
-		v.Candidates = append(v.Candidates, view.SearchCandidateView{
-			GUID:            cand.Release.GUID,
-			Title:           cand.Release.Title,
-			IndexerID:       cand.Release.IndexerID,
-			IndexerName:     cand.Release.IndexerName,
-			IndexerPriority: prio,
-			Protocol:        string(cand.Release.Protocol),
-			DownloadURL:     cand.Release.DownloadURL,
-			InfoURL:         cand.Release.InfoURL,
-			Coverage:        cand.Coverage,
-			QualityTier:     string(cand.Parsed.QualityTier),
-			QualityLabel:    cand.QualityStr,
-			LanguageCode:    cand.Parsed.LanguageCode,
-			LanguageLabel:   domain.LanguageLabel(cand.Parsed.LanguageCode),
-			ScanlatorGroup:  cand.Parsed.ScanlatorGroup,
-			IsOfficial:      isOfficial,
-			AgeLabel:        ageLbl,
-			SizeLabel:       sizeLbl,
-			Seeders:         cand.Release.Seeders,
-			PageCount:       cand.Release.PageCount,
-			Score:           cand.Score.Score,
-			ScoreBreakdown:  breakdown,
-			Accepted:        cand.Score.Accepted,
-			Rejections:      cand.Score.Rejections,
-		})
+		v.Candidates = append(v.Candidates, buildSearchCandidateView(now, cand, resp.IndexerPriorities))
 	}
 	v.TotalCandidates = len(v.Candidates)
 	v.OfficialCount, v.ProviderFilters = buildProviderFilters(v.Candidates)
 	return v
+}
+
+func buildSearchCandidateView(now time.Time, cand decision.EvaluatedRelease, priorities map[string]int) view.SearchCandidateView {
+	sizeLbl := "—"
+	if cand.Release.SizeBytes > 0 {
+		sizeLbl = formatByteSize(cand.Release.SizeBytes)
+	}
+	ageLbl := "—"
+	var publishedUnix int64
+	if cand.Release.PublishedAt != nil && !cand.Release.PublishedAt.IsZero() {
+		ageLbl = toTimestampView(now, cand.Release.PublishedAt, "—").Relative
+		publishedUnix = cand.Release.PublishedAt.Unix()
+	}
+	prio := 25
+	if p, ok := priorities[cand.Release.IndexerID]; ok && p > 0 {
+		prio = p
+	}
+	breakdown := mapScoreBreakdown(cand.Score.Breakdown)
+	breakdown = append(breakdown, view.ScoreFactorView{
+		Label: fmt.Sprintf("Tie-breaker · Priority %d", prio),
+	})
+	isOfficial := cand.Release.IsOfficial ||
+		cand.Parsed.QualityTier == domain.QualityTierOfficialDigitalChapter ||
+		cand.Parsed.QualityTier == domain.QualityTierOfficialDigitalVolume
+	row := view.SearchCandidateView{
+		GUID:            cand.Release.GUID,
+		Title:           cand.Release.Title,
+		IndexerID:       cand.Release.IndexerID,
+		IndexerName:     cand.Release.IndexerName,
+		IndexerPriority: prio,
+		Protocol:        string(cand.Release.Protocol),
+		DownloadURL:     cand.Release.DownloadURL,
+		InfoURL:         cand.Release.InfoURL,
+		Coverage:        cand.Coverage,
+		IsVolumePack:    cand.Parsed.IsVolumePack,
+		IsComplete:      cand.Parsed.IsComplete,
+		QualityTier:     string(cand.Parsed.QualityTier),
+		QualityLabel:    cand.QualityStr,
+		QualityRank:     cand.QualityRank,
+		LanguageCode:    cand.Parsed.LanguageCode,
+		LanguageLabel:   domain.LanguageLabel(cand.Parsed.LanguageCode),
+		ScanlatorGroup:  cand.Parsed.ScanlatorGroup,
+		IsOfficial:      isOfficial,
+		AgeLabel:        ageLbl,
+		PublishedAtUnix: publishedUnix,
+		SizeLabel:       sizeLbl,
+		SizeBytes:       cand.Release.SizeBytes,
+		Seeders:         cand.Release.Seeders,
+		PageCount:       cand.Release.PageCount,
+		Score:           cand.Score.Score,
+		ScoreBreakdown:  breakdown,
+		Accepted:        cand.Score.Accepted,
+		Rejections:      cand.Score.Rejections,
+	}
+	applyCandidateRangeSortKeys(&row, cand.Parsed)
+	return row
+}
+
+func applyCandidateRangeSortKeys(row *view.SearchCandidateView, parsed domain.ParsedRelease) {
+	if parsed.VolumeStart != nil {
+		row.HasVolumeStart = true
+		row.VolumeStart = *parsed.VolumeStart
+		row.VolumeEnd = row.VolumeStart
+		if parsed.VolumeEnd != nil {
+			row.VolumeEnd = *parsed.VolumeEnd
+		}
+	}
+	if parsed.ChapterStart != nil {
+		row.HasChapterStart = true
+		row.ChapterStart = *parsed.ChapterStart
+		row.ChapterEnd = row.ChapterStart
+		if parsed.ChapterEnd != nil {
+			row.ChapterEnd = *parsed.ChapterEnd
+		}
+	}
 }
 
 func handleSeriesAutoSearch(libSvc LibraryService, tasks TaskQueueService) echo.HandlerFunc {
