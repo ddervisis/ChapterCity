@@ -15,7 +15,7 @@ services:
       TZ: "UTC"
     volumes:
       - ./config:/config # SQLite DB, config.toml, master.key, covers, backups, logs
-      - /data:/data      # Single shared mount (e.g. /data/manga & /data/downloads) for zero-copy hardlinks
+      - /data:/data # Single shared mount (e.g. /data/manga & /data/downloads) for zero-copy hardlinks
     read_only: true
     tmpfs:
       - /tmp

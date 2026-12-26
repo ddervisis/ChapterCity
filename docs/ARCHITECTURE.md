@@ -116,7 +116,7 @@ Mirroring Sonarr/Radarr/Readarr, Chapter City intentionally separates **backgrou
 
 - Three isolated Echo route groups:
   - **Web UI (`/`)**: SSR `templ` pages + HTMX partials (`IsHTMXPartial` + `Vary: HX-Request`), CSRF via Go stdlib `http.CrossOriginProtection`, optional auth middleware (`none` / `forms` with Argon2id + per-IP login rate limit / `external`).
-  - **JSON API (`/api/v1`)**: **header-only** `X-Api-Key` authentication (no query-string API key so keys never leak in access logs or referrers), OpenAPI 3.0.3 JSON spec (`/api/v1/openapi.json`, also accessible via Web UI session) and self-hosted zero-JS reference page at `/api/v1/docs`.
+  - **JSON API (`/api/v1`)**: **header-only** `X-Api-Key` authentication (no query-string API key so keys never leak in access logs or referrers), powered by **Huma v2** (`humaecho`) on Echo to auto-generate the OpenAPI 3.0.3 JSON spec (`/api/v1/openapi.json`, also accessible via Web UI session) and drive the self-hosted zero-JS reference page at `/api/v1/docs` with zero manual endpoint duplication.
   - **OPDS Feed (`/opds`)**: OPDS v1.2 Atom XML catalog & CBZ file download streaming (authenticated via `X-Api-Key` or HTTP Basic auth when auth is enabled).
 - Central `HTTPErrorHandler`:
   - `/api/*`: structured JSON `{ code, message, request_id }`.

@@ -119,11 +119,24 @@ Single source of truth for Chapter City's self-hosted Servarr-style implementati
 
 ## Post-v1 Roadmap
 
-### v1.x — Client & Source Breadth
+For the full feature-by-feature comparison against Sonarr, Radarr, and Mangarr/Readarr (including planned v1.1–v1.3 settings and intentionally excluded items), see [`docs/SERVARR_PARITY.md`](docs/SERVARR_PARITY.md).
+
+### v1.1 — Servarr Core Settings & Handling Parity
+- **Indexers**: `Test All Indexers` toolbar action, configurable `RSS Sync Interval`, global `Maximum Release Size (MiB)`, Usenet `Minimum Age` & `Retention`, optional periodic missing/cutoff search interval.
+- **Download Clients**: `Test All Clients` toolbar action, `Completed Download Handling` toggle, per-client `Remove Completed Downloads`, `Failed Download Handling` (`Redownload Failed` + automatic blocklist).
+- **Media Management**: `Rename Chapters/Volumes` toggle, `Replace Illegal Characters` / `Colon Replacement`, `Series Folder Format`, `Delete Empty Folders`, `Minimum Free Space` guard, `Ignore Deleted Chapters/Volumes` (auto-unmonitor on disk delete), `Propers and Repacks`, `Rescan After Refresh` policy.
+
+### v1.2 — Client Breadth & New Servarr Settings Pages
 - Additional download clients: **Transmission**, **Deluge**, **NZBGet**.
-- Additional direct scanlator adapters + optional Prowlarr auto-sync `/api/v1` compatibility shim.
-- Import Lists (sync user's "Reading" / "Planning" lists from AniList or MyAnimeList automatically).
-- Volume Assembly job (optional: merge completed individual chapter CBZs into a provisional volume CBZ until an official digital volume drops).
+- `Settings -> Import Lists` (sync AniList / MyAnimeList / MangaDex reading lists automatically + exclusions).
+- `Settings -> Custom Formats` (reusable weighted scoring rules attached to Quality Profiles).
+- `Settings -> Tags` (scope Indexers, Download Clients, and Connections to tagged Series).
+- `Settings -> Metadata` (`ComicInfo.xml` embedding policy + bulk `Embed Metadata` task) & `Settings -> UI` (date/time format, defaults) + `System -> Events`.
+
+### v1.3 — Advanced Automation
+- **Volume Assembly** (merge completed individual chapter CBZs into provisional volume CBZs until an official volume replaces them).
+- **PDF-to-CBZ Conversion**, opt-in **Watch Root Folders** (`fsnotify` auto-rescan), and optional `chmod`/`chown` permissions.
+- Optional Prowlarr auto-sync `/api/v1` compatibility shim.
 
 ### v2.0 — Optional Built-In Reader & Multi-User Extensions
 - Optional built-in web reader (RTL / LTR / Long-Strip directly from local `.cbz` files) for users who don't run Komga/Kavita.

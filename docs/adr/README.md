@@ -15,3 +15,4 @@ This directory records the foundational architectural decisions for **Chapter Ci
 | [0007](0007-servarr-auth-modes-and-api-key.md) | Servarr-Style Optional Auth (`none`/`forms`/`external`), `X-Api-Key`, and OPDS v1.2 | Accepted |
 | [0008](0008-single-distroless-container-deployment.md) | Single Self-Contained Distroless Container (`:8080`, `UID:GID`, Built-In SQLite Backups) | Accepted |
 | [0009](0009-declarative-yaml-scanlator-engine-and-definition-sync.md) | Declarative YAML Scanlator Engine & 3-Tier Definition Sync | Accepted |
+| [0010](0010-huma-v2-openapi.md) | Huma v2 on Echo for Typed `/api/v1` REST API & Auto-Generated OpenAPI 3.0.3 | Accepted |

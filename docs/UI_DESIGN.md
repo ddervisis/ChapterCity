@@ -18,7 +18,6 @@ Chapter City pairs Servarr's proven operational clarity with **[Toonkit](../toon
 ┌─────────────────────────────────────────────────────────────────────────┐
 │ [Logo] Chapter City     [Quick Search library / Add New...]   [L|D|A]   │
 ├──────────────────┬──────────────────────────────────────────────────────┤
-│ CONSOLE          │  Main Workspace                                      │
 │  ▪ Series        │   - Breadcrumb / Action Bar                          │
 │    - Add New     │   - Filter / View Controls                           │
 │    - Library Imp │   - Live HTMX Content Region                         │
@@ -47,6 +46,7 @@ Chapter City pairs Servarr's proven operational clarity with **[Toonkit](../toon
 ```
 
 - **Live OOB Sidebar Badges & Bottom-Left Task/Toast Tray**: `Activity` shows active queue count (`#nav-badge-queue`), `Wanted` shows missing monitored count (`#nav-badge-wanted`), and `System` shows a warning badge (`#nav-badge-health`) when health checks detect an issue — updated via HTMX OOB swaps. Action notices, scan completions, errors, and running tasks render compactly in the pinned bottom-left sidebar tray (`#sidebar-tasks` + `#toast-region`) like Sonarr/Radarr, never pushing the top action toolbar down.
+- **Zero-JS Progressive Disclosure (`Show / Hide Advanced`)**: Settings pages (`Media Management`, `Profiles`, `Indexers`, `Download Clients`, `General`) share a Servarr-style top action toolbar backed by a Go cookie (`POST /preferences/advanced`) hiding advanced fields until enabled while safely preserving saved advanced values on form submission.
 - **Mobile Drawer**: Native `popover="auto"` `.site-drawer` mirroring the exact sidebar sections.
 
 ## 3. Page-by-Page Blueprint
