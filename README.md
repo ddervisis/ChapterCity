@@ -20,7 +20,7 @@ Chapter City tracks the series in your libraries, keeps chapter and volume lists
 ```yaml
 services:
   chaptercity:
-    image: chaptercity:latest
+    image: ghcr.io/ddervisis/chaptercity:latest # or :edge for latest main builds
     container_name: chaptercity
     user: "1000:1000"
     ports:

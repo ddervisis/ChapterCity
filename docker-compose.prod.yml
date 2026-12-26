@@ -1,6 +1,6 @@
 services:
   chaptercity:
-    image: chaptercity:latest
+    image: ghcr.io/ddervisis/chaptercity:latest
     # Uncomment to build locally instead of pulling a prebuilt image:
     # build:
     #   context: .

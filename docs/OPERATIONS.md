@@ -9,7 +9,7 @@ Chapter City ships as **one self-contained distroless container** (`gcr.io/distr
 ```yaml
 services:
   chaptercity:
-    image: chaptercity:latest
+    image: ghcr.io/ddervisis/chaptercity:latest
     container_name: chaptercity
     user: "1000:1000" # Match host UID:GID owning /data
     ports:
@@ -46,6 +46,13 @@ For instant zero-copy hardlinks when using qBittorrent:
 - `dev` container mounting `.:/app` and optional read-only `${SCANLATORS_DIR:-../ChapterCityScanlators}:/scanlators:ro`, running `go generate ./ent`, `templ generate --watch`, `tailwindcss --watch`, and `air` hot reload against a local `./tmp/dev-config/chaptercity.db` + `./tmp/dev-manga` + `./tmp/dev-downloads` sandbox, alongside optional dev companion `flaresolverr` (`http://flaresolverr:8191/v1`) and `browser` (`chromedp/headless-shell`, `http://browser:9222`) containers (untouched by `make lint` / `make test`; production stays a single distroless container).
 - Zero host tool prerequisites (`make dev`, `make lint`, `make test`, `make generate`, `make assets`, `make migrate-diff`).
 - Optional native Nix dev shell: run `nix develop` (or allow `.envrc` with `direnv`) to load Go 1.26, `gopls`, `delve`, `templ`, standalone `tailwindcss` v4, `golangci-lint`, `govulncheck`, `air`, `atlas`, `sqlite3`, and `make` directly on the host.
+
+### 1.4 Release Channels, Multi-Arch GHCR & Cutting a Release
+- Multi-architecture (`linux/amd64` + `linux/arm64`) distroless images are published to **`ghcr.io/ddervisis/chaptercity`** with SBOM and `actions/attest-build-provenance` supply-chain attestations:
+  - **`:latest`, `:X`, `:X.Y`, `:X.Y.Z`**: Published automatically by `.github/workflows/release.yml` when a signed semver tag (`vX.Y.Z`) is pushed on a green-CI commit in `main`.
+  - **`:X.Y.Z-rc.N`** *(prereleases)*: Pushing a tag with a `-` suffix publishes only that prerelease tag and creates a GitHub prerelease without moving `:latest`.
+  - **`:edge` & `:sha-<short>`**: Published automatically on every green push to `main` after `Lint, Test & Security` and the hardened container smoke test pass.
+- **Cutting a release**: once `CI` is green on `main`, push a GPG-signed semver tag (`git tag -s v1.0.0 -m "Release v1.0.0" && git push origin v1.0.0`). The workflow verifies semver syntax, `origin/main` ancestry, exact-SHA green `CI`, and a hardened `--version`/`--healthcheck` container smoke test before publishing GHCR images and creating the categorized GitHub Release (`.github/release.yml`).
 
 ## 2. Configuration (`/config/config.toml` + Env Overrides + SQLite)
 

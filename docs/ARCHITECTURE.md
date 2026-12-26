@@ -41,7 +41,7 @@ Chapter City is a **single-binary, single-container Go modular monolith** backed
 ```
 ChapterCity/
 ├── cmd/
-│   └── chaptercity/          # Single entrypoint (--healthcheck, --restore)
+│   └── chaptercity/          # Single entrypoint (--healthcheck, --restore, --version)
 ├── ent/
 │   ├── generate.go           # //go:generate go run -mod=mod entgo.io/ent/cmd/ent generate ...
 │   └── schema/               # Ent entity definitions + shared mixins (UUIDv7, timestamps)
@@ -65,6 +65,7 @@ ChapterCity/
 │   ├── netutil/              # Dialer-level SSRF HTTP factory (strict public vs. LAN-allowed local clients)
 │   ├── notify/               # Komga/Kavita scan triggers + Discord/Ntfy/Webhook notifications
 │   ├── sysops/               # System health checks, SQLite VACUUM INTO backups/restore, structured log ring buffer
+│   ├── version/              # Build-time version/commit/date metadata injected via -ldflags
 │   └── web/                  # Echo server, HTML/HTMX handlers, /api/v1 JSON & OpenAPI 3.0.3 docs, /opds feed
 ├── assets/                   # Toonkit CSS sources (compiled by standalone Tailwind v4 CLI)
 ├── static/                   # Embedded static assets (site.css gitignored, fonts, icons.svg, htmx.min.js)
