@@ -16,6 +16,7 @@ import (
 
 	"github.com/ddervisis/ChapterCity/internal/app"
 	"github.com/ddervisis/ChapterCity/internal/config"
+	"github.com/ddervisis/ChapterCity/internal/sysops"
 )
 
 const (
@@ -33,6 +34,7 @@ func main() {
 
 func run() error {
 	healthcheck := flag.Bool("healthcheck", false, "probe local /readyz endpoint and exit 0 when healthy")
+	restoreZip := flag.String("restore", "", "verify and restore a Chapter City SQLite backup ZIP before startup, then exit")
 	flag.Parse()
 
 	if *healthcheck {
@@ -40,6 +42,18 @@ func run() error {
 			return fmt.Errorf("healthcheck failed: %w", err)
 		}
 
+		return nil
+	}
+
+	if zipPath := strings.TrimSpace(*restoreZip); zipPath != "" {
+		cfg, err := config.Load(os.Getenv)
+		if err != nil {
+			return fmt.Errorf("load config for restore: %w", err)
+		}
+		if err := sysops.RestoreFromZipCLI(context.Background(), zipPath, cfg.DBPath()); err != nil {
+			return fmt.Errorf("restore backup %q failed: %w", zipPath, err)
+		}
+		_, _ = fmt.Fprintf(os.Stdout, "Restored %s into %s (PRAGMA integrity_check OK).\n", zipPath, cfg.DBPath())
 		return nil
 	}
 
