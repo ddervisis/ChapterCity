@@ -15,18 +15,21 @@ import (
 
 	"github.com/ddervisis/ChapterCity/internal/config"
 	"github.com/ddervisis/ChapterCity/static"
-	"github.com/ddervisis/ChapterCity/web/templates/pages"
 	"github.com/ddervisis/ChapterCity/web/templates/view"
 )
 
 const (
-	readHeaderTimeout = 10 * time.Second
-	readTimeout       = 30 * time.Second
-	writeTimeout      = 60 * time.Second
-	idleTimeout       = 120 * time.Second
-	readyzTimeout     = 3 * time.Second
-	jsonKeyStatus     = "status"
-	eyebrowSystem     = "System"
+	readHeaderTimeout  = 10 * time.Second
+	readTimeout        = 30 * time.Second
+	writeTimeout       = 60 * time.Second
+	idleTimeout        = 120 * time.Second
+	readyzTimeout      = 3 * time.Second
+	jsonKeyStatus      = "status"
+	jsonKeyError       = "error"
+	jsonKeyName        = "name"
+	jsonKeyTotal       = "total"
+	jsonKeySeriesID    = "series_id"
+	errInvalidSeriesID = "invalid series id"
 )
 
 // Server wraps the Echo HTTP server and its lifecycle hooks.
@@ -48,6 +51,7 @@ type ServerDeps struct {
 	Tasks       TaskQueueService
 	Acquisition AcquisitionService
 	Notify      NotifyService
+	SysOps      SystemOpsService
 }
 
 // NewServer builds and wires Echo routes, middleware, static assets, Web UI, /api/v1, and /opds.
@@ -61,6 +65,7 @@ func NewServer(deps ServerDeps) *Server {
 	tasks := deps.Tasks
 	acq := deps.Acquisition
 	notifySvc := deps.Notify
+	sysSvc := deps.SysOps
 	e := echo.New()
 	e.HideBanner = true
 	e.HidePort = true
@@ -77,6 +82,7 @@ func NewServer(deps ServerDeps) *Server {
 		ServerErrorLevel: slog.LevelError,
 		WithRequestID:    true,
 		WithClientIP:     true,
+		Filters:          []slogecho.Filter{filterNoisyAccessLogs},
 	}))
 
 	// Liveness & readiness probes (unauthenticated for container healthchecks).
@@ -90,7 +96,7 @@ func NewServer(deps ServerDeps) *Server {
 		if err := health.CheckReadiness(ctx); err != nil {
 			return c.JSON(http.StatusServiceUnavailable, map[string]string{
 				jsonKeyStatus: "unhealthy",
-				"error":       err.Error(),
+				jsonKeyError:  err.Error(),
 			})
 		}
 
@@ -112,22 +118,27 @@ func NewServer(deps ServerDeps) *Server {
 	publicWeb.POST("/setup", handleSetupPost(cfg, authSvc))
 
 	// Protected Web UI routes (Servarr .app-shell console).
-	ui := e.Group("", csrfMiddleware(cfg), webAuthMiddleware(authSvc))
+	ui := e.Group("", csrfMiddleware(cfg), webAuthMiddleware(authSvc), func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			if sysSvc != nil {
+				c.Set(sysOpsContextKey, sysSvc)
+			}
+			return next(c)
+		}
+	})
 	ui.GET("/ui/toast/clear", func(c echo.Context) error {
 		return c.HTML(http.StatusOK, "")
 	})
 	ui.GET("/media/covers/:key", handleCoverServe(covers))
-	registerShellRoutes(ui, cfg, authSvc, libSvc, tasks, acq, notifySvc)
+	ui.GET("/api/v1/docs", handleAPIDocsPage(authSvc, libSvc))
+	registerShellRoutes(ui, cfg, authSvc, libSvc, tasks, acq, notifySvc, sysSvc)
+
+	// OpenAPI 3.0.3 JSON spec accepts either header-only X-Api-Key or an authenticated Web UI session.
+	e.GET("/api/v1/openapi.json", handleOpenAPISpec(), openAPIAuthMiddleware(authSvc))
 
 	// Versioned JSON API (/api/v1/*) — strict header-only X-Api-Key auth.
 	apiV1 := e.Group("/api/v1", apiKeyMiddleware(authSvc))
-	apiV1.GET("/system/status", func(c echo.Context) error {
-		return c.JSON(http.StatusOK, map[string]any{
-			"app":         "Chapter City",
-			"auth_method": authSvc.Method(),
-			jsonKeyStatus: "ok",
-		})
-	})
+	registerAPIV1Routes(apiV1, authSvc, libSvc, tasks, acq, sysSvc)
 
 	// OPDS v1.2 feed (/opds/*) — accepts X-Api-Key header or HTTP Basic auth.
 	opds := e.Group("/opds", opdsAuthMiddleware(authSvc))
@@ -181,22 +192,10 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	return s.httpSrv.Shutdown(ctx)
 }
 
-func registerShellRoutes(g *echo.Group, cfg *config.Config, authSvc AuthService, libSvc LibraryService, tasks TaskQueueService, acq AcquisitionService, notifySvc NotifyService) {
+func registerShellRoutes(g *echo.Group, cfg *config.Config, authSvc AuthService, libSvc LibraryService, tasks TaskQueueService, acq AcquisitionService, notifySvc NotifyService, sysSvc SystemOpsService) {
 	registerConsoleRoutes(g, authSvc, libSvc, tasks, acq)
 	registerSettingsRoutes(g, cfg, authSvc, libSvc, acq, notifySvc)
-	registerSystemRoutes(g, cfg, authSvc, libSvc, tasks)
-}
-
-func registerWorkspaceRoute(g *echo.Group, authSvc AuthService, libSvc LibraryService, path, title, activeNav, activeSub string, section view.WorkspaceSection) {
-	g.GET(path, func(c echo.Context) error {
-		SetVaryHTMX(c)
-		if IsHTMXPartial(c.Request()) {
-			return Render(c, http.StatusOK, pages.WorkspaceFragment(section))
-		}
-
-		meta := buildPageMeta(c, authSvc, libSvc, title, activeNav, activeSub)
-		return Render(c, http.StatusOK, pages.WorkspacePage(meta, section))
-	})
+	registerSystemRoutes(g, authSvc, libSvc, tasks, sysSvc)
 }
 
 func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibraryService, tasks TaskQueueService, acq AcquisitionService) {
@@ -241,10 +240,10 @@ func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibrarySer
 }
 
 func registerSettingsRoutes(g *echo.Group, cfg *config.Config, authSvc AuthService, libSvc LibraryService, acq AcquisitionService, notifySvc NotifyService) {
-	g.GET("/settings/libraries", handleLibrariesGet(authSvc, libSvc))
-	g.POST("/settings/libraries", handleLibrariesCreate(libSvc))
-	g.POST("/settings/libraries/:id", handleLibrariesUpdate(libSvc))
-	g.POST("/settings/libraries/:id/delete", handleLibrariesDelete(libSvc))
+	g.GET("/settings", handleSettingsIndexGet(authSvc, libSvc))
+	g.POST("/settings/root-folders", handleLibrariesCreate(libSvc))
+	g.POST("/settings/root-folders/:id", handleLibrariesUpdate(libSvc))
+	g.POST("/settings/root-folders/:id/delete", handleLibrariesDelete(libSvc))
 
 	g.GET("/settings/profiles", handleProfilesGet(authSvc, libSvc))
 	g.POST("/settings/profiles/quality", handleQualityProfileCreate(libSvc))
@@ -288,51 +287,27 @@ func registerSettingsRoutes(g *echo.Group, cfg *config.Config, authSvc AuthServi
 	g.POST("/settings/connections/:id/test", handleConnectionsTest(notifySvc))
 }
 
-func registerSystemRoutes(g *echo.Group, cfg *config.Config, authSvc AuthService, libSvc LibraryService, tasks TaskQueueService) {
-	g.GET("/system/status", func(c echo.Context) error {
-		SetVaryHTMX(c)
-		authStatus := "ok"
-		if authSvc.IsLikelyPublicExposure(c.Request().Host, c.Request().Header.Get("X-Forwarded-For")) {
-			authStatus = "warn"
-		}
-		section := view.WorkspaceSection{
-			Eyebrow:     eyebrowSystem,
-			Heading:     "Status & Health",
-			Summary:     "Runtime diagnostics for pure-Go SQLite WAL storage, AES-256-GCM encryption, and authentication posture.",
-			StatusLabel: "Healthy",
-			Checks: []view.StatusCheck{
-				{Label: "SQLite Engine", Value: "modernc.org/sqlite (WAL)", Status: "ok"},
-				{Label: "Credential Cipher", Value: "AES-256-GCM (master.key)", Status: "ok"},
-				{Label: "Authentication", Value: string(cfg.Auth.Method), Status: authStatus},
-			},
-		}
-		if IsHTMXPartial(c.Request()) {
-			return Render(c, http.StatusOK, pages.WorkspaceFragment(section))
-		}
-		meta := buildPageMeta(c, authSvc, libSvc, "System — Status", "system", jsonKeyStatus)
-		return Render(c, http.StatusOK, pages.WorkspacePage(meta, section))
-	})
-
+func registerSystemRoutes(g *echo.Group, authSvc AuthService, libSvc LibraryService, tasks TaskQueueService, sysSvc SystemOpsService) {
+	g.GET("/system/status", handleSystemStatusGet(authSvc, libSvc, sysSvc))
 	g.GET("/system/tasks", handleSystemTasksGet(authSvc, libSvc, tasks))
 	g.POST("/system/tasks/run", handleSystemTaskRunNow(tasks))
-	registerWorkspaceRoute(g, authSvc, libSvc, "/system/backup", "System — Backup", "system", "backup", view.WorkspaceSection{
-		Eyebrow:   eyebrowSystem,
-		Heading:   "Backups",
-		Summary:   "Zero-lock SQLite VACUUM INTO snapshots and restore controls.",
-		Milestone: "M6",
-	})
-	registerWorkspaceRoute(g, authSvc, libSvc, "/system/logs", "System — Logs", "system", "logs", view.WorkspaceSection{
-		Eyebrow:   eyebrowSystem,
-		Heading:   "Logs",
-		Summary:   "Structured secret-redacted application log viewer.",
-		Milestone: "M6",
-	})
+	g.GET("/system/backup", handleSystemBackupGet(authSvc, libSvc, sysSvc))
+	g.POST("/system/backup/now", handleSystemBackupNow(sysSvc))
+	g.GET("/system/backup/:name/download", handleSystemBackupDownload(sysSvc))
+	g.POST("/system/backup/:name/restore", handleSystemBackupRestore(sysSvc))
+	g.POST("/system/backup/:name/delete", handleSystemBackupDelete(sysSvc))
+	g.GET("/system/logs", handleSystemLogsGet(authSvc, libSvc, sysSvc))
+	g.GET("/system/logs/download", handleSystemLogsDownload(sysSvc))
 }
 
 func buildPageMeta(c echo.Context, authSvc AuthService, libSvc LibraryService, title, activeNav, activeSub string) view.PageMeta {
-	exposed := authSvc.IsLikelyPublicExposure(c.Request().Host, c.Request().Header.Get("X-Forwarded-For"))
+	reqHost := c.Request().Host
+	xff := c.Request().Header.Get("X-Forwarded-For")
+	exposed := authSvc.IsLikelyPublicExposure(reqHost, xff)
 	healthIssues := 0
-	if exposed {
+	if sysSvc, ok := c.Get(sysOpsContextKey).(SystemOpsService); ok && sysSvc != nil {
+		healthIssues = sysSvc.CountHealthIssues(c.Request().Context(), authSvc, reqHost, xff)
+	} else if exposed {
 		healthIssues = 1
 	}
 
@@ -366,6 +341,25 @@ func buildPageMeta(c echo.Context, authSvc AuthService, libSvc LibraryService, t
 			QueueCount:   queueCount,
 			HealthIssues: healthIssues,
 		},
+	}
+}
+
+func filterNoisyAccessLogs(c echo.Context) bool {
+	// Always log 4xx/5xx responses regardless of route.
+	if c.Response().Status >= http.StatusBadRequest {
+		return true
+	}
+	if c.Request().Method != http.MethodGet {
+		return true
+	}
+	p := c.Request().URL.Path
+	switch {
+	case p == "/healthz", p == "/readyz", p == "/system/logs", strings.HasSuffix(p, "/chapters-poll"):
+		return false
+	case IsHTMXPartial(c.Request()) && (p == "/activity/queue" || p == "/system/tasks"):
+		return false
+	default:
+		return true
 	}
 }
 

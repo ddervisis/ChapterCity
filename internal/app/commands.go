@@ -14,9 +14,10 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/jobs"
 	"github.com/ddervisis/ChapterCity/internal/library"
 	"github.com/ddervisis/ChapterCity/internal/notify"
+	"github.com/ddervisis/ChapterCity/internal/sysops"
 )
 
-func registerCommandHandlers(q *jobs.Queue, store *db.Store, libSvc *library.Service, acqSvc *acquisition.Service, notifier notify.Dispatcher) {
+func registerCommandHandlers(q *jobs.Queue, store *db.Store, libSvc *library.Service, acqSvc *acquisition.Service, sysSvc *sysops.Service, notifier notify.Dispatcher) {
 	q.Register(command.NameCheckHealth, func(ctx context.Context, _ *ent.Command) (string, error) {
 		if err := store.HealthCheck(ctx); err != nil {
 			if notifier != nil {
@@ -27,7 +28,7 @@ func registerCommandHandlers(q *jobs.Queue, store *db.Store, libSvc *library.Ser
 			}
 			return "", err
 		}
-		return "SQLite WAL and services healthy.", nil
+		return "Database and services healthy.", nil
 	})
 
 	q.Register(command.NameHousekeeping, func(ctx context.Context, _ *ent.Command) (string, error) {
@@ -61,8 +62,15 @@ func registerCommandHandlers(q *jobs.Queue, store *db.Store, libSvc *library.Ser
 			res.IndexersPolled, res.SeriesChecked, res.ReleasesGrabbed), nil
 	})
 
-	q.Register(command.NameBackupDatabase, func(_ context.Context, _ *ent.Command) (string, error) {
-		return "Scheduled backup slot completed (full VACUUM INTO ZIP pipeline arrives in M6).", nil
+	q.Register(command.NameBackupDatabase, func(ctx context.Context, _ *ent.Command) (string, error) {
+		if sysSvc == nil {
+			return "Backup service unavailable.", nil
+		}
+		info, err := sysSvc.CreateBackup(ctx, "scheduled")
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Scheduled backup created: %s (%d bytes).", info.Name, info.SizeBytes), nil
 	})
 }
 

@@ -66,7 +66,7 @@ templ TableOptionsList(prefs view.TablePrefsView) {
 					<input type="checkbox" name="visible_cols" value={ col.Key } checked?={ col.Visible }/>
 					<span>{ col.Label }</span>
 				</label>
-				<span class="flex items-center gap-1">
+				<span class="flex items-center gap-0.5">
 					<button
 						type="submit"
 						name="move"
@@ -75,10 +75,11 @@ templ TableOptionsList(prefs view.TablePrefsView) {
 						hx-target={ "#table-options-list-" + prefs.TableKey }
 						hx-swap="outerHTML"
 						disabled?={ col.IsFirstMovable }
-						class="cap min-h-7 bg-paper-soft px-2 text-[10px] text-ink disabled:opacity-40"
+						class="icon-action"
+						title={ "Move " + col.Label + " up" }
 						aria-label={ "Move " + col.Label + " up" }
 					>
-						Up
+						<svg class="size-4" aria-hidden="true"><use href="/static/icons.svg#arrow-up"></use></svg>
 					</button>
 					<button
 						type="submit"
@@ -88,10 +89,11 @@ templ TableOptionsList(prefs view.TablePrefsView) {
 						hx-target={ "#table-options-list-" + prefs.TableKey }
 						hx-swap="outerHTML"
 						disabled?={ col.IsLastMovable }
-						class="cap min-h-7 bg-paper-soft px-2 text-[10px] text-ink disabled:opacity-40"
+						class="icon-action"
+						title={ "Move " + col.Label + " down" }
 						aria-label={ "Move " + col.Label + " down" }
 					>
-						Down
+						<svg class="size-4" aria-hidden="true"><use href="/static/icons.svg#arrow-down"></use></svg>
 					</button>
 				</span>
 			</div>

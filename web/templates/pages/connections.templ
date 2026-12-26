@@ -12,22 +12,25 @@ templ ConnectionsPage(meta view.PageMeta, data view.ConnectionsPageView) {
 			<div class="surface flex flex-wrap items-center justify-between gap-4 rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
 				<div>
 					<p class="eyebrow text-ink">Settings</p>
-					<h1 class="mt-1 font-display text-3xl font-black text-ink">Connections</h1>
+					<h1 class="mt-1 font-display text-3xl font-black text-ink">Connect</h1>
 					<p class="mt-1 text-sm font-semibold text-ink-soft">
-						Trigger Komga or Kavita library scans on import, and send Discord, Ntfy, or JSON webhook alerts. All credentials are encrypted with AES-256-GCM at rest.
+						Trigger Komga or Kavita library scans on import, and send Discord, Ntfy, or JSON webhook alerts. All credentials are stored encrypted.
 					</p>
 				</div>
-				<button type="button" popovertarget="add-connection-dialog" class="cap min-h-10 bg-leaf px-4 text-xs text-ink">
+				<button type="button" popovertarget="add-connection-picker" class="cap min-h-10 bg-leaf px-4 text-xs text-ink">
 					+ Add Connection
 				</button>
 			</div>
 			<div class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
 				if len(data.Connections) == 0 {
-					<div class="rounded-xl border-2 border-dashed border-line bg-paper p-8 text-center">
+					<div class="flex flex-col items-center gap-3 rounded-xl border-2 border-dashed border-line bg-paper p-8 text-center">
 						<p class="font-display text-lg font-black text-ink">No connections configured yet</p>
-						<p class="mt-1 text-xs font-semibold text-muted">
-							Add Komga or Kavita to scan new CBZs immediately after import, or add Discord/Ntfy/Webhook for grab and upgrade alerts.
+						<p class="max-w-md text-xs font-semibold text-muted">
+							Add Komga or Kavita to scan new CBZs immediately after import, or add Discord, Ntfy, or a Webhook for grab and upgrade alerts.
 						</p>
+						<button type="button" popovertarget="add-connection-picker" class="cap mt-1 min-h-9 bg-leaf px-4 text-xs text-ink">
+							+ Add Connection
+						</button>
 					</div>
 				} else {
 					<div class="overflow-x-auto rounded-xl border-2 border-ink bg-paper">
@@ -97,50 +100,142 @@ templ ConnectionsPage(meta view.PageMeta, data view.ConnectionsPageView) {
 					</div>
 				}
 			</div>
-			@connectionModal("add-connection-dialog", "Add Connection", "/settings/connections", view.ConnectionRowView{
+			@addConnectionPickerDialog()
+			@connectionModal("add-conn-komga", "Add Komga", "/settings/connections", view.ConnectionRowView{
 				Kind:      "komga",
 				Enabled:   true,
 				OnImport:  true,
 				OnUpgrade: true,
-			}, false)
+			}, false, "add-connection-picker")
+			@connectionModal("add-conn-kavita", "Add Kavita", "/settings/connections", view.ConnectionRowView{
+				Kind:      "kavita",
+				Enabled:   true,
+				OnImport:  true,
+				OnUpgrade: true,
+			}, false, "add-connection-picker")
+			@connectionModal("add-conn-discord", "Add Discord Webhook", "/settings/connections", view.ConnectionRowView{
+				Kind:          "discord",
+				Enabled:       true,
+				OnGrab:        true,
+				OnImport:      true,
+				OnUpgrade:     true,
+				OnHealthIssue: true,
+			}, false, "add-connection-picker")
+			@connectionModal("add-conn-ntfy", "Add Ntfy", "/settings/connections", view.ConnectionRowView{
+				Kind:          "ntfy",
+				Enabled:       true,
+				OnImport:      true,
+				OnUpgrade:     true,
+				OnHealthIssue: true,
+			}, false, "add-connection-picker")
+			@connectionModal("add-conn-webhook", "Add Generic Webhook", "/settings/connections", view.ConnectionRowView{
+				Kind:          "webhook",
+				Enabled:       true,
+				OnImport:      true,
+				OnUpgrade:     true,
+				OnHealthIssue: true,
+			}, false, "add-connection-picker")
 			for _, cn := range data.Connections {
-				@connectionModal("edit-conn-"+cn.ID, "Edit "+cn.Name, "/settings/connections/"+cn.ID+"/edit", cn, true)
+				@connectionModal("edit-conn-"+cn.ID, "Edit — "+cn.Name, "/settings/connections/"+cn.ID+"/edit", cn, true, "")
 			}
 		</section>
 	}
 }
 
-templ connectionModal(id, title, action string, cn view.ConnectionRowView, isEdit bool) {
+templ addConnectionPickerDialog() {
+	<div
+		id="add-connection-picker"
+		popover="auto"
+		class="site-dialog type-picker-dialog surface w-[min(42rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg"
+		role="dialog"
+		aria-label="Choose Connection Type"
+	>
+		<div class="flex items-center justify-between gap-2 border-b-2 border-line pb-3">
+			<div>
+				<p class="eyebrow text-ink">Connections</p>
+				<h2 class="font-display text-xl font-black text-ink">Add Connection</h2>
+			</div>
+			<button type="button" popovertarget="add-connection-picker" popovertargetaction="hide" class="cap min-h-8 bg-paper px-3 text-xs text-ink">Close</button>
+		</div>
+		<p class="mt-3 text-xs font-semibold text-muted">Choose a reader server or notification channel.</p>
+		<div class="mt-4 flex flex-col gap-5">
+			<div>
+				<h3 class="border-b border-line pb-1.5 font-display text-xs font-black tracking-wide text-muted uppercase">Library Servers</h3>
+				<div class="mt-2.5 grid gap-3 sm:grid-cols-2">
+					<button
+						type="button"
+						popovertarget="add-conn-komga"
+						class="cap-card surface cursor-pointer items-start gap-1 bg-paper p-4 text-left hover:bg-butter-soft"
+					>
+						<span class="font-display text-base font-black text-ink">Komga</span>
+						<span class="text-xs font-semibold text-muted">Trigger Komga library scans immediately after importing or upgrading chapters.</span>
+					</button>
+					<button
+						type="button"
+						popovertarget="add-conn-kavita"
+						class="cap-card surface cursor-pointer items-start gap-1 bg-paper p-4 text-left hover:bg-butter-soft"
+					>
+						<span class="font-display text-base font-black text-ink">Kavita</span>
+						<span class="text-xs font-semibold text-muted">Trigger Kavita library scans immediately after importing or upgrading chapters.</span>
+					</button>
+				</div>
+			</div>
+			<div>
+				<h3 class="border-b border-line pb-1.5 font-display text-xs font-black tracking-wide text-muted uppercase">Notifications</h3>
+				<div class="mt-2.5 grid gap-3 sm:grid-cols-2">
+					<button
+						type="button"
+						popovertarget="add-conn-discord"
+						class="cap-card surface cursor-pointer items-start gap-1 bg-paper p-4 text-left hover:bg-butter-soft"
+					>
+						<span class="font-display text-base font-black text-ink">Discord</span>
+						<span class="text-xs font-semibold text-muted">Send rich embed notifications to a Discord channel via webhook.</span>
+					</button>
+					<button
+						type="button"
+						popovertarget="add-conn-ntfy"
+						class="cap-card surface cursor-pointer items-start gap-1 bg-paper p-4 text-left hover:bg-butter-soft"
+					>
+						<span class="font-display text-base font-black text-ink">Ntfy</span>
+						<span class="text-xs font-semibold text-muted">Send push notifications to a self-hosted or public Ntfy server.</span>
+					</button>
+					<button
+						type="button"
+						popovertarget="add-conn-webhook"
+						class="cap-card surface cursor-pointer items-start gap-1 bg-paper p-4 text-left hover:bg-butter-soft"
+					>
+						<span class="font-display text-base font-black text-ink">Generic Webhook</span>
+						<span class="text-xs font-semibold text-muted">POST JSON event payloads to any custom endpoint or automation service.</span>
+					</button>
+				</div>
+			</div>
+		</div>
+	</div>
+}
+
+templ connectionModal(id, title, action string, cn view.ConnectionRowView, isEdit bool, backTarget string) {
 	<div
 		id={ id }
 		popover="auto"
-		class="site-dialog surface w-full max-w-lg rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg"
+		class={ "site-dialog surface w-[min(36rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg", templ.KV("type-form-dialog", backTarget != "") }
 		role="dialog"
 		aria-label={ title }
 	>
 		<div class="flex items-center justify-between gap-2 border-b-2 border-line pb-3">
-			<h2 class="font-display text-xl font-black text-ink">{ title }</h2>
-			<button type="button" popovertarget={ id } popovertargetaction="hide" class="cap min-h-8 bg-paper px-3 text-xs text-ink">Close</button>
+			<div>
+				<p class="eyebrow text-ink">{ connectionKindEyebrow(cn.Kind) }</p>
+				<h2 class="font-display text-xl font-black text-ink">{ title }</h2>
+			</div>
+			<button type="button" popovertarget={ closeAllTarget(id, backTarget) } popovertargetaction="hide" class="cap min-h-8 bg-paper px-3 text-xs text-ink">Close</button>
 		</div>
-		<form method="post" action={ templ.SafeURL(action) } class="mt-4 flex flex-col gap-3">
-			<div class="grid gap-3 sm:grid-cols-2">
-				<div class="flex flex-col gap-1">
-					<label class="text-[11px] font-extrabold text-muted uppercase">Name</label>
-					<input type="text" name="name" required value={ cn.Name } placeholder="e.g. Home Komga" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
-				</div>
-				<div class="flex flex-col gap-1">
-					<label class="text-[11px] font-extrabold text-muted uppercase">Kind</label>
-					<select name="kind" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
-						<option value="komga" selected?={ cn.Kind == "komga" }>Komga (Library Scan)</option>
-						<option value="kavita" selected?={ cn.Kind == "kavita" }>Kavita (Library Scan)</option>
-						<option value="discord" selected?={ cn.Kind == "discord" }>Discord Webhook</option>
-						<option value="ntfy" selected?={ cn.Kind == "ntfy" }>Ntfy Push</option>
-						<option value="webhook" selected?={ cn.Kind == "webhook" }>Generic JSON Webhook</option>
-					</select>
-				</div>
+		<form method="post" action={ templ.SafeURL(action) } class="mt-4 flex flex-col gap-3.5">
+			<input type="hidden" name="kind" value={ cn.Kind }/>
+			<div class="flex flex-col gap-1">
+				<label class="font-display text-xs font-extrabold text-ink uppercase">Name</label>
+				<input type="text" name="name" required value={ cn.Name } placeholder={ connectionNamePlaceholder(cn.Kind) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
 			</div>
 			<div class="flex flex-col gap-1">
-				<label class="text-[11px] font-extrabold text-muted uppercase">Base / Webhook URL</label>
+				<label class="font-display text-xs font-extrabold text-ink uppercase">{ connectionURLLabel(cn.Kind) }</label>
 				<input
 					type="url"
 					name="url"
@@ -149,46 +244,220 @@ templ connectionModal(id, title, action string, cn view.ConnectionRowView, isEdi
 					placeholder={ connectionURLPlaceholder(cn, isEdit) }
 					class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"
 				/>
+				<p class="text-[11px] font-semibold text-muted">{ connectionURLHint(cn.Kind, isEdit) }</p>
 			</div>
-			<div class="grid gap-3 sm:grid-cols-2">
+			if cn.Kind == "komga" {
 				<div class="flex flex-col gap-1">
-					<label class="text-[11px] font-extrabold text-muted uppercase">Library ID (Komga / Kavita, optional)</label>
-					<input type="text" name="library_id" value={ cn.LibraryID } placeholder="Leave blank to scan all" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+					<label class="font-display text-xs font-extrabold text-ink uppercase">Library ID (Optional)</label>
+					<input type="text" name="library_id" value={ cn.LibraryID } placeholder="Leave blank to scan all libraries" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+					<p class="text-[11px] font-semibold text-muted">Target one specific Komga library, or leave blank to scan all.</p>
 				</div>
-				<div class="flex flex-col gap-1">
-					<label class="text-[11px] font-extrabold text-muted uppercase">Topic (Ntfy only)</label>
-					<input type="text" name="topic" value={ cn.Topic } placeholder="chaptercity" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+				<div class="grid gap-3 sm:grid-cols-2">
+					<div class="flex flex-col gap-1">
+						<label class="font-display text-xs font-extrabold text-ink uppercase">Username (Optional)</label>
+						<input type="text" name="username" value={ cn.Username } placeholder="Leave blank for API key" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-semibold text-ink"/>
+						<p class="text-[11px] font-semibold text-muted">Only needed if signing in with email + password.</p>
+					</div>
+					<div class="flex flex-col gap-1">
+						<label class="font-display text-xs font-extrabold text-ink uppercase">
+							API Key / Password
+							if isEdit && cn.HasSecret {
+								<span class="text-leaf-deep">(saved)</span>
+							}
+						</label>
+						<input type="password" name="secret" autocomplete="new-password" placeholder={ connectionSecretPlaceholder(isEdit, cn.HasSecret, "Komga API key or password") } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+						<p class="text-[11px] font-semibold text-muted">Sent as X-API-Key (or Basic password when Username is set).</p>
+					</div>
 				</div>
-			</div>
-			<div class="grid gap-3 sm:grid-cols-2">
-				<div class="flex flex-col gap-1">
-					<label class="text-[11px] font-extrabold text-muted uppercase">Username (optional Basic auth)</label>
-					<input type="text" name="username" value={ cn.Username } placeholder="Optional" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-semibold text-ink"/>
+			} else if cn.Kind == "kavita" {
+				<div class="grid gap-3 sm:grid-cols-2">
+					<div class="flex flex-col gap-1">
+						<label class="font-display text-xs font-extrabold text-ink uppercase">Library ID (Optional)</label>
+						<input type="text" name="library_id" value={ cn.LibraryID } placeholder="Leave blank to scan all" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+						<p class="text-[11px] font-semibold text-muted">Target one Kavita library, or leave blank to scan all.</p>
+					</div>
+					<div class="flex flex-col gap-1">
+						<label class="font-display text-xs font-extrabold text-ink uppercase">
+							API Key
+							if isEdit && cn.HasSecret {
+								<span class="text-leaf-deep">(saved)</span>
+							}
+						</label>
+						<input type="password" name="secret" autocomplete="new-password" required?={ !isEdit } placeholder={ connectionSecretPlaceholder(isEdit, cn.HasSecret, "Kavita OPDS / API key") } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+						<p class="text-[11px] font-semibold text-muted">Found in Kavita User Settings → 3rd Party Clients. Stored encrypted.</p>
+					</div>
 				</div>
+			} else if cn.Kind == "ntfy" {
 				<div class="flex flex-col gap-1">
-					<label class="text-[11px] font-extrabold text-muted uppercase">
-						API Key / Token / Password
+					<label class="font-display text-xs font-extrabold text-ink uppercase">Topic</label>
+					<input type="text" name="topic" required value={ cn.Topic } placeholder="chaptercity" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+					<p class="text-[11px] font-semibold text-muted">Ntfy topic name to publish notifications to.</p>
+				</div>
+				<div class="grid gap-3 sm:grid-cols-2">
+					<div class="flex flex-col gap-1">
+						<label class="font-display text-xs font-extrabold text-ink uppercase">Username (Optional)</label>
+						<input type="text" name="username" value={ cn.Username } placeholder="Optional" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-semibold text-ink"/>
+						<p class="text-[11px] font-semibold text-muted">Only needed for Basic auth; leave blank for Bearer token.</p>
+					</div>
+					<div class="flex flex-col gap-1">
+						<label class="font-display text-xs font-extrabold text-ink uppercase">
+							Access Token / Password (Optional)
+							if isEdit && cn.HasSecret {
+								<span class="text-leaf-deep">(saved)</span>
+							}
+						</label>
+						<input type="password" name="secret" autocomplete="new-password" placeholder={ connectionSecretPlaceholder(isEdit, cn.HasSecret, "Optional tk_... token") } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+						<p class="text-[11px] font-semibold text-muted">Stored encrypted. Leave blank if the topic is open.</p>
+					</div>
+				</div>
+			} else if cn.Kind == "webhook" {
+				<div class="flex flex-col gap-1">
+					<label class="font-display text-xs font-extrabold text-ink uppercase">
+						Bearer Token (Optional)
 						if isEdit && cn.HasSecret {
 							<span class="text-leaf-deep">(saved)</span>
 						}
 					</label>
-					<input type="password" name="secret" autocomplete="new-password" placeholder={ connectionSecretPlaceholder(isEdit, cn.HasSecret) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+					<input type="password" name="secret" autocomplete="new-password" placeholder={ connectionSecretPlaceholder(isEdit, cn.HasSecret, "Optional Bearer token") } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+					<p class="text-[11px] font-semibold text-muted">Sent in the <code class="rounded bg-paper-soft px-1 font-mono">Authorization: Bearer</code> header if configured.</p>
 				</div>
+			}
+			<div class="flex flex-col gap-2 rounded-xl border-2 border-line bg-paper p-3">
+				<p class="text-[11px] font-extrabold text-muted uppercase">Status &amp; Trigger Events</p>
+				<label class="flex cursor-pointer items-center justify-between gap-3 py-0.5">
+					<div>
+						<span class="block text-xs font-extrabold text-ink">Enabled</span>
+						<span class="block text-[11px] font-semibold text-muted">Turn off to mute this connection without deleting it.</span>
+					</div>
+					<input type="checkbox" name="enabled" value="true" checked?={ cn.Enabled } class="toggle"/>
+				</label>
+				if !isLibraryScannerKind(cn.Kind) {
+					<label class="flex cursor-pointer items-center justify-between gap-3 border-t border-line pt-2">
+						<div>
+							<span class="block text-xs font-extrabold text-ink">On Grab</span>
+							<span class="block text-[11px] font-semibold text-muted">Notify when a new chapter or volume download is queued.</span>
+						</div>
+						<input type="checkbox" name="on_grab" value="true" checked?={ cn.OnGrab } class="toggle"/>
+					</label>
+				}
+				<label class="flex cursor-pointer items-center justify-between gap-3 border-t border-line pt-2">
+					<div>
+						<span class="block text-xs font-extrabold text-ink">On Import</span>
+						<span class="block text-[11px] font-semibold text-muted">
+							if isLibraryScannerKind(cn.Kind) {
+								Scan library immediately after new files are imported.
+							} else {
+								Notify after new files are imported into a library.
+							}
+						</span>
+					</div>
+					<input type="checkbox" name="on_import" value="true" checked?={ cn.OnImport } class="toggle"/>
+				</label>
+				<label class="flex cursor-pointer items-center justify-between gap-3 border-t border-line pt-2">
+					<div>
+						<span class="block text-xs font-extrabold text-ink">On Upgrade</span>
+						<span class="block text-[11px] font-semibold text-muted">
+							if isLibraryScannerKind(cn.Kind) {
+								Scan library when an existing chapter is replaced with an upgrade.
+							} else {
+								Notify when an existing chapter is replaced with an upgrade.
+							}
+						</span>
+					</div>
+					<input type="checkbox" name="on_upgrade" value="true" checked?={ cn.OnUpgrade } class="toggle"/>
+				</label>
+				if !isLibraryScannerKind(cn.Kind) {
+					<label class="flex cursor-pointer items-center justify-between gap-3 border-t border-line pt-2">
+						<div>
+							<span class="block text-xs font-extrabold text-ink">On Health Issue</span>
+							<span class="block text-[11px] font-semibold text-muted">Alert when a health check detects a disk, indexer, or configuration issue.</span>
+						</div>
+						<input type="checkbox" name="on_health_issue" value="true" checked?={ cn.OnHealthIssue } class="toggle"/>
+					</label>
+				}
 			</div>
-			<div class="grid grid-cols-2 gap-2 rounded-xl border-2 border-line bg-paper p-3 text-xs font-extrabold text-ink sm:grid-cols-3">
-				<label class="inline-flex cursor-pointer items-center gap-2"><input type="checkbox" name="enabled" value="true" checked?={ cn.Enabled }/><span>Enabled</span></label>
-				<label class="inline-flex cursor-pointer items-center gap-2"><input type="checkbox" name="on_grab" value="true" checked?={ cn.OnGrab }/><span>On Grab</span></label>
-				<label class="inline-flex cursor-pointer items-center gap-2"><input type="checkbox" name="on_import" value="true" checked?={ cn.OnImport }/><span>On Import</span></label>
-				<label class="inline-flex cursor-pointer items-center gap-2"><input type="checkbox" name="on_upgrade" value="true" checked?={ cn.OnUpgrade }/><span>On Upgrade</span></label>
-				<label class="inline-flex cursor-pointer items-center gap-2"><input type="checkbox" name="on_health_issue" value="true" checked?={ cn.OnHealthIssue }/><span>On Health</span></label>
-			</div>
-			<div class="mt-2 flex items-center justify-end gap-2">
-				<button type="button" popovertarget={ id } popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
-				<button type="submit" class="cap min-h-9 bg-leaf px-4 text-xs text-ink">Save Connection</button>
+			<div class="mt-1 flex items-center justify-between gap-2 border-t-2 border-line pt-4">
+				<div>
+					if backTarget != "" {
+						<button type="button" popovertarget={ id } popovertargetaction="hide" class="cap min-h-9 bg-paper px-3.5 text-xs text-ink">
+							← Change Type
+						</button>
+					}
+				</div>
+				<div class="flex items-center gap-2">
+					<button type="button" popovertarget={ closeAllTarget(id, backTarget) } popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
+					<button type="submit" class="cap min-h-9 bg-leaf px-4 text-xs text-ink">Save Connection</button>
+				</div>
 			</div>
 		</form>
 	</div>
 }
+
+func isLibraryScannerKind(kind string) bool {
+	return kind == "komga" || kind == "kavita"
+}
+
+type connectionKindMeta struct {
+	eyebrow         string
+	namePlaceholder string
+	urlLabel        string
+	urlPlaceholder  string
+	urlHint         string
+}
+
+var connectionKinds = map[string]connectionKindMeta{
+	"komga": {
+		eyebrow:         "Komga · Library Server",
+		namePlaceholder: "e.g. Home Komga",
+		urlLabel:        "Server URL",
+		urlPlaceholder:  "http://komga:25600",
+		urlHint:         "Base URL of your Komga instance (e.g. http://komga:25600).",
+	},
+	"kavita": {
+		eyebrow:         "Kavita · Library Server",
+		namePlaceholder: "e.g. Home Kavita",
+		urlLabel:        "Server URL",
+		urlPlaceholder:  "http://kavita:5000",
+		urlHint:         "Base URL of your Kavita instance (e.g. http://kavita:5000).",
+	},
+	"discord": {
+		eyebrow:         "Discord · Notification",
+		namePlaceholder: "e.g. Discord Alerts",
+		urlLabel:        "Webhook URL",
+		urlPlaceholder:  "https://discord.com/api/webhooks/...",
+		urlHint:         "Full webhook URL from Discord Server Settings → Integrations. Stored encrypted.",
+	},
+	"ntfy": {
+		eyebrow:         "Ntfy · Notification",
+		namePlaceholder: "e.g. Phone Push",
+		urlLabel:        "Server URL",
+		urlPlaceholder:  "https://ntfy.sh",
+		urlHint:         "Base URL of your Ntfy server without the topic suffix (e.g. https://ntfy.sh).",
+	},
+	"webhook": {
+		eyebrow:         "Webhook · Notification",
+		namePlaceholder: "e.g. Automation Hook",
+		urlLabel:        "Webhook URL",
+		urlPlaceholder:  "http://service:8080/webhook",
+		urlHint:         "Endpoint that will receive HTTP POST requests with JSON event payloads.",
+	},
+}
+
+func getConnectionKindMeta(kind string) connectionKindMeta {
+	if m, ok := connectionKinds[kind]; ok {
+		return m
+	}
+	return connectionKindMeta{
+		eyebrow:         "Connect",
+		namePlaceholder: "Connection name",
+		urlLabel:        "Server URL",
+		urlPlaceholder:  "https://example.com",
+	}
+}
+
+func connectionKindEyebrow(kind string) string     { return getConnectionKindMeta(kind).eyebrow }
+func connectionNamePlaceholder(kind string) string { return getConnectionKindMeta(kind).namePlaceholder }
+func connectionURLLabel(kind string) string        { return getConnectionKindMeta(kind).urlLabel }
 
 func connectionURLValue(cn view.ConnectionRowView, isEdit bool) string {
 	if isEdit && cn.Kind == "discord" {
@@ -201,12 +470,19 @@ func connectionURLPlaceholder(cn view.ConnectionRowView, isEdit bool) string {
 	if isEdit && cn.Kind == "discord" {
 		return "Leave blank to keep saved encrypted webhook"
 	}
-	return "http://komga:25600 or https://discord.com/api/webhooks/..."
+	return getConnectionKindMeta(cn.Kind).urlPlaceholder
 }
 
-func connectionSecretPlaceholder(isEdit, hasSecret bool) string {
+func connectionURLHint(kind string, isEdit bool) string {
+	if isEdit && kind == "discord" {
+		return "Stored encrypted. Leave blank to keep your existing Discord webhook URL."
+	}
+	return getConnectionKindMeta(kind).urlHint
+}
+
+func connectionSecretPlaceholder(isEdit, hasSecret bool, fallback string) string {
 	if isEdit && hasSecret {
 		return "Leave blank to keep existing"
 	}
-	return "Optional API key or token"
+	return fallback
 }

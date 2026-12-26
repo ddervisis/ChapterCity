@@ -16,276 +16,371 @@ templ ProfilesPage(meta view.PageMeta, data view.ProfilesPageView) {
 				<p class="eyebrow text-ink">Settings</p>
 				<h1 class="mt-1 font-display text-3xl font-black text-ink">Quality &amp; Release Profiles</h1>
 				<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
-					Rank preferred archive tiers with zero-JS priority controls, set upgrade cutoffs, and filter scanlator groups, languages, and keywords.
+					Rank preferred quality tiers, set upgrade cutoffs, and filter release groups, languages, and keywords.
 				</p>
 			</div>
 			<div class="flex flex-col gap-4">
-				<h2 class="font-display text-2xl font-black text-ink">Quality Profiles</h2>
-				<div class="grid gap-4 lg:grid-cols-2">
-					for _, qp := range data.QualityProfiles {
-						<article class="surface flex flex-col gap-4 rounded-2xl border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
-							<div class="flex items-start justify-between gap-2">
-								<div>
-									<h3 class="font-display text-lg font-black text-ink">{ qp.Name }</h3>
-									<p class="mt-0.5 text-xs font-bold text-muted">
-										Cutoff: <span class="text-ink">{ qp.CutoffLabel }</span>
-										if qp.UpgradeAllowed {
-											· Upgrades On
-										} else {
-											· Upgrades Off
-										}
-										if qp.UpgradeVolumeOverChapters {
-											· Vol &gt; Chapters
-										}
-									</p>
-								</div>
-								<form method="post" action={ templ.SafeURL("/settings/profiles/quality/" + qp.ID + "/delete") }>
-									<button type="submit" class="cap min-h-8 bg-candy-soft px-2.5 text-xs text-danger">Delete</button>
-								</form>
-							</div>
-							<ol class="m-0 flex list-none flex-col gap-1.5 p-0">
-								for _, tier := range qp.Tiers {
-									<li class="flex items-center justify-between gap-2 rounded-xl border border-line bg-paper px-3 py-2 text-xs font-bold text-ink">
-										<span class="flex items-center gap-2">
-											if tier.Enabled {
-												<span class="inline-block size-2.5 rounded-full border border-ink bg-leaf" aria-hidden="true"></span>
-											} else {
-												<span class="inline-block size-2.5 rounded-full border border-line bg-paper-deep" aria-hidden="true"></span>
-											}
-											<span>{ tier.Label }</span>
-										</span>
-										<span class="flex items-center gap-1">
-											<form method="post" action={ templ.SafeURL("/settings/profiles/quality/" + qp.ID + "/move") }>
-												<input type="hidden" name="tier" value={ tier.Tier }/>
-												<input type="hidden" name="direction" value="up"/>
-												<button type="submit" disabled?={ tier.IsFirst } class="cap min-h-7 bg-paper-soft px-2 text-[11px] disabled:opacity-40" aria-label={ "Move " + tier.Label + " up" }>Up</button>
-											</form>
-											<form method="post" action={ templ.SafeURL("/settings/profiles/quality/" + qp.ID + "/move") }>
-												<input type="hidden" name="tier" value={ tier.Tier }/>
-												<input type="hidden" name="direction" value="down"/>
-												<button type="submit" disabled?={ tier.IsLast } class="cap min-h-7 bg-paper-soft px-2 text-[11px] disabled:opacity-40" aria-label={ "Move " + tier.Label + " down" }>Down</button>
-											</form>
-										</span>
-									</li>
-								}
-							</ol>
-							<details class="border-t border-line pt-3">
-								<summary class="cap inline-flex min-h-8 cursor-pointer list-none bg-paper px-3 text-xs text-ink select-none">Edit Settings &amp; Tiers</summary>
-								<form method="post" action={ templ.SafeURL("/settings/profiles/quality/" + qp.ID) } class="mt-3 flex flex-col gap-3 rounded-xl border-2 border-line bg-paper p-3 text-xs">
-									<input name="name" type="text" required value={ qp.Name } aria-label="Quality profile name" class="h-9 rounded-lg border-2 border-ink bg-paper-soft px-2.5 font-bold text-ink"/>
-									<select name="cutoff_tier" aria-label="Upgrade cutoff tier" class="select-chevron h-9 rounded-lg border-2 border-ink bg-paper-soft px-2.5 font-bold text-ink">
-										for _, opt := range data.AllTiers {
-											<option value={ opt.ID } selected?={ opt.ID == qp.CutoffTier }>{ opt.Label }</option>
-										}
-									</select>
-									<div class="flex flex-wrap gap-3 font-bold text-ink">
-										<label class="inline-flex cursor-pointer items-center gap-1.5">
-											<input type="checkbox" name="upgrade_allowed" value="true" checked?={ qp.UpgradeAllowed }/>
-											<span>Allow upgrades</span>
-										</label>
-										<label class="inline-flex cursor-pointer items-center gap-1.5">
-											<input type="checkbox" name="upgrade_volume_over_chapters" value="true" checked?={ qp.UpgradeVolumeOverChapters }/>
-											<span>Vol &gt; Chapters</span>
-										</label>
-									</div>
-									<div class="flex flex-wrap gap-2">
-										for _, tier := range qp.Tiers {
-											<input type="hidden" name="tier_order" value={ tier.Tier }/>
-											<label class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-paper-soft px-2 py-1 font-bold text-ink">
-												<input type="checkbox" name="enabled_tiers" value={ tier.Tier } checked?={ tier.Enabled }/>
-												<span>{ tier.Label }</span>
-											</label>
-										}
-									</div>
-									<button type="submit" class="cap min-h-9 bg-leaf px-3 text-xs text-ink">Save Quality Profile</button>
-								</form>
-							</details>
-						</article>
-					}
+				<div class="flex flex-wrap items-center justify-between gap-3">
+					<h2 class="font-display text-2xl font-black text-ink">Quality Profiles</h2>
+					<button type="button" popovertarget="add-quality-profile-dialog" class="cap min-h-9 bg-leaf px-4 text-xs text-ink">
+						+ Add Quality Profile
+					</button>
 				</div>
-				<section class="surface rounded-2xl border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
-					<h3 class="font-display text-lg font-black text-ink">Add Quality Profile</h3>
-					<form method="post" action="/settings/profiles/quality" class="mt-3 grid gap-4 md:grid-cols-2">
-						<div class="flex flex-col gap-1.5">
-							<label class="font-display text-xs font-extrabold text-ink uppercase" for="qp-name">Profile Name</label>
-							<input id="qp-name" name="name" type="text" required placeholder="Webtoon Direct Only" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-sm font-semibold text-ink"/>
-						</div>
-						<div class="flex flex-col gap-1.5">
-							<label class="font-display text-xs font-extrabold text-ink uppercase" for="qp-cutoff">Upgrade Cutoff Tier</label>
-							<select id="qp-cutoff" name="cutoff_tier" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-sm font-semibold text-ink">
-								for _, opt := range data.AllTiers {
-									<option value={ opt.ID }>{ opt.Label }</option>
-								}
-							</select>
-						</div>
-						<div class="flex flex-wrap gap-6 md:col-span-2">
-							<label class="inline-flex cursor-pointer items-center gap-2 text-sm font-bold text-ink">
-								<input type="checkbox" name="upgrade_allowed" value="true" checked class="toggle"/>
-								<span>Allow upgrades until cutoff</span>
-							</label>
-							<label class="inline-flex cursor-pointer items-center gap-2 text-sm font-bold text-ink">
-								<input type="checkbox" name="upgrade_volume_over_chapters" value="true" checked class="toggle"/>
-								<span>Upgrade single chapters with Volume packs</span>
-							</label>
-						</div>
-						<fieldset class="md:col-span-2">
-							<legend class="mb-2 font-display text-xs font-extrabold text-ink uppercase">Enabled Quality Tiers</legend>
-							<div class="flex flex-wrap gap-3">
-								for _, opt := range data.AllTiers {
-									<label class="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-line bg-paper px-3 py-1.5 text-xs font-bold text-ink">
-										<input type="checkbox" name="enabled_tiers" value={ opt.ID } checked?={ !strings.HasPrefix(opt.ID, "raw_") }/>
-										<span>{ opt.Label }</span>
-									</label>
-								}
-							</div>
-						</fieldset>
-						<div class="md:col-span-2">
-							<button type="submit" class="cap min-h-10 bg-leaf px-5 text-sm text-ink">Create Quality Profile</button>
-						</div>
-					</form>
-				</section>
+				if len(data.QualityProfiles) > 0 {
+					<div class="grid gap-4 lg:grid-cols-2">
+						for _, qp := range data.QualityProfiles {
+							<article class="surface flex flex-col justify-between gap-4 rounded-2xl border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
+								<div class="flex flex-col gap-4">
+									<div class="flex items-start justify-between gap-2">
+										<div>
+											<h3 class="font-display text-lg font-black text-ink">{ qp.Name }</h3>
+											<p class="mt-0.5 text-xs font-bold text-muted">
+												Cutoff: <span class="text-ink">{ qp.CutoffLabel }</span>
+												if qp.UpgradeAllowed {
+													· Upgrades Enabled
+												} else {
+													· Upgrades Disabled
+												}
+												if qp.UpgradeVolumeOverChapters {
+													· Prefer Volume Packs
+												}
+											</p>
+										</div>
+									</div>
+									<ol class="m-0 flex list-none flex-col gap-1.5 p-0">
+										for _, tier := range qp.Tiers {
+											<li class="flex items-center justify-between gap-2 rounded-xl border border-line bg-paper px-3 py-2 text-xs font-bold text-ink">
+												<span class="flex items-center gap-2">
+													if tier.Enabled {
+														<span class="inline-block size-2.5 rounded-full border border-ink bg-leaf" aria-hidden="true"></span>
+													} else {
+														<span class="inline-block size-2.5 rounded-full border border-line bg-paper-deep" aria-hidden="true"></span>
+													}
+													<span>{ tier.Label }</span>
+												</span>
+												<span class="flex items-center gap-0.5">
+													<form method="post" action={ templ.SafeURL("/settings/profiles/quality/" + qp.ID + "/move") } class="inline-flex">
+														<input type="hidden" name="tier" value={ tier.Tier }/>
+														<input type="hidden" name="direction" value="up"/>
+														<button
+															type="submit"
+															disabled?={ tier.IsFirst }
+															class="icon-action"
+															title={ "Move " + tier.Label + " up" }
+															aria-label={ "Move " + tier.Label + " up" }
+														>
+															<svg class="size-4" aria-hidden="true"><use href="/static/icons.svg#arrow-up"></use></svg>
+														</button>
+													</form>
+													<form method="post" action={ templ.SafeURL("/settings/profiles/quality/" + qp.ID + "/move") } class="inline-flex">
+														<input type="hidden" name="tier" value={ tier.Tier }/>
+														<input type="hidden" name="direction" value="down"/>
+														<button
+															type="submit"
+															disabled?={ tier.IsLast }
+															class="icon-action"
+															title={ "Move " + tier.Label + " down" }
+															aria-label={ "Move " + tier.Label + " down" }
+														>
+															<svg class="size-4" aria-hidden="true"><use href="/static/icons.svg#arrow-down"></use></svg>
+														</button>
+													</form>
+												</span>
+											</li>
+										}
+									</ol>
+								</div>
+								<div class="flex items-center justify-between gap-2 border-t border-line pt-3">
+									<button type="button" popovertarget={ "edit-qp-" + qp.ID } class="cap min-h-8 bg-paper px-3.5 text-xs text-ink hover:bg-butter-soft">
+										Edit Profile
+									</button>
+									<form method="post" action={ templ.SafeURL("/settings/profiles/quality/" + qp.ID + "/delete") }>
+										<button type="submit" class="cap min-h-8 bg-candy-soft px-3 text-xs text-danger">Delete</button>
+									</form>
+								</div>
+							</article>
+							@qualityProfileFormModal("edit-qp-"+qp.ID, "Edit — "+qp.Name, "/settings/profiles/quality/"+qp.ID, qp, data, true)
+						}
+					</div>
+				} else {
+					<div class="surface flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-line bg-paper-soft p-8 text-center">
+						<p class="font-display text-lg font-black text-ink">No quality profiles configured yet</p>
+						<p class="max-w-md text-xs font-semibold text-muted">Create a quality profile to define accepted release formats and upgrade cutoffs.</p>
+						<button type="button" popovertarget="add-quality-profile-dialog" class="cap mt-1 min-h-9 bg-leaf px-4 text-xs text-ink">
+							+ Add Quality Profile
+						</button>
+					</div>
+				}
 			</div>
 			<div class="flex flex-col gap-4">
-				<h2 class="font-display text-2xl font-black text-ink">Release Profiles</h2>
-				<div class="grid gap-4 lg:grid-cols-2">
-					for _, rp := range data.ReleaseProfiles {
-						<article class="surface flex flex-col gap-3 rounded-2xl border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
-							<div class="flex items-start justify-between gap-2">
-								<div>
-									<h3 class="font-display text-lg font-black text-ink">{ rp.Name }</h3>
-									<p class="text-xs font-bold text-muted">Protocol preference: <span class="text-ink uppercase">{ rp.PreferProtocol }</span></p>
-								</div>
-								<form method="post" action={ templ.SafeURL("/settings/profiles/release/" + rp.ID + "/delete") }>
-									<button type="submit" class="cap min-h-8 bg-candy-soft px-2.5 text-xs text-danger">Delete</button>
-								</form>
-							</div>
-							<dl class="grid gap-2 text-xs">
-								<div>
-									<dt class="font-extrabold text-muted uppercase">Languages</dt>
-									<dd class="mt-0.5 font-bold text-ink">
-										if len(rp.PreferredLanguages) > 0 {
-											{ strings.Join(rp.PreferredLanguages, ", ") }
-										} else {
-											Any
-										}
-									</dd>
-								</div>
-								if len(rp.PreferredGroups) > 0 {
-									<div>
-										<dt class="font-extrabold text-muted uppercase">Preferred Groups</dt>
-										<dd class="mt-0.5 font-bold text-ink">{ strings.Join(rp.PreferredGroups, ", ") }</dd>
-									</div>
-								}
-								if len(rp.IgnoredGroups) > 0 {
-									<div>
-										<dt class="font-extrabold text-muted uppercase">Ignored Groups</dt>
-										<dd class="mt-0.5 font-bold text-danger">{ strings.Join(rp.IgnoredGroups, ", ") }</dd>
-									</div>
-								}
-								if len(rp.MustContain) > 0 {
-									<div>
-										<dt class="font-extrabold text-muted uppercase">Must Contain</dt>
-										<dd class="mt-0.5 font-bold text-ink">{ strings.Join(rp.MustContain, ", ") }</dd>
-									</div>
-								}
-								if len(rp.MustNotContain) > 0 {
-									<div>
-										<dt class="font-extrabold text-muted uppercase">Must Not Contain</dt>
-										<dd class="mt-0.5 font-bold text-danger">{ strings.Join(rp.MustNotContain, ", ") }</dd>
-									</div>
-								}
-								if rp.MinSizeMB > 0 || rp.MaxSizeMB > 0 {
-									<div>
-										<dt class="font-extrabold text-muted uppercase">Size Limits</dt>
-										<dd class="mt-0.5 font-bold tabular-nums text-ink">
-											if rp.MinSizeMB > 0 {
-												Min { fmt.Sprintf("%d MiB", rp.MinSizeMB) }
-											}
-											if rp.MinSizeMB > 0 && rp.MaxSizeMB > 0 {
-												·
-											}
-											if rp.MaxSizeMB > 0 {
-												Max { fmt.Sprintf("%d MiB", rp.MaxSizeMB) }
-											}
-										</dd>
-									</div>
-								}
-							</dl>
-							<details class="border-t border-line pt-3">
-								<summary class="cap inline-flex min-h-8 cursor-pointer list-none bg-paper px-3 text-xs text-ink select-none">Edit Rules</summary>
-								<form method="post" action={ templ.SafeURL("/settings/profiles/release/" + rp.ID) } class="mt-3 flex flex-col gap-2.5 rounded-xl border-2 border-line bg-paper p-3 text-xs">
-									<input name="name" type="text" required value={ rp.Name } aria-label="Release profile name" class="h-9 rounded-lg border-2 border-ink bg-paper-soft px-2.5 font-bold text-ink"/>
-									<select name="prefer_protocol" aria-label="Preferred protocol" class="select-chevron h-9 rounded-lg border-2 border-ink bg-paper-soft px-2.5 font-bold text-ink">
-										<option value="any" selected?={ rp.PreferProtocol == "any" }>Any</option>
-										<option value="torrent" selected?={ rp.PreferProtocol == "torrent" }>Torrent</option>
-										<option value="usenet" selected?={ rp.PreferProtocol == "usenet" }>Usenet</option>
-										<option value="direct" selected?={ rp.PreferProtocol == "direct" }>Direct Scanlator</option>
-									</select>
-									<input name="preferred_languages" type="text" value={ strings.Join(rp.PreferredLanguages, ", ") } placeholder="Languages (en, ja)" aria-label="Preferred languages" class="h-9 rounded-lg border-2 border-ink bg-paper-soft px-2.5 font-bold text-ink"/>
-									<input name="preferred_groups" type="text" value={ strings.Join(rp.PreferredGroups, ", ") } placeholder="Preferred groups" aria-label="Preferred groups" class="h-9 rounded-lg border-2 border-ink bg-paper-soft px-2.5 font-bold text-ink"/>
-									<input name="ignored_groups" type="text" value={ strings.Join(rp.IgnoredGroups, ", ") } placeholder="Ignored groups" aria-label="Ignored groups" class="h-9 rounded-lg border-2 border-ink bg-paper-soft px-2.5 font-bold text-ink"/>
-									<input name="must_contain" type="text" value={ strings.Join(rp.MustContain, ", ") } placeholder="Must contain" aria-label="Must contain" class="h-9 rounded-lg border-2 border-ink bg-paper-soft px-2.5 font-bold text-ink"/>
-									<input name="must_not_contain" type="text" value={ strings.Join(rp.MustNotContain, ", ") } placeholder="Must not contain" aria-label="Must not contain" class="h-9 rounded-lg border-2 border-ink bg-paper-soft px-2.5 font-bold text-ink"/>
-									<div class="grid grid-cols-2 gap-2">
-										<input name="min_size_mb" type="number" min="0" value={ fmt.Sprintf("%d", rp.MinSizeMB) } placeholder="Min MiB (0=off)" aria-label="Min size MiB" class="h-9 rounded-lg border-2 border-ink bg-paper-soft px-2.5 font-bold text-ink"/>
-										<input name="max_size_mb" type="number" min="0" value={ fmt.Sprintf("%d", rp.MaxSizeMB) } placeholder="Max MiB (0=off)" aria-label="Max size MiB" class="h-9 rounded-lg border-2 border-ink bg-paper-soft px-2.5 font-bold text-ink"/>
-									</div>
-									<button type="submit" class="cap min-h-9 bg-leaf px-3 text-xs text-ink">Save Release Profile</button>
-								</form>
-							</details>
-						</article>
-					}
+				<div class="flex flex-wrap items-center justify-between gap-3">
+					<h2 class="font-display text-2xl font-black text-ink">Release Profiles</h2>
+					<button type="button" popovertarget="add-release-profile-dialog" class="cap min-h-9 bg-leaf px-4 text-xs text-ink">
+						+ Add Release Profile
+					</button>
 				</div>
-				<section class="surface rounded-2xl border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
-					<h3 class="font-display text-lg font-black text-ink">Add Release Profile</h3>
-					<form method="post" action="/settings/profiles/release" class="mt-3 grid gap-4 md:grid-cols-2">
-						<div class="flex flex-col gap-1.5">
-							<label class="font-display text-xs font-extrabold text-ink uppercase" for="rp-name">Profile Name</label>
-							<input id="rp-name" name="name" type="text" required placeholder="English + French" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-sm font-semibold text-ink"/>
-						</div>
-						<div class="flex flex-col gap-1.5">
-							<label class="font-display text-xs font-extrabold text-ink uppercase" for="rp-proto">Preferred Protocol</label>
-							<select id="rp-proto" name="prefer_protocol" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-sm font-semibold text-ink">
-								<option value="any">Any</option>
-								<option value="torrent">Torrent</option>
-								<option value="usenet">Usenet</option>
-								<option value="direct">Direct Scanlator</option>
-							</select>
-						</div>
-						<div class="flex flex-col gap-1.5">
-							<label class="font-display text-xs font-extrabold text-ink uppercase" for="rp-langs">Preferred Languages (comma-separated BCP-47)</label>
-							<input id="rp-langs" name="preferred_languages" type="text" value="en" placeholder="en, ja, de" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-sm font-semibold text-ink"/>
-						</div>
-						<div class="flex flex-col gap-1.5">
-							<label class="font-display text-xs font-extrabold text-ink uppercase" for="rp-pref-groups">Preferred Scanlator Groups (comma-separated)</label>
-							<input id="rp-pref-groups" name="preferred_groups" type="text" placeholder="GroupA, GroupB" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-sm font-semibold text-ink"/>
-						</div>
-						<div class="flex flex-col gap-1.5">
-							<label class="font-display text-xs font-extrabold text-ink uppercase" for="rp-ign-groups">Ignored Groups (comma-separated)</label>
-							<input id="rp-ign-groups" name="ignored_groups" type="text" placeholder="MTLGroup" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-sm font-semibold text-ink"/>
-						</div>
-						<div class="flex flex-col gap-1.5">
-							<label class="font-display text-xs font-extrabold text-ink uppercase" for="rp-must">Must Contain Keywords (comma-separated)</label>
-							<input id="rp-must" name="must_contain" type="text" placeholder="Digital" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-sm font-semibold text-ink"/>
-						</div>
-						<div class="flex flex-col gap-1.5 md:col-span-2">
-							<label class="font-display text-xs font-extrabold text-ink uppercase" for="rp-not">Must Not Contain Keywords (comma-separated)</label>
-							<input id="rp-not" name="must_not_contain" type="text" placeholder="watermarked, lowres" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-sm font-semibold text-ink"/>
-						</div>
-						<div class="flex flex-col gap-1.5">
-							<label class="font-display text-xs font-extrabold text-ink uppercase" for="rp-min-mb">Min Release Size (MiB, 0 = none)</label>
-							<input id="rp-min-mb" name="min_size_mb" type="number" min="0" value="0" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-sm font-semibold text-ink"/>
-						</div>
-						<div class="flex flex-col gap-1.5">
-							<label class="font-display text-xs font-extrabold text-ink uppercase" for="rp-max-mb">Max Release Size (MiB, 0 = unlimited)</label>
-							<input id="rp-max-mb" name="max_size_mb" type="number" min="0" value="0" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-sm font-semibold text-ink"/>
-						</div>
-						<div class="md:col-span-2">
-							<button type="submit" class="cap min-h-10 bg-candy px-5 text-sm text-ink">Create Release Profile</button>
-						</div>
-					</form>
-				</section>
+				if len(data.ReleaseProfiles) > 0 {
+					<div class="grid gap-4 lg:grid-cols-2">
+						for _, rp := range data.ReleaseProfiles {
+							<article class="surface flex flex-col justify-between gap-4 rounded-2xl border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
+								<div class="flex flex-col gap-3">
+									<div>
+										<h3 class="font-display text-lg font-black text-ink">{ rp.Name }</h3>
+										<p class="text-xs font-bold text-muted">Preferred source protocol: <span class="text-ink uppercase">{ rp.PreferProtocol }</span></p>
+									</div>
+									<dl class="grid gap-2 text-xs">
+										<div>
+											<dt class="font-extrabold text-muted uppercase">Languages</dt>
+											<dd class="mt-0.5 font-bold text-ink">
+												if len(rp.PreferredLanguages) > 0 {
+													{ strings.Join(rp.PreferredLanguages, ", ") }
+												} else {
+													Any
+												}
+											</dd>
+										</div>
+										if len(rp.PreferredGroups) > 0 {
+											<div>
+												<dt class="font-extrabold text-muted uppercase">Preferred Groups</dt>
+												<dd class="mt-0.5 font-bold text-ink">{ strings.Join(rp.PreferredGroups, ", ") }</dd>
+											</div>
+										}
+										if len(rp.IgnoredGroups) > 0 {
+											<div>
+												<dt class="font-extrabold text-muted uppercase">Ignored Groups</dt>
+												<dd class="mt-0.5 font-bold text-danger">{ strings.Join(rp.IgnoredGroups, ", ") }</dd>
+											</div>
+										}
+										if len(rp.MustContain) > 0 {
+											<div>
+												<dt class="font-extrabold text-muted uppercase">Must Contain</dt>
+												<dd class="mt-0.5 font-bold text-ink">{ strings.Join(rp.MustContain, ", ") }</dd>
+											</div>
+										}
+										if len(rp.MustNotContain) > 0 {
+											<div>
+												<dt class="font-extrabold text-muted uppercase">Must Not Contain</dt>
+												<dd class="mt-0.5 font-bold text-danger">{ strings.Join(rp.MustNotContain, ", ") }</dd>
+											</div>
+										}
+										if rp.MinSizeMB > 0 || rp.MaxSizeMB > 0 {
+											<div>
+												<dt class="font-extrabold text-muted uppercase">Size Limits</dt>
+												<dd class="mt-0.5 font-bold tabular-nums text-ink">
+													if rp.MinSizeMB > 0 {
+														Min { fmt.Sprintf("%d MiB", rp.MinSizeMB) }
+													}
+													if rp.MinSizeMB > 0 && rp.MaxSizeMB > 0 {
+														·
+													}
+													if rp.MaxSizeMB > 0 {
+														Max { fmt.Sprintf("%d MiB", rp.MaxSizeMB) }
+													}
+												</dd>
+											</div>
+										}
+									</dl>
+								</div>
+								<div class="flex items-center justify-between gap-2 border-t border-line pt-3">
+									<button type="button" popovertarget={ "edit-rp-" + rp.ID } class="cap min-h-8 bg-paper px-3.5 text-xs text-ink hover:bg-butter-soft">
+										Edit Rules
+									</button>
+									<form method="post" action={ templ.SafeURL("/settings/profiles/release/" + rp.ID + "/delete") }>
+										<button type="submit" class="cap min-h-8 bg-candy-soft px-3 text-xs text-danger">Delete</button>
+									</form>
+								</div>
+							</article>
+							@releaseProfileFormModal("edit-rp-"+rp.ID, "Edit — "+rp.Name, "/settings/profiles/release/"+rp.ID, rp, true)
+						}
+					</div>
+				} else {
+					<div class="surface flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-line bg-paper-soft p-8 text-center">
+						<p class="font-display text-lg font-black text-ink">No release profiles configured yet</p>
+						<p class="max-w-md text-xs font-semibold text-muted">Create a release profile to score preferred languages, boost or block scanlator groups, and filter keywords.</p>
+						<button type="button" popovertarget="add-release-profile-dialog" class="cap mt-1 min-h-9 bg-leaf px-4 text-xs text-ink">
+							+ Add Release Profile
+						</button>
+					</div>
+				}
 			</div>
+			@qualityProfileFormModal("add-quality-profile-dialog", "Add Quality Profile", "/settings/profiles/quality", defaultNewQualityProfile(data.AllTiers), data, false)
+			@releaseProfileFormModal("add-release-profile-dialog", "Add Release Profile", "/settings/profiles/release", view.ReleaseProfileView{
+				PreferProtocol:     "any",
+				PreferredLanguages: []string{"en"},
+			}, false)
 		</section>
 	}
+}
+
+func defaultNewQualityProfile(allTiers []view.SelectOption) view.QualityProfileView {
+	tiers := make([]view.QualityTierView, 0, len(allTiers))
+	for _, opt := range allTiers {
+		tiers = append(tiers, view.QualityTierView{
+			Tier:    opt.ID,
+			Label:   opt.Label,
+			Enabled: !strings.HasPrefix(opt.ID, "raw_"),
+		})
+	}
+	return view.QualityProfileView{
+		UpgradeAllowed:            true,
+		UpgradeVolumeOverChapters: true,
+		Tiers:                     tiers,
+	}
+}
+
+templ qualityProfileFormModal(id, title, action string, qp view.QualityProfileView, data view.ProfilesPageView, isEdit bool) {
+	<div
+		id={ id }
+		popover="auto"
+		class="site-dialog surface w-[min(36rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg"
+		role="dialog"
+		aria-label={ title }
+	>
+		<div class="flex items-center justify-between gap-2 border-b-2 border-line pb-3">
+			<div>
+				<p class="eyebrow text-ink">Quality Profile</p>
+				<h3 class="font-display text-xl font-black text-ink">{ title }</h3>
+			</div>
+			<button type="button" popovertarget={ id } popovertargetaction="hide" class="cap min-h-8 bg-paper px-3 text-xs text-ink">Close</button>
+		</div>
+		<form method="post" action={ templ.SafeURL(action) } class="mt-4 flex flex-col gap-4">
+			<div class="grid gap-3 sm:grid-cols-2">
+				<div class="flex flex-col gap-1">
+					<label class="font-display text-xs font-extrabold text-ink uppercase" for={ id + "-name" }>Profile Name</label>
+					<input id={ id + "-name" } name="name" type="text" required value={ qp.Name } placeholder="Webtoon Direct Only" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
+					<p class="text-[11px] font-semibold text-muted">Short name shown on root folders and series.</p>
+				</div>
+				<div class="flex flex-col gap-1">
+					<label class="font-display text-xs font-extrabold text-ink uppercase" for={ id + "-cutoff" }>Upgrade Cutoff Tier</label>
+					<select id={ id + "-cutoff" } name="cutoff_tier" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
+						for _, opt := range data.AllTiers {
+							<option value={ opt.ID } selected?={ isEdit && opt.ID == qp.CutoffTier }>{ opt.Label }</option>
+						}
+					</select>
+					<p class="text-[11px] font-semibold text-muted">Stop upgrading once a file meets or exceeds this tier.</p>
+				</div>
+			</div>
+			<div class="flex flex-col gap-2.5">
+				<label class="flex cursor-pointer items-start justify-between gap-3 rounded-xl border-2 border-line bg-paper p-3">
+					<div>
+						<span class="block text-xs font-extrabold text-ink">Allow Automatic Upgrades</span>
+						<span class="mt-0.5 block text-[11px] font-semibold text-muted">Replace existing files when a higher-ranked quality tier is found.</span>
+					</div>
+					<input type="checkbox" name="upgrade_allowed" value="true" checked?={ qp.UpgradeAllowed } class="toggle mt-0.5"/>
+				</label>
+				<label class="flex cursor-pointer items-start justify-between gap-3 rounded-xl border-2 border-line bg-paper p-3">
+					<div>
+						<span class="block text-xs font-extrabold text-ink">Prefer Volume Packs Over Single Chapters</span>
+						<span class="mt-0.5 block text-[11px] font-semibold text-muted">Allow a full volume release to replace individual chapter files.</span>
+					</div>
+					<input type="checkbox" name="upgrade_volume_over_chapters" value="true" checked?={ qp.UpgradeVolumeOverChapters } class="toggle mt-0.5"/>
+				</label>
+			</div>
+			<fieldset>
+				<legend class="mb-1 font-display text-xs font-extrabold text-ink uppercase">Accepted Quality Tiers</legend>
+				<p class="mb-2 text-[11px] font-semibold text-muted">Unchecked tiers are rejected during automatic grabs. Reorder priority using the arrows on the card.</p>
+				<div class="flex flex-wrap gap-2">
+					for _, tier := range qp.Tiers {
+						if isEdit {
+							<input type="hidden" name="tier_order" value={ tier.Tier }/>
+						}
+						<label class="inline-flex cursor-pointer items-center gap-2 rounded-xl border-2 border-line bg-paper px-2.5 py-1.5 text-xs font-bold text-ink">
+							<input type="checkbox" name="enabled_tiers" value={ tier.Tier } checked?={ tier.Enabled }/>
+							<span>{ tier.Label }</span>
+						</label>
+					}
+				</div>
+			</fieldset>
+			<div class="flex items-center justify-end gap-2 border-t-2 border-line pt-4">
+				<button type="button" popovertarget={ id } popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
+				<button type="submit" class="cap min-h-9 bg-leaf px-5 text-xs text-ink">
+					if isEdit {
+						Save Quality Profile
+					} else {
+						Create Quality Profile
+					}
+				</button>
+			</div>
+		</form>
+	</div>
+}
+
+templ releaseProfileFormModal(id, title, action string, rp view.ReleaseProfileView, isEdit bool) {
+	<div
+		id={ id }
+		popover="auto"
+		class="site-dialog surface w-[min(42rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg"
+		role="dialog"
+		aria-label={ title }
+	>
+		<div class="flex items-center justify-between gap-2 border-b-2 border-line pb-3">
+			<div>
+				<p class="eyebrow text-ink">Release Profile</p>
+				<h3 class="font-display text-xl font-black text-ink">{ title }</h3>
+			</div>
+			<button type="button" popovertarget={ id } popovertargetaction="hide" class="cap min-h-8 bg-paper px-3 text-xs text-ink">Close</button>
+		</div>
+		<form method="post" action={ templ.SafeURL(action) } class="mt-4 grid gap-3.5 md:grid-cols-2">
+			<div class="flex flex-col gap-1">
+				<label class="font-display text-xs font-extrabold text-ink uppercase" for={ id + "-name" }>Profile Name</label>
+				<input id={ id + "-name" } name="name" type="text" required value={ rp.Name } placeholder="English + French" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
+				<p class="text-[11px] font-semibold text-muted">Name shown when assigning this profile to a root folder or series.</p>
+			</div>
+			<div class="flex flex-col gap-1">
+				<label class="font-display text-xs font-extrabold text-ink uppercase" for={ id + "-proto" }>Preferred Protocol</label>
+				<select id={ id + "-proto" } name="prefer_protocol" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
+					<option value="any" selected?={ rp.PreferProtocol == "" || rp.PreferProtocol == "any" }>Any</option>
+					<option value="torrent" selected?={ rp.PreferProtocol == "torrent" }>Torrent</option>
+					<option value="usenet" selected?={ rp.PreferProtocol == "usenet" }>Usenet</option>
+					<option value="direct" selected?={ rp.PreferProtocol == "direct" }>Direct Scanlator</option>
+				</select>
+				<p class="text-[11px] font-semibold text-muted">Tie-breaker when two releases have the same score.</p>
+			</div>
+			<div class="flex flex-col gap-1">
+				<label class="font-display text-xs font-extrabold text-ink uppercase" for={ id + "-lang" }>Preferred Languages</label>
+				<input id={ id + "-lang" } name="preferred_languages" type="text" value={ strings.Join(rp.PreferredLanguages, ", ") } placeholder="en, ja, fr" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
+				<p class="text-[11px] font-semibold text-muted">Comma-separated two-letter codes (+150 score when matched).</p>
+			</div>
+			<div class="flex flex-col gap-1">
+				<label class="font-display text-xs font-extrabold text-ink uppercase" for={ id + "-pg" }>Preferred Scanlator Groups</label>
+				<input id={ id + "-pg" } name="preferred_groups" type="text" value={ strings.Join(rp.PreferredGroups, ", ") } placeholder="GroupA, GroupB" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
+				<p class="text-[11px] font-semibold text-muted">Scanlator groups given a score bonus (comma-separated).</p>
+			</div>
+			<div class="flex flex-col gap-1">
+				<label class="font-display text-xs font-extrabold text-ink uppercase" for={ id + "-ig" }>Ignored Groups</label>
+				<input id={ id + "-ig" } name="ignored_groups" type="text" value={ strings.Join(rp.IgnoredGroups, ", ") } placeholder="MTLGroup" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
+				<p class="text-[11px] font-semibold text-muted">Releases from these groups are automatically rejected.</p>
+			</div>
+			<div class="flex flex-col gap-1">
+				<label class="font-display text-xs font-extrabold text-ink uppercase" for={ id + "-mc" }>Must Contain Keywords</label>
+				<input id={ id + "-mc" } name="must_contain" type="text" value={ strings.Join(rp.MustContain, ", ") } placeholder="Digital" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
+				<p class="text-[11px] font-semibold text-muted">Title must include at least one of these terms (comma-separated).</p>
+			</div>
+			<div class="flex flex-col gap-1 md:col-span-2">
+				<label class="font-display text-xs font-extrabold text-ink uppercase" for={ id + "-mnc" }>Must Not Contain Keywords</label>
+				<input id={ id + "-mnc" } name="must_not_contain" type="text" value={ strings.Join(rp.MustNotContain, ", ") } placeholder="watermarked, lowres" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
+				<p class="text-[11px] font-semibold text-muted">Reject releases whose title includes any of these terms (comma-separated).</p>
+			</div>
+			<div class="flex flex-col gap-1">
+				<label class="font-display text-xs font-extrabold text-ink uppercase" for={ id + "-min" }>Minimum Release Size (MiB)</label>
+				<input id={ id + "-min" } name="min_size_mb" type="number" min="0" value={ fmt.Sprintf("%d", rp.MinSizeMB) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
+				<p class="text-[11px] font-semibold text-muted">0 = no minimum size.</p>
+			</div>
+			<div class="flex flex-col gap-1">
+				<label class="font-display text-xs font-extrabold text-ink uppercase" for={ id + "-max" }>Maximum Release Size (MiB)</label>
+				<input id={ id + "-max" } name="max_size_mb" type="number" min="0" value={ fmt.Sprintf("%d", rp.MaxSizeMB) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
+				<p class="text-[11px] font-semibold text-muted">0 = unlimited.</p>
+			</div>
+			<div class="flex items-center justify-end gap-2 border-t-2 border-line pt-4 md:col-span-2">
+				<button type="button" popovertarget={ id } popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
+				<button type="submit" class="cap min-h-9 bg-leaf px-5 text-xs text-ink">
+					if isEdit {
+						Save Release Profile
+					} else {
+						Create Release Profile
+					}
+				</button>
+			</div>
+		</form>
+	</div>
 }

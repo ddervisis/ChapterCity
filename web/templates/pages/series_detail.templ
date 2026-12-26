@@ -1326,20 +1326,24 @@ templ SeriesEditDialog(data view.SeriesDetailView) {
 			</button>
 		</div>
 		<form method="post" action={ templ.SafeURL("/series/" + data.ID + "/edit") } class="mt-4 flex flex-col gap-3.5">
-			<label class="inline-flex cursor-pointer items-center gap-2.5 rounded-xl border-2 border-line bg-paper p-3 text-xs font-extrabold text-ink">
-				<input type="checkbox" name="monitored" value="true" checked?={ data.Monitored }/>
-				<span>Monitored (track new chapters &amp; automatic searches)</span>
+			<label class="flex cursor-pointer items-start justify-between gap-3 rounded-xl border-2 border-line bg-paper p-3">
+				<div>
+					<span class="block text-xs font-extrabold text-ink">Monitored</span>
+					<span class="mt-0.5 block text-[11px] font-semibold text-muted">Track new chapters in RSS sync, Calendar, and automatic searches.</span>
+				</div>
+				<input type="checkbox" name="monitored" value="true" checked?={ data.Monitored } class="toggle mt-0.5"/>
 			</label>
 			<div class="flex flex-col gap-1">
-				<label for="edit-series-qp" class="text-[11px] font-extrabold text-muted uppercase">Quality Profile</label>
+				<label for="edit-series-qp" class="font-display text-xs font-extrabold text-ink uppercase">Quality Profile</label>
 				<select id="edit-series-qp" name="quality_profile_id" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
 					for _, opt := range data.QualityProfileOptions {
 						<option value={ opt.ID } selected?={ opt.ID == data.QualityProfileID }>{ opt.Label }</option>
 					}
 				</select>
+				<p class="text-[11px] font-semibold text-muted">Controls accepted quality tiers and automatic upgrade cutoff.</p>
 			</div>
 			<div class="flex flex-col gap-1">
-				<label for="edit-series-rp" class="text-[11px] font-extrabold text-muted uppercase">Release Profile</label>
+				<label for="edit-series-rp" class="font-display text-xs font-extrabold text-ink uppercase">Release Profile</label>
 				<select id="edit-series-rp" name="release_profile_id" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
 					<option value="" selected?={ data.ReleaseProfileID == "" }>
 						if data.LibraryDefaultReleaseProfileName != "" {
@@ -1352,15 +1356,16 @@ templ SeriesEditDialog(data view.SeriesDetailView) {
 						<option value={ opt.ID } selected?={ opt.ID == data.ReleaseProfileID }>{ opt.Label }</option>
 					}
 				</select>
+				<p class="text-[11px] font-semibold text-muted">Overrides language, scanlator group, and keyword rules for this series.</p>
 			</div>
 			<div class="flex flex-col gap-1">
-				<label for="edit-series-lib" class="text-[11px] font-extrabold text-muted uppercase">Library</label>
+				<label for="edit-series-lib" class="font-display text-xs font-extrabold text-ink uppercase">Library</label>
 				<select id="edit-series-lib" name="library_id" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
 					for _, opt := range data.LibraryOptions {
 						<option value={ opt.ID } selected?={ opt.ID == data.LibraryID }>{ opt.Label }</option>
 					}
 				</select>
-				<p class="text-[11px] font-semibold text-muted">Updates database assignment without moving files on disk.</p>
+				<p class="text-[11px] font-semibold text-muted">Updates library assignment without moving existing files on disk.</p>
 			</div>
 			<div class="mt-2 flex items-center justify-end gap-2">
 				<button type="button" popovertarget="edit-series-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">

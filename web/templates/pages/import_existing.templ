@@ -13,16 +13,8 @@ templ ImportExistingPage(meta view.PageMeta, data view.ImportExistingPageView) {
 	@layouts.AppShell(meta) {
 		<section class="flex w-full flex-col gap-6 p-4 md:p-6">
 			<div class="surface rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
-				<div class="flex flex-wrap items-center justify-between gap-3">
-					<div>
-						<p class="eyebrow text-ink">Acquisition</p>
-						<h1 class="mt-1 font-display text-3xl font-black text-ink">Import Existing Library</h1>
-					</div>
-					<nav class="flex items-center gap-2" aria-label="Add series tabs">
-						<a href="/add" class="cap min-h-9 bg-paper-soft px-3.5 text-xs text-ink">Search New</a>
-						<a href="/add/import" aria-current="page" class="cap min-h-9 bg-ink px-3.5 text-xs text-paper-soft">Import Existing</a>
-					</nav>
-				</div>
+				<p class="eyebrow text-ink">Series</p>
+				<h1 class="mt-1 font-display text-3xl font-black text-ink">Library Import</h1>
 				<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
 					Scan unmapped folders (inspecting ComicInfo.xml when present), confirm or search for the right AniList/MangaDex/MangaUpdates match, and index all existing .cbz/.cbr/.epub/.pdf files on disk.
 				</p>
@@ -40,8 +32,8 @@ templ ImportExistingPage(meta view.PageMeta, data view.ImportExistingPageView) {
 			</div>
 			if len(data.Libraries) == 0 {
 				<div class="surface flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-ink bg-butter-soft p-4 text-sm font-bold text-ink shadow-key-sm">
-					<span>Create a Library pointing to your existing manga folder first.</span>
-					<a href="/settings/libraries" class="cap min-h-9 bg-paper-soft px-4 text-xs text-ink">Configure Libraries</a>
+					<span>Add a Root Folder pointing to your existing manga folder first.</span>
+					<a href="/settings/media#root-folders" class="cap min-h-9 bg-paper-soft px-4 text-xs text-ink">Configure Root Folders</a>
 				</div>
 			}
 			if data.ScanError != "" {

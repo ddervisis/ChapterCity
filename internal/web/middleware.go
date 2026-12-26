@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -21,11 +22,13 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/jobs"
 	"github.com/ddervisis/ChapterCity/internal/library"
 	"github.com/ddervisis/ChapterCity/internal/notify"
+	"github.com/ddervisis/ChapterCity/internal/sysops"
 )
 
 const (
 	sessionCookieName = "chaptercity_session"
 	sessionContextKey = "chaptercity.auth.username"
+	sysOpsContextKey  = "chaptercity.sysops"
 	redactedValue     = "[REDACTED]"
 )
 
@@ -100,6 +103,19 @@ type NotifyService interface {
 	UpdateConnection(ctx context.Context, id uuid.UUID, in notify.ConnectionInput) (*notify.ConnectionSummary, error)
 	DeleteConnection(ctx context.Context, id uuid.UUID) error
 	TestConnection(ctx context.Context, id uuid.UUID) error
+}
+
+// SystemOpsService exposes System health checks, SQLite online backups/restore, and live logs.
+type SystemOpsService interface {
+	InspectStatus(ctx context.Context, exposureChecker sysops.PublicExposureChecker, reqHost, xff string) *sysops.SystemStatus
+	CountHealthIssues(ctx context.Context, exposureChecker sysops.PublicExposureChecker, reqHost, xff string) int
+	CreateBackup(ctx context.Context, trigger string) (*sysops.BackupInfo, error)
+	ListBackups() ([]sysops.BackupInfo, error)
+	OpenBackup(name string) (*os.File, os.FileInfo, error)
+	DeleteBackup(name string) error
+	StageRestoreFromBackup(ctx context.Context, name string) error
+	RecentLogs(level string, limit int) []sysops.LogEntry
+	ReadLogFile() ([]byte, error)
 }
 
 // CoverReader opens locally cached WebP cover files for /media/covers/:key.
@@ -268,6 +284,34 @@ func webAuthMiddleware(authSvc AuthService) echo.MiddlewareFunc {
 // apiKeyMiddleware enforces header-only X-Api-Key authentication on /api/v1/*.
 // Query-string API keys (?apikey= / ?api_key=) are explicitly rejected so credentials
 // never leak into proxy logs, browser history, or Referer headers.
+// openAPIAuthMiddleware allows /api/v1/openapi.json access with either a valid header-only X-Api-Key
+// or an authenticated Web UI session (so the Download openapi.json link on /api/v1/docs works in browsers).
+func openAPIAuthMiddleware(authSvc AuthService) echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			q := c.QueryParams()
+			if q.Has("apikey") || q.Has("api_key") {
+				return echo.NewHTTPError(http.StatusUnauthorized, "API keys in query strings are rejected; pass X-Api-Key header instead")
+			}
+			if key := strings.TrimSpace(c.Request().Header.Get("X-Api-Key")); key != "" {
+				if authSvc.VerifyAPIKey(key) {
+					return next(c)
+				}
+				return echo.NewHTTPError(http.StatusUnauthorized, "missing or invalid X-Api-Key header")
+			}
+			if authSvc.Method() != domain.AuthForms {
+				return next(c)
+			}
+			if cookie, err := c.Cookie(sessionCookieName); err == nil && strings.TrimSpace(cookie.Value) != "" {
+				if _, vErr := authSvc.ValidateSession(c.Request().Context(), cookie.Value); vErr == nil {
+					return next(c)
+				}
+			}
+			return echo.NewHTTPError(http.StatusUnauthorized, "missing or invalid X-Api-Key header")
+		}
+	}
+}
+
 func apiKeyMiddleware(authSvc AuthService) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {

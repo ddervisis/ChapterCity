@@ -105,7 +105,7 @@ func handleSeriesAutoSearch(libSvc LibraryService, tasks TaskQueueService) echo.
 		}
 
 		cmdName := command.NameSeriesSearch
-		body := map[string]any{"series_id": seriesID.String()}
+		body := map[string]any{jsonKeySeriesID: seriesID.String()}
 		dedup := "search:series:" + seriesID.String()
 		label := colKeySeries
 

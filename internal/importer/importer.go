@@ -311,7 +311,7 @@ func (s *Service) importCandidates(
 			continue
 		}
 
-		upgraded, pErr := s.placeAndRecordArchive(ctx, ser, lib, libRoot, td, srcRoot, fromUnpacked, cand, target, mediaCfg)
+		upgraded, pErr := s.placeAndRecordArchive(ctx, ser, libRoot, td, srcRoot, fromUnpacked, cand, target, mediaCfg)
 		if pErr != nil {
 			return nil, s.failTracked(ctx, td, pErr.Error())
 		}
@@ -510,7 +510,6 @@ func (s *Service) resolveChapterRangeTarget(ctx context.Context, seriesID uuid.U
 func (s *Service) placeAndRecordArchive(
 	ctx context.Context,
 	ser *ent.Series,
-	lib *ent.Library,
 	libRoot *os.Root,
 	td *ent.TrackedDownload,
 	srcRoot *os.Root,
@@ -519,7 +518,7 @@ func (s *Service) placeAndRecordArchive(
 	target resolvedTarget,
 	mediaCfg library.MediaManagementSettings,
 ) (upgraded bool, err error) {
-	dstRel := renderImportDestPath(ser, lib, td, cand, target)
+	dstRel := renderImportDestPath(ser, td, cand, target, mediaCfg)
 	useHardlink := td.Protocol == trackeddownload.ProtocolTorrent && !fromUnpacked && mediaCfg.UseHardlinks
 	moveSrc := td.Protocol != trackeddownload.ProtocolTorrent || fromUnpacked
 
@@ -587,7 +586,7 @@ func (s *Service) maybeInjectComicInfo(
 	}
 }
 
-func renderImportDestPath(ser *ent.Series, lib *ent.Library, td *ent.TrackedDownload, cand discoveredArchive, target resolvedTarget) string {
+func renderImportDestPath(ser *ent.Series, td *ent.TrackedDownload, cand discoveredArchive, target resolvedTarget, mediaCfg library.MediaManagementSettings) string {
 	ext := strings.TrimPrefix(strings.ToLower(path.Ext(cand.relPath)), ".")
 	if ext == "" {
 		ext = string(cand.info.Format)
@@ -599,9 +598,9 @@ func renderImportDestPath(ser *ent.Series, lib *ent.Library, td *ent.TrackedDown
 		Language:    td.LanguageCode,
 		Extension:   ext,
 	}
-	tmpl := lib.NamingTemplate
+	tmpl := mediaCfg.DefaultChapterTemplate
 	if target.isVolumePack {
-		tmpl = lib.VolumeNamingTemplate
+		tmpl = mediaCfg.DefaultVolumeTemplate
 		if target.volume != nil {
 			v := target.volume.VolumeNumber
 			namingCtx.VolumeNumber = &v

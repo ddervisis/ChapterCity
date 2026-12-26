@@ -1,0 +1,66 @@
+package pages
+
+import (
+	"github.com/ddervisis/ChapterCity/web/templates/layouts"
+	"github.com/ddervisis/ChapterCity/web/templates/view"
+)
+
+// APIDocsPage renders the self-hosted, zero-CDN OpenAPI 3.0.3 reference page at /api/v1/docs.
+templ APIDocsPage(meta view.PageMeta, data view.APIDocsPageView) {
+	@layouts.AppShell(meta) {
+		<section class="flex w-full flex-col gap-6 p-4 md:p-6">
+			<div class="surface flex flex-wrap items-center justify-between gap-4 rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
+				<div>
+					<p class="eyebrow text-ink">OpenAPI 3.0.3 · v{ data.Version }</p>
+					<h1 class="mt-1 font-display text-3xl font-black text-ink">Chapter City REST API</h1>
+					<p class="mt-1 text-sm font-semibold text-ink-soft">
+						Authenticate every <code class="rounded bg-paper-soft px-1 font-mono">/api/v1/*</code> request with the header-only <code class="rounded bg-paper-soft px-1 font-mono">X-Api-Key</code> header (found in Settings → General). Query-string keys are rejected.
+					</p>
+				</div>
+				<a href={ templ.SafeURL(data.SpecURL) } class="cap min-h-10 bg-butter px-4 text-xs text-ink no-underline">
+					Download openapi.json
+				</a>
+			</div>
+			<div class="surface rounded-2xl border-2 border-ink bg-paper-soft p-4 shadow-key-sm">
+				<p class="font-display text-xs font-black text-muted uppercase">Quick Example</p>
+				<pre class="mt-2 overflow-x-auto rounded-xl border-2 border-line bg-paper p-3 font-mono text-xs font-semibold text-ink">curl -H "X-Api-Key: YOUR_API_KEY" http://localhost:8080/api/v1/system/status</pre>
+			</div>
+			for _, grp := range data.Groups {
+				<section class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
+					<h2 class="border-b-2 border-line pb-3 font-display text-xl font-black text-ink">{ grp.Tag }</h2>
+					<div class="mt-4 overflow-x-auto rounded-xl border-2 border-ink bg-paper">
+						<table class="w-full border-collapse text-left text-xs">
+							<thead>
+								<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
+									<th class="w-24 px-3.5 py-2.5">Method</th>
+									<th class="px-3 py-2.5">Endpoint</th>
+									<th class="px-3.5 py-2.5">Description</th>
+								</tr>
+							</thead>
+							<tbody class="divide-y divide-line">
+								for _, ep := range grp.Endpoints {
+									<tr>
+										<td class="px-3.5 py-2.5"><span class={ apiMethodBadgeClass(ep.Method) }>{ ep.Method }</span></td>
+										<td class="px-3 py-2.5 font-mono text-[11px] font-bold text-ink">{ ep.Path }</td>
+										<td class="px-3.5 py-2.5 font-semibold text-ink-soft">{ ep.Summary }</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+				</section>
+			}
+		</section>
+	}
+}
+
+func apiMethodBadgeClass(method string) string {
+	switch method {
+	case "POST":
+		return "rounded-full border border-ink bg-leaf-soft px-2.5 py-0.5 font-display text-[10px] font-black text-ink uppercase"
+	case "DELETE":
+		return "rounded-full border border-ink bg-candy-soft px-2.5 py-0.5 font-display text-[10px] font-black text-danger uppercase"
+	default:
+		return "rounded-full border border-ink bg-powder-soft px-2.5 py-0.5 font-display text-[10px] font-black text-ink uppercase"
+	}
+}

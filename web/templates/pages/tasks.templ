@@ -12,9 +12,9 @@ templ TasksPage(meta view.PageMeta, data view.TasksPageView) {
 		<section class="flex w-full flex-col gap-6 p-4 md:p-6">
 			<div class="surface rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
 				<p class="eyebrow text-ink">System</p>
-				<h1 class="mt-1 font-display text-3xl font-black text-ink">Tasks &amp; Command Queue</h1>
+				<h1 class="mt-1 font-display text-3xl font-black text-ink">Tasks</h1>
 				<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
-					Durable SQLite background workers across metadata, indexer, and library lanes. Trigger any scheduled job on demand.
+					View scheduled background jobs, recent task history, or trigger any task on demand.
 				</p>
 			</div>
 			@TasksContentFragment(data)

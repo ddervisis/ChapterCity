@@ -1,0 +1,101 @@
+package pages
+
+import (
+	"github.com/ddervisis/ChapterCity/web/templates/components"
+	"github.com/ddervisis/ChapterCity/web/templates/layouts"
+	"github.com/ddervisis/ChapterCity/web/templates/view"
+)
+
+// SystemLogsPage renders System -> Logs (/system/logs) with level filtering, live 3s HTMX tailing, and download.
+templ SystemLogsPage(meta view.PageMeta, data view.SystemLogsPageView) {
+	@layouts.AppShell(meta) {
+		<section class="flex w-full flex-col gap-6 p-4 md:p-6">
+			<div class="surface flex flex-wrap items-center justify-between gap-4 rounded-[22px] border-2 border-ink bg-paper-soft p-6 shadow-key-sm">
+				<div>
+					<p class="eyebrow text-ink">System</p>
+					<h1 class="mt-1 font-display text-3xl font-black text-ink">Logs</h1>
+					<p class="mt-1 text-sm font-semibold text-ink-soft">
+						Recent application logs (newest first, auto-refreshes every 3s).
+					</p>
+				</div>
+				<div class="flex flex-wrap items-center gap-2">
+					<div class="cap-group" role="group" aria-label="Log level filter">
+						@logLevelFilterLink("", "All", data.ActiveLevel)
+						@logLevelFilterLink("INFO", "Info", data.ActiveLevel)
+						@logLevelFilterLink("WARN", "Warn", data.ActiveLevel)
+						@logLevelFilterLink("ERROR", "Error", data.ActiveLevel)
+					</div>
+					<a href="/system/logs/download" class="cap min-h-9 bg-powder px-3.5 text-xs text-ink no-underline">Download Log</a>
+				</div>
+			</div>
+			@SystemLogsTableFragment(data)
+		</section>
+	}
+}
+
+// SystemLogsTableFragment is the auto-polled HTMX fragment for live structured log tailing.
+templ SystemLogsTableFragment(data view.SystemLogsPageView) {
+	<section
+		id="system-logs-panel"
+		hx-get={ view.QueryURL("/system/logs", [][2]string{{"level", data.ActiveLevel}}) }
+		hx-trigger="every 3s"
+		hx-swap="outerHTML"
+		class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm"
+	>
+		if len(data.Entries) == 0 {
+			<p class="py-8 text-center text-xs font-semibold text-muted">No matching log entries recorded in buffer yet.</p>
+		} else {
+			<div class="overflow-x-auto rounded-xl border-2 border-ink bg-paper">
+				<table class="w-full border-collapse text-left text-xs">
+					<thead>
+						<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
+							<th class="px-3 py-2 whitespace-nowrap">Time</th>
+							<th class="w-20 px-3 py-2">Level</th>
+							<th class="px-3 py-2">Message</th>
+							<th class="px-3 py-2">Attributes</th>
+						</tr>
+					</thead>
+					<tbody class="divide-y divide-line">
+						for _, e := range data.Entries {
+							<tr>
+								<td class="px-3 py-2 text-xs font-semibold whitespace-nowrap text-muted">
+									@components.RelativeTime(e.Time)
+								</td>
+								<td class="px-3 py-2 whitespace-nowrap"><span class={ logLevelBadgeClass(e.Level) }>{ e.Level }</span></td>
+								<td class="px-3 py-2 font-mono text-[11px] font-bold text-ink">{ e.Message }</td>
+								<td class="max-w-lg px-3 py-2 font-mono text-[11px] break-all text-ink-soft">{ e.Attrs }</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+	</section>
+}
+
+templ logLevelFilterLink(level, label, active string) {
+	<a
+		href={ templ.SafeURL(view.QueryURL("/system/logs", [][2]string{{"level", level}})) }
+		class={ logFilterClass(level == active) }
+	>
+		{ label }
+	</a>
+}
+
+func logFilterClass(active bool) string {
+	if active {
+		return "cap min-h-9 bg-ink px-3 text-xs text-paper-soft no-underline"
+	}
+	return "cap min-h-9 bg-paper-soft px-3 text-xs text-ink no-underline hover:bg-paper"
+}
+
+func logLevelBadgeClass(level string) string {
+	switch level {
+	case "ERROR":
+		return "rounded-full border border-ink bg-candy-soft px-2 py-0.5 font-display text-[10px] font-black text-danger uppercase"
+	case "WARN":
+		return "rounded-full border border-ink bg-butter px-2 py-0.5 font-display text-[10px] font-black text-ink uppercase"
+	default:
+		return "chip uppercase"
+	}
+}

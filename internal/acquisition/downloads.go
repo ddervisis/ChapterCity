@@ -804,7 +804,7 @@ func (s *Service) processCBZDownload(jobCtx context.Context, trackedID uuid.UUID
 	if td.Edges.DownloadClient != nil {
 		delayMS = td.Edges.DownloadClient.PageDelayMs
 	}
-	imgFormat, imgQuality := s.resolveCBZImageSettings(jobCtx, td)
+	imgFormat, imgQuality := s.resolveCBZImageSettings(jobCtx)
 
 	relOut := path.Join(trackedID.String(), "chapter.cbz")
 	dlRes, err := download.ChapterCBZ(jobCtx, download.CBZDownloadRequest{
@@ -861,7 +861,7 @@ func (s *Service) processCBZDownload(jobCtx context.Context, trackedID uuid.UUID
 	}
 }
 
-func (s *Service) resolveCBZImageSettings(ctx context.Context, td *ent.TrackedDownload) (domain.CBZImageFormat, int) {
+func (s *Service) resolveCBZImageSettings(ctx context.Context) (domain.CBZImageFormat, int) {
 	format := domain.CBZImageFormatOriginal
 	quality := 85
 	if row, err := s.store.ReadClient().AppSetting.Query().
@@ -870,13 +870,6 @@ func (s *Service) resolveCBZImageSettings(ctx context.Context, td *ent.TrackedDo
 		format = domain.ParseCBZImageFormat(row.CbzImageFormat)
 		if row.CbzImageQuality >= 50 && row.CbzImageQuality <= 100 {
 			quality = row.CbzImageQuality
-		}
-	}
-	// Honor legacy per-library WebP override when global setting is left at original.
-	if format == domain.CBZImageFormatOriginal && td.Edges.Series != nil && td.Edges.Series.Edges.Library != nil && td.Edges.Series.Edges.Library.TranscodeWebp {
-		format = domain.CBZImageFormatWebP
-		if td.Edges.Series.Edges.Library.WebpQuality >= 50 && td.Edges.Series.Edges.Library.WebpQuality <= 100 {
-			quality = td.Edges.Series.Edges.Library.WebpQuality
 		}
 	}
 	return format, quality

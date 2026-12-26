@@ -1,0 +1,72 @@
+package pages
+
+import (
+	"github.com/ddervisis/ChapterCity/web/templates/layouts"
+	"github.com/ddervisis/ChapterCity/web/templates/view"
+)
+
+type settingsOverviewItem struct {
+	Title       string
+	Href        string
+	Description string
+}
+
+var settingsOverviewItems = []settingsOverviewItem{
+	{
+		Title:       "Media Management",
+		Href:        "/settings/media",
+		Description: "Naming templates, hardlinks, Recycle Bin, CBZ image format, and root folders.",
+	},
+	{
+		Title:       "Profiles",
+		Href:        "/settings/profiles",
+		Description: "Quality tiers, upgrade cutoffs, and release filtering profiles.",
+	},
+	{
+		Title:       "Indexers",
+		Href:        "/settings/indexers",
+		Description: "Torznab/Newznab indexers, MangaDex API, YAML scanlator definitions, and FlareSolverr.",
+	},
+	{
+		Title:       "Download Clients",
+		Href:        "/settings/downloaders",
+		Description: "Built-in CBZ downloader, qBittorrent, SABnzbd, and remote path mappings.",
+	},
+	{
+		Title:       "Connect",
+		Href:        "/settings/connections",
+		Description: "Komga and Kavita library scans, Discord, Ntfy, and webhook notifications.",
+	},
+	{
+		Title:       "General",
+		Href:        "/settings/general",
+		Description: "Instance configuration, API access, authentication posture, and 18+ content policy.",
+	},
+}
+
+// SettingsIndexPage renders the Sonarr-style Settings hub page at /settings.
+templ SettingsIndexPage(meta view.PageMeta) {
+	@layouts.AppShell(meta) {
+		<section class="flex w-full flex-col gap-6 p-4 md:p-6">
+			<div class="surface rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
+				<p class="eyebrow text-ink">Configuration</p>
+				<h1 class="mt-1 font-display text-3xl font-black text-ink">Settings</h1>
+				<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
+					Choose a settings category below or from the sidebar.
+				</p>
+			</div>
+			<div class="surface divide-y-2 divide-line overflow-hidden rounded-[22px] border-2 border-ink bg-paper-soft shadow-key-sm">
+				for _, item := range settingsOverviewItems {
+					<a href={ templ.SafeURL(item.Href) } class="group block px-6 py-4 no-underline transition-colors hover:bg-butter-soft">
+						<h2 class="font-display text-lg font-black text-ink underline decoration-2 underline-offset-4 group-hover:decoration-ink">
+							{ item.Title }
+						</h2>
+						<p class="mt-1 text-xs font-semibold text-muted">
+							{ item.Description }
+						</p>
+					</a>
+				}
+			</div>
+		</section>
+	}
+}

@@ -14,15 +14,6 @@ templ SeriesIndexPage(meta view.PageMeta, data view.SeriesIndexView) {
 	@layouts.AppShell(meta) {
 		<div class="surface flex flex-wrap items-center gap-2 border-b-2 border-ink bg-paper-soft px-4 py-2 md:px-6" role="toolbar" aria-label="Library actions">
 			<div class="flex items-center gap-1.5">
-				<a href="/add" class="cap flex min-h-12 min-w-20 flex-col items-center justify-center gap-1 bg-candy px-3 py-1.5 text-[11px] leading-none text-ink no-underline">
-					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#box-plus"></use></svg>
-					<span>Add New</span>
-				</a>
-				<a href="/add/import" class="cap flex min-h-12 min-w-20 flex-col items-center justify-center gap-1 bg-paper px-3 py-1.5 text-[11px] leading-none text-ink no-underline hover:bg-powder-soft">
-					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#upload"></use></svg>
-					<span>Import</span>
-				</a>
-				<span class="mx-0.5 hidden h-9 w-0.5 bg-line sm:block" aria-hidden="true"></span>
 				<form method="post" action="/system/tasks/run" hx-post="/system/tasks/run" hx-swap="none" hx-disabled-elt="find button" class="inline-flex">
 					<input type="hidden" name="task" value="RefreshSeries"/>
 					<input type="hidden" name="return_to" value="/"/>
@@ -103,7 +94,7 @@ templ SeriesResultsFragment(data view.SeriesIndexView) {
 				Create a Library in Settings, then search AniList, MangaDex, and MangaUpdates or import existing folders from disk.
 			</p>
 			<div class="mt-5 flex flex-wrap justify-center gap-3">
-				<a href="/settings/libraries" class="cap min-h-10 bg-paper px-4 text-sm text-ink">Settings → Libraries</a>
+				<a href="/settings/media#root-folders" class="cap min-h-10 bg-paper px-4 text-sm text-ink">Settings → Media Management</a>
 				<a href="/add/import" class="cap min-h-10 bg-powder px-4 text-sm text-ink">Library Import</a>
 				<a href="/add" class="cap min-h-10 bg-candy px-4 text-sm text-ink">Add New Series</a>
 			</div>

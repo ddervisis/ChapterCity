@@ -12,19 +12,12 @@ import (
 templ QueuePage(meta view.PageMeta, data view.QueuePageView) {
 	@layouts.AppShell(meta) {
 		<section class="flex w-full flex-col gap-6 p-4 md:p-6">
-			<div class="surface flex flex-wrap items-center justify-between gap-3 rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
-				<div>
-					<p class="eyebrow text-ink">Activity</p>
-					<h1 class="mt-1 font-display text-3xl font-black text-ink">Download Queue</h1>
-					<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
-						Live tracked downloads across built-in CBZ, qBittorrent, and SABnzbd. Auto-imports completed files and surfaces unmatched packs for Manual Import.
-					</p>
-				</div>
-				<nav class="flex items-center gap-2" aria-label="Activity sections">
-					<a href="/activity/queue" aria-current="page" class="cap min-h-9 bg-ink px-3.5 text-xs text-paper-soft">Queue</a>
-					<a href="/activity/history" class="cap min-h-9 bg-paper-soft px-3.5 text-xs text-ink">History</a>
-					<a href="/activity/blocklist" class="cap min-h-9 bg-paper-soft px-3.5 text-xs text-ink">Blocklist</a>
-				</nav>
+			<div class="surface rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
+				<p class="eyebrow text-ink">Activity</p>
+				<h1 class="mt-1 font-display text-3xl font-black text-ink">Download Queue</h1>
+				<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
+					Live tracked downloads across built-in CBZ, qBittorrent, and SABnzbd. Auto-imports completed files and surfaces unmatched packs for Manual Import.
+				</p>
 			</div>
 			@QueueContentFragment(data)
 		</section>
@@ -163,19 +156,12 @@ templ QueuePollResponse(data view.QueuePageView, queueCount int) {
 templ HistoryPage(meta view.PageMeta, data view.HistoryPageView) {
 	@layouts.AppShell(meta) {
 		<section class="flex w-full flex-col gap-6 p-4 md:p-6">
-			<div class="surface flex flex-wrap items-center justify-between gap-3 rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
-				<div>
-					<p class="eyebrow text-ink">Activity</p>
-					<h1 class="mt-1 font-display text-3xl font-black text-ink">History</h1>
-					<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
-						Audit trail of grabbed, imported, upgraded, failed, and deleted chapters and volumes.
-					</p>
-				</div>
-				<nav class="flex items-center gap-2" aria-label="Activity sections">
-					<a href="/activity/queue" class="cap min-h-9 bg-paper-soft px-3.5 text-xs text-ink">Queue</a>
-					<a href="/activity/history" aria-current="page" class="cap min-h-9 bg-ink px-3.5 text-xs text-paper-soft">History</a>
-					<a href="/activity/blocklist" class="cap min-h-9 bg-paper-soft px-3.5 text-xs text-ink">Blocklist</a>
-				</nav>
+			<div class="surface rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
+				<p class="eyebrow text-ink">Activity</p>
+				<h1 class="mt-1 font-display text-3xl font-black text-ink">History</h1>
+				<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
+					Audit trail of grabbed, imported, upgraded, failed, and deleted chapters and volumes.
+				</p>
 			</div>
 			<div class="flex flex-wrap items-center gap-1.5">
 				@historyFilterChip("", "All", data.ActiveFilter)
@@ -249,19 +235,12 @@ templ historyFilterChip(val, label, active string) {
 templ BlocklistPage(meta view.PageMeta, data view.BlocklistPageView) {
 	@layouts.AppShell(meta) {
 		<section class="flex w-full flex-col gap-6 p-4 md:p-6">
-			<div class="surface flex flex-wrap items-center justify-between gap-3 rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
-				<div>
-					<p class="eyebrow text-ink">Activity</p>
-					<h1 class="mt-1 font-display text-3xl font-black text-ink">Blocklist</h1>
-					<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
-						Releases excluded from automatic grabbing. Remove an entry to allow re-grabbing.
-					</p>
-				</div>
-				<nav class="flex items-center gap-2" aria-label="Activity sections">
-					<a href="/activity/queue" class="cap min-h-9 bg-paper-soft px-3.5 text-xs text-ink">Queue</a>
-					<a href="/activity/history" class="cap min-h-9 bg-paper-soft px-3.5 text-xs text-ink">History</a>
-					<a href="/activity/blocklist" aria-current="page" class="cap min-h-9 bg-ink px-3.5 text-xs text-paper-soft">Blocklist</a>
-				</nav>
+			<div class="surface rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
+				<p class="eyebrow text-ink">Activity</p>
+				<h1 class="mt-1 font-display text-3xl font-black text-ink">Blocklist</h1>
+				<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
+					Releases excluded from automatic grabbing. Remove an entry to allow re-grabbing.
+				</p>
 			</div>
 			<section class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
 				if len(data.Items) == 0 {

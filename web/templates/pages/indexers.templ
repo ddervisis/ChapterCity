@@ -21,11 +21,11 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 					</p>
 				</div>
 				<div class="flex flex-wrap items-center gap-2">
-					<button type="button" popovertarget="add-indexer-dialog" class="cap min-h-10 bg-leaf px-4 text-xs text-ink">
-						Add Indexer
+					<button type="button" popovertarget="add-indexer-picker" class="cap min-h-10 bg-leaf px-4 text-xs text-ink">
+						+ Add Indexer
 					</button>
 					<button type="button" popovertarget="new-yaml-dialog" class="cap min-h-10 bg-paper-soft px-4 text-xs text-ink hover:bg-butter-soft">
-						New Custom YAML
+						+ New Custom YAML
 					</button>
 				</div>
 			</div>
@@ -54,7 +54,7 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 							placeholder="https://definitions.example/manifest.json"
 							class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"
 						/>
-						<p class="text-[11px] font-semibold text-muted">SHA-256 verified JSON/YAML index synced into <code class="font-mono">/config/sources/synced/</code>.</p>
+						<p class="text-[11px] font-semibold text-muted">Verified remote source list synced into <code class="font-mono">/config/sources/synced/</code>.</p>
 					</div>
 					<div class="flex flex-wrap items-center gap-2 md:col-span-2">
 						<button type="submit" class="cap min-h-9 bg-leaf px-4 text-xs text-ink">Save Global Settings</button>
@@ -79,9 +79,12 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 			<section class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
 				<h2 class="border-b-2 border-line pb-3 font-display text-xl font-black text-ink">Configured Indexers ({ fmt.Sprintf("%d", len(data.Indexers)) })</h2>
 				if len(data.Indexers) == 0 {
-					<div class="mt-4 rounded-xl border-2 border-dashed border-line bg-paper p-6 text-center">
+					<div class="mt-4 flex flex-col items-center gap-3 rounded-xl border-2 border-dashed border-line bg-paper p-8 text-center">
 						<p class="font-display text-base font-black text-ink">No indexers configured yet</p>
-						<p class="mt-1 text-xs font-semibold text-muted">Add a Torznab/Newznab tracker, MangaDex API, or any loaded YAML scanlator below.</p>
+						<p class="max-w-md text-xs font-semibold text-muted">Add a Torznab/Newznab tracker, MangaDex API, or any loaded YAML scanlator source.</p>
+						<button type="button" popovertarget="add-indexer-picker" class="cap mt-1 min-h-9 bg-leaf px-4 text-xs text-ink">
+							+ Add Indexer
+						</button>
 					</div>
 				} else {
 					<div class="mt-4 overflow-x-auto rounded-xl border-2 border-ink bg-paper">
@@ -152,7 +155,7 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 						</table>
 					</div>
 					for _, idx := range data.Indexers {
-						@editIndexerDialog(idx, data.Definitions)
+						@indexerFormModal("edit-indexer-"+idx.ID, "Edit — "+idx.Name, "/settings/indexers/"+idx.ID, idx, data.Definitions, true, "")
 					}
 				}
 			</section>
@@ -218,7 +221,7 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 								}
 							</div>
 						</article>
-						<div id={ "edit-yaml-" + def.ID } popover="auto" class="site-dialog surface w-full max-w-2xl rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg" role="dialog" aria-label={ "Edit YAML — " + def.Name }>
+						<div id={ "edit-yaml-" + def.ID } popover="auto" class="site-dialog surface w-[min(42rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg" role="dialog" aria-label={ "Edit YAML — " + def.Name }>
 							<h3 class="border-b-2 border-line pb-3 font-display text-lg font-black text-ink">Edit YAML Override — { def.ID }</h3>
 							<form method="post" action="/settings/indexers/definitions" class="mt-4 flex flex-col gap-4">
 								<textarea name="yaml_body" rows="16" class="w-full rounded-xl border-2 border-ink bg-paper p-3 font-mono text-xs font-semibold text-ink">{ def.RawYAML }</textarea>
@@ -228,7 +231,7 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 								</div>
 							</form>
 						</div>
-						<div id={ "test-yaml-" + def.ID } popover="auto" class="site-dialog surface w-full max-w-xl rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg" role="dialog" aria-label={ "Test Scraper — " + def.Name }>
+						<div id={ "test-yaml-" + def.ID } popover="auto" class="site-dialog surface w-[min(36rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg" role="dialog" aria-label={ "Test Scraper — " + def.Name }>
 							<h3 class="border-b-2 border-line pb-3 font-display text-lg font-black text-ink">Test Scraper — { def.Name }</h3>
 							<form
 								method="post"
@@ -250,72 +253,51 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 					}
 				</div>
 			</section>
-			<div id="add-indexer-dialog" popover="auto" class="site-dialog surface w-full max-w-lg rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg" role="dialog" aria-label="Add Indexer">
-				<h2 class="border-b-2 border-line pb-3 font-display text-xl font-black text-ink">Add Indexer</h2>
-				<form method="post" action="/settings/indexers" class="mt-4 flex flex-col gap-3">
-					<div class="grid gap-3 sm:grid-cols-2">
-						<div class="flex flex-col gap-1">
-							<label class="font-display text-xs font-extrabold text-ink uppercase" for="idx-name">Name</label>
-							<input id="idx-name" name="name" type="text" required placeholder="Prowlarr Manga" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
-						</div>
-						<div class="flex flex-col gap-1">
-							<label class="font-display text-xs font-extrabold text-ink uppercase" for="idx-kind">Type</label>
-							<select id="idx-kind" name="kind" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
-								<option value="torznab">Torznab (Prowlarr / Jackett)</option>
-								<option value="newznab">Newznab (Usenet)</option>
-								<option value="direct_mangadex">MangaDex Direct API</option>
-								<option value="direct_yaml">Direct YAML Scanlator</option>
-							</select>
-						</div>
-					</div>
-					<div class="flex flex-col gap-1">
-						<label class="font-display text-xs font-extrabold text-ink uppercase" for="idx-def">YAML Definition (for Direct YAML)</label>
-						<select id="idx-def" name="definition_id" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
-							<option value="">— None (Torznab / Newznab / MangaDex) —</option>
-							for _, def := range data.Definitions {
-								<option value={ def.ID }>{ def.Name } ({ def.ID })</option>
-							}
-						</select>
-					</div>
-					<div class="flex flex-col gap-1">
-						<label class="font-display text-xs font-extrabold text-ink uppercase" for="idx-url">Base URL (Required for Torznab/Newznab; optional override for YAML)</label>
-						<input id="idx-url" name="base_url" type="url" placeholder="http://prowlarr:9696/1/api" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
-					</div>
-					<div class="grid gap-3 sm:grid-cols-2">
-						<div class="flex flex-col gap-1">
-							<label class="font-display text-xs font-extrabold text-ink uppercase" for="idx-key">API Key (Encrypted at rest)</label>
-							<input id="idx-key" name="api_key" type="password" autocomplete="off" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
-						</div>
-						<div class="flex flex-col gap-1">
-							<label class="font-display text-xs font-extrabold text-ink uppercase" for="idx-cats">Categories (CSV, e.g. 7030)</label>
-							<input id="idx-cats" name="categories" type="text" placeholder="7030" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
-						</div>
-					</div>
-					<div class="grid gap-3 sm:grid-cols-2">
-						<div class="flex flex-col gap-1">
-							<label class="font-display text-xs font-extrabold text-ink uppercase" for="idx-prio">Priority (1 = highest, 50 = lowest)</label>
-							<input id="idx-prio" name="priority" type="number" min="1" max="50" value="25" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
-						</div>
-						<div class="flex flex-col gap-1">
-							<label class="font-display text-xs font-extrabold text-ink uppercase" for="idx-rpm">Rate Limit (RPM)</label>
-							<input id="idx-rpm" name="rate_limit_rpm" type="number" min="1" max="300" value="30" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
-						</div>
-					</div>
-					<div class="flex flex-wrap gap-3 pt-1 text-xs font-bold text-ink">
-						<label class="inline-flex items-center gap-1.5"><input type="checkbox" name="enabled" value="true" checked/><span>Enabled</span></label>
-						<label class="inline-flex items-center gap-1.5"><input type="checkbox" name="enable_rss" value="true" checked/><span>RSS</span></label>
-						<label class="inline-flex items-center gap-1.5"><input type="checkbox" name="enable_interactive_search" value="true" checked/><span>Interactive</span></label>
-						<label class="inline-flex items-center gap-1.5"><input type="checkbox" name="enable_auto_search" value="true" checked/><span>Auto Search</span></label>
-						<label class="inline-flex items-center gap-1.5"><input type="checkbox" name="use_flaresolverr" value="true"/><span>FlareSolverr</span></label>
-					</div>
-					<div class="flex items-center justify-end gap-2 border-t-2 border-line pt-4">
-						<button type="button" popovertarget="add-indexer-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
-						<button type="submit" class="cap min-h-9 bg-leaf px-5 text-xs text-ink">Add Indexer</button>
-					</div>
-				</form>
-			</div>
-			<div id="new-yaml-dialog" popover="auto" class="site-dialog surface w-full max-w-2xl rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg" role="dialog" aria-label="New Custom YAML Definition">
-				<h2 class="border-b-2 border-line pb-3 font-display text-xl font-black text-ink">New Custom YAML Scanlator Definition</h2>
+			@addIndexerPickerDialog()
+			@indexerFormModal("add-idx-torznab", "Add Torznab Indexer", "/settings/indexers", view.IndexerRowView{
+				Kind:                    "torznab",
+				CategoriesCSV:           "7030",
+				Priority:                25,
+				RateLimitRPM:            30,
+				Enabled:                 true,
+				EnableRSS:               true,
+				EnableInteractiveSearch: true,
+				EnableAutoSearch:        true,
+			}, data.Definitions, false, "add-indexer-picker")
+			@indexerFormModal("add-idx-newznab", "Add Newznab Indexer", "/settings/indexers", view.IndexerRowView{
+				Kind:                    "newznab",
+				CategoriesCSV:           "7030",
+				Priority:                25,
+				RateLimitRPM:            30,
+				Enabled:                 true,
+				EnableRSS:               true,
+				EnableInteractiveSearch: true,
+				EnableAutoSearch:        true,
+			}, data.Definitions, false, "add-indexer-picker")
+			@indexerFormModal("add-idx-direct_mangadex", "Add MangaDex Direct API", "/settings/indexers", view.IndexerRowView{
+				Kind:                    "direct_mangadex",
+				Name:                    "MangaDex",
+				Priority:                25,
+				RateLimitRPM:            30,
+				Enabled:                 true,
+				EnableRSS:               true,
+				EnableInteractiveSearch: true,
+				EnableAutoSearch:        true,
+			}, data.Definitions, false, "add-indexer-picker")
+			@indexerFormModal("add-idx-direct_yaml", "Add YAML Scanlator", "/settings/indexers", view.IndexerRowView{
+				Kind:                    "direct_yaml",
+				Priority:                25,
+				RateLimitRPM:            30,
+				Enabled:                 true,
+				EnableRSS:               true,
+				EnableInteractiveSearch: true,
+				EnableAutoSearch:        true,
+			}, data.Definitions, false, "add-indexer-picker")
+			<div id="new-yaml-dialog" popover="auto" class="site-dialog surface w-[min(42rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg" role="dialog" aria-label="New Custom YAML Definition">
+				<div class="flex items-center justify-between gap-2 border-b-2 border-line pb-3">
+					<h2 class="font-display text-xl font-black text-ink">New Custom YAML Scanlator Definition</h2>
+					<button type="button" popovertarget="new-yaml-dialog" popovertargetaction="hide" class="cap min-h-8 bg-paper px-3 text-xs text-ink">Close</button>
+				</div>
 				<form method="post" action="/settings/indexers/definitions" class="mt-4 flex flex-col gap-4">
 					<textarea name="yaml_body" rows="16" class="w-full rounded-xl border-2 border-ink bg-paper p-3 font-mono text-xs font-semibold text-ink">{ data.NewYAMLTemplate }</textarea>
 					<div class="flex items-center justify-end gap-2">
@@ -326,6 +308,69 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 			</div>
 		</section>
 	}
+}
+
+templ addIndexerPickerDialog() {
+	<div
+		id="add-indexer-picker"
+		popover="auto"
+		class="site-dialog type-picker-dialog surface w-[min(42rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg"
+		role="dialog"
+		aria-label="Choose Indexer Type"
+	>
+		<div class="flex items-center justify-between gap-2 border-b-2 border-line pb-3">
+			<div>
+				<p class="eyebrow text-ink">Indexers</p>
+				<h2 class="font-display text-xl font-black text-ink">Add Indexer</h2>
+			</div>
+			<button type="button" popovertarget="add-indexer-picker" popovertargetaction="hide" class="cap min-h-8 bg-paper px-3 text-xs text-ink">Close</button>
+		</div>
+		<p class="mt-3 text-xs font-semibold text-muted">Choose an indexer or direct source type.</p>
+		<div class="mt-4 flex flex-col gap-5">
+			<div>
+				<h3 class="border-b border-line pb-1.5 font-display text-xs font-black tracking-wide text-muted uppercase">Torrents &amp; Usenet</h3>
+				<div class="mt-2.5 grid gap-3 sm:grid-cols-2">
+					<button
+						type="button"
+						popovertarget="add-idx-torznab"
+						class="cap-card surface cursor-pointer items-start gap-1 bg-paper p-4 text-left hover:bg-butter-soft"
+					>
+						<span class="font-display text-base font-black text-ink">Torznab</span>
+						<span class="text-xs font-semibold text-muted">Connect Prowlarr, Jackett, or any Torznab-compatible torrent indexer.</span>
+					</button>
+					<button
+						type="button"
+						popovertarget="add-idx-newznab"
+						class="cap-card surface cursor-pointer items-start gap-1 bg-paper p-4 text-left hover:bg-butter-soft"
+					>
+						<span class="font-display text-base font-black text-ink">Newznab</span>
+						<span class="text-xs font-semibold text-muted">Connect Prowlarr, NZBHydra2, or any Newznab-compatible Usenet indexer.</span>
+					</button>
+				</div>
+			</div>
+			<div>
+				<h3 class="border-b border-line pb-1.5 font-display text-xs font-black tracking-wide text-muted uppercase">Direct Sources</h3>
+				<div class="mt-2.5 grid gap-3 sm:grid-cols-2">
+					<button
+						type="button"
+						popovertarget="add-idx-direct_mangadex"
+						class="cap-card surface cursor-pointer items-start gap-1 bg-paper p-4 text-left hover:bg-butter-soft"
+					>
+						<span class="font-display text-base font-black text-ink">MangaDex API</span>
+						<span class="text-xs font-semibold text-muted">Search and download chapters directly via the official MangaDex API.</span>
+					</button>
+					<button
+						type="button"
+						popovertarget="add-idx-direct_yaml"
+						class="cap-card surface cursor-pointer items-start gap-1 bg-paper p-4 text-left hover:bg-butter-soft"
+					>
+						<span class="font-display text-base font-black text-ink">YAML Scanlator</span>
+						<span class="text-xs font-semibold text-muted">Search and download directly from a loaded YAML scanlator definition.</span>
+					</button>
+				</div>
+			</div>
+		</div>
+	</div>
 }
 
 // ScraperTestFragment renders the HTMX live Test Scraper output inside a definition's test dialog.
@@ -359,72 +404,160 @@ templ ScraperTestFragment(r view.ScraperTestView) {
 	</div>
 }
 
-templ editIndexerDialog(idx view.IndexerRowView, defs []view.YAMLDefinitionView) {
-	<div id={ "edit-indexer-" + idx.ID } popover="auto" class="site-dialog surface w-full max-w-lg rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg" role="dialog" aria-label={ "Edit Indexer — " + idx.Name }>
-		<h3 class="border-b-2 border-line pb-3 font-display text-xl font-black text-ink">Edit Indexer — { idx.Name }</h3>
-		<form method="post" action={ templ.SafeURL("/settings/indexers/" + idx.ID) } class="mt-4 flex flex-col gap-3">
-			<div class="grid gap-3 sm:grid-cols-2">
+templ indexerFormModal(id, title, action string, idx view.IndexerRowView, defs []view.YAMLDefinitionView, isEdit bool, backTarget string) {
+	<div id={ id } popover="auto" class={ "site-dialog surface w-[min(36rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg", templ.KV("type-form-dialog", backTarget != "") } role="dialog" aria-label={ title }>
+		<div class="flex items-center justify-between gap-2 border-b-2 border-line pb-3">
+			<div>
+				<p class="eyebrow text-ink">{ indexerKindEyebrow(idx.Kind) }</p>
+				<h3 class="font-display text-xl font-black text-ink">{ title }</h3>
+			</div>
+			<button type="button" popovertarget={ closeAllTarget(id, backTarget) } popovertargetaction="hide" class="cap min-h-8 bg-paper px-3 text-xs text-ink">Close</button>
+		</div>
+		<form method="post" action={ templ.SafeURL(action) } class="mt-4 flex flex-col gap-3.5">
+			<input type="hidden" name="kind" value={ idx.Kind }/>
+			<div class="flex flex-col gap-1">
+				<label class="font-display text-xs font-extrabold text-ink uppercase">Name</label>
+				<input name="name" type="text" required value={ idx.Name } placeholder={ indexerNamePlaceholder(idx.Kind) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
+			</div>
+			if idx.Kind == "torznab" || idx.Kind == "newznab" {
 				<div class="flex flex-col gap-1">
-					<label class="font-display text-xs font-extrabold text-ink uppercase">Name</label>
-					<input name="name" type="text" required value={ idx.Name } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
+					<label class="font-display text-xs font-extrabold text-ink uppercase">API Base URL</label>
+					<input name="base_url" type="url" required value={ idx.BaseURL } placeholder={ indexerURLPlaceholder(idx.Kind) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+					<p class="text-[11px] font-semibold text-muted">Full indexer endpoint URL (from Prowlarr, Jackett, or your Usenet provider).</p>
 				</div>
+				<div class="grid gap-3 sm:grid-cols-2">
+					<div class="flex flex-col gap-1">
+						<label class="font-display text-xs font-extrabold text-ink uppercase">API Key</label>
+						<input name="api_key" type="password" autocomplete="off" placeholder={ apiKeyPlaceholder(isEdit && idx.HasAPIKey) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+						<p class="text-[11px] font-semibold text-muted">
+							if isEdit {
+								Leave blank to keep the existing saved key.
+							} else {
+								Stored encrypted. Required for most indexers.
+							}
+						</p>
+					</div>
+					<div class="flex flex-col gap-1">
+						<label class="font-display text-xs font-extrabold text-ink uppercase">Categories</label>
+						<input name="categories" type="text" value={ idx.CategoriesCSV } placeholder="7030" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+						<p class="text-[11px] font-semibold text-muted">Comma-separated category IDs (e.g. 7030 for Comics).</p>
+					</div>
+				</div>
+			} else if idx.Kind == "direct_yaml" {
 				<div class="flex flex-col gap-1">
-					<label class="font-display text-xs font-extrabold text-ink uppercase">Type</label>
-					<select name="kind" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
-						<option value="torznab" selected?={ idx.Kind == "torznab" }>Torznab</option>
-						<option value="newznab" selected?={ idx.Kind == "newznab" }>Newznab</option>
-						<option value="direct_mangadex" selected?={ idx.Kind == "direct_mangadex" }>MangaDex Direct API</option>
-						<option value="direct_yaml" selected?={ idx.Kind == "direct_yaml" }>Direct YAML Scanlator</option>
+					<label class="font-display text-xs font-extrabold text-ink uppercase">YAML Source Definition</label>
+					<select name="definition_id" required class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
+						<option value="" selected?={ idx.DefinitionID == "" }>— Select a YAML definition —</option>
+						for _, def := range defs {
+							<option value={ def.ID } selected?={ idx.DefinitionID == def.ID }>{ def.Name } ({ def.ID })</option>
+						}
 					</select>
+					<p class="text-[11px] font-semibold text-muted">Loaded from <code class="font-mono">/config/sources/</code> (create custom files via + New Custom YAML).</p>
 				</div>
-			</div>
-			<div class="flex flex-col gap-1">
-				<label class="font-display text-xs font-extrabold text-ink uppercase">YAML Definition</label>
-				<select name="definition_id" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
-					<option value="" selected?={ idx.DefinitionID == "" }>— None —</option>
-					for _, def := range defs {
-						<option value={ def.ID } selected?={ idx.DefinitionID == def.ID }>{ def.Name } ({ def.ID })</option>
-					}
-				</select>
-			</div>
-			<div class="flex flex-col gap-1">
-				<label class="font-display text-xs font-extrabold text-ink uppercase">Base URL</label>
-				<input name="base_url" type="url" value={ idx.BaseURL } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
-			</div>
+				<div class="flex flex-col gap-1">
+					<label class="font-display text-xs font-extrabold text-ink uppercase">Mirror URL Override (Optional)</label>
+					<input name="base_url" type="url" value={ idx.BaseURL } placeholder="Leave blank to use YAML default" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+					<p class="text-[11px] font-semibold text-muted">Only set if the site moved to a different domain mirror than the YAML file.</p>
+				</div>
+			}
 			<div class="grid gap-3 sm:grid-cols-2">
 				<div class="flex flex-col gap-1">
-					<label class="font-display text-xs font-extrabold text-ink uppercase">API Key (leave blank to keep)</label>
-					<input name="api_key" type="password" autocomplete="off" placeholder={ apiKeyPlaceholder(idx.HasAPIKey) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
-				</div>
-				<div class="flex flex-col gap-1">
-					<label class="font-display text-xs font-extrabold text-ink uppercase">Categories (CSV)</label>
-					<input name="categories" type="text" value={ idx.CategoriesCSV } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
-				</div>
-			</div>
-			<div class="grid gap-3 sm:grid-cols-2">
-				<div class="flex flex-col gap-1">
-					<label class="font-display text-xs font-extrabold text-ink uppercase">Priority (1..50)</label>
+					<label class="font-display text-xs font-extrabold text-ink uppercase">Priority (1–50)</label>
 					<input name="priority" type="number" min="1" max="50" value={ fmt.Sprintf("%d", idx.Priority) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
+					<p class="text-[11px] font-semibold text-muted">Lower number = preferred tie-breaker when scores match.</p>
 				</div>
 				<div class="flex flex-col gap-1">
-					<label class="font-display text-xs font-extrabold text-ink uppercase">Rate Limit (RPM)</label>
+					<label class="font-display text-xs font-extrabold text-ink uppercase">Rate Limit (Requests / Min)</label>
 					<input name="rate_limit_rpm" type="number" min="1" max="300" value={ fmt.Sprintf("%d", idx.RateLimitRPM) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
+					<p class="text-[11px] font-semibold text-muted">Maximum queries per minute sent to this source.</p>
 				</div>
 			</div>
-			<div class="flex flex-wrap gap-3 pt-1 text-xs font-bold text-ink">
-				<label class="inline-flex items-center gap-1.5"><input type="checkbox" name="enabled" value="true" checked?={ idx.Enabled }/><span>Enabled</span></label>
-				<label class="inline-flex items-center gap-1.5"><input type="checkbox" name="enable_rss" value="true" checked?={ idx.EnableRSS }/><span>RSS</span></label>
-				<label class="inline-flex items-center gap-1.5"><input type="checkbox" name="enable_interactive_search" value="true" checked?={ idx.EnableInteractiveSearch }/><span>Interactive</span></label>
-				<label class="inline-flex items-center gap-1.5"><input type="checkbox" name="enable_auto_search" value="true" checked?={ idx.EnableAutoSearch }/><span>Auto Search</span></label>
-				<label class="inline-flex items-center gap-1.5"><input type="checkbox" name="use_flaresolverr" value="true" checked?={ idx.UseFlareSolverr }/><span>FlareSolverr</span></label>
+			<div class="flex flex-col gap-2 rounded-xl border-2 border-line bg-paper p-3">
+				<p class="text-[11px] font-extrabold text-muted uppercase">Capabilities &amp; Status</p>
+				<label class="flex cursor-pointer items-center justify-between gap-3 py-0.5">
+					<div>
+						<span class="block text-xs font-extrabold text-ink">Enabled</span>
+						<span class="block text-[11px] font-semibold text-muted">Turn off to pause this indexer without deleting its settings.</span>
+					</div>
+					<input type="checkbox" name="enabled" value="true" checked?={ idx.Enabled } class="toggle"/>
+				</label>
+				<label class="flex cursor-pointer items-center justify-between gap-3 border-t border-line pt-2">
+					<div>
+						<span class="block text-xs font-extrabold text-ink">RSS Sync</span>
+						<span class="block text-[11px] font-semibold text-muted">Check this indexer automatically on the scheduled RSS sync interval.</span>
+					</div>
+					<input type="checkbox" name="enable_rss" value="true" checked?={ idx.EnableRSS } class="toggle"/>
+				</label>
+				<label class="flex cursor-pointer items-center justify-between gap-3 border-t border-line pt-2">
+					<div>
+						<span class="block text-xs font-extrabold text-ink">Interactive Search</span>
+						<span class="block text-[11px] font-semibold text-muted">Include results when you manually click Interactive Search.</span>
+					</div>
+					<input type="checkbox" name="enable_interactive_search" value="true" checked?={ idx.EnableInteractiveSearch } class="toggle"/>
+				</label>
+				<label class="flex cursor-pointer items-center justify-between gap-3 border-t border-line pt-2">
+					<div>
+						<span class="block text-xs font-extrabold text-ink">Automatic Search</span>
+						<span class="block text-[11px] font-semibold text-muted">Include when triggering one-click automatic or Wanted searches.</span>
+					</div>
+					<input type="checkbox" name="enable_auto_search" value="true" checked?={ idx.EnableAutoSearch } class="toggle"/>
+				</label>
+				if idx.Kind == "direct_yaml" {
+					<label class="flex cursor-pointer items-center justify-between gap-3 border-t border-line pt-2">
+						<div>
+							<span class="block text-xs font-extrabold text-ink">Use FlareSolverr</span>
+							<span class="block text-[11px] font-semibold text-muted">Route requests through FlareSolverr to bypass Cloudflare challenges.</span>
+						</div>
+						<input type="checkbox" name="use_flaresolverr" value="true" checked?={ idx.UseFlareSolverr } class="toggle"/>
+					</label>
+				}
 			</div>
-			<div class="flex items-center justify-end gap-2 border-t-2 border-line pt-4">
-				<button type="button" popovertarget={ "edit-indexer-" + idx.ID } popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
-				<button type="submit" class="cap min-h-9 bg-leaf px-5 text-xs text-ink">Save Indexer</button>
+			<div class="flex items-center justify-between gap-2 border-t-2 border-line pt-4">
+				<div>
+					if backTarget != "" {
+						<button type="button" popovertarget={ id } popovertargetaction="hide" class="cap min-h-9 bg-paper px-3.5 text-xs text-ink">
+							← Change Type
+						</button>
+					}
+				</div>
+				<div class="flex items-center gap-2">
+					<button type="button" popovertarget={ closeAllTarget(id, backTarget) } popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
+					<button type="submit" class="cap min-h-9 bg-leaf px-5 text-xs text-ink">
+						if isEdit {
+							Save Indexer
+						} else {
+							Add Indexer
+						}
+					</button>
+				</div>
 			</div>
 		</form>
 	</div>
 }
+
+type indexerKindMeta struct {
+	eyebrow         string
+	namePlaceholder string
+	urlPlaceholder  string
+}
+
+var indexerKinds = map[string]indexerKindMeta{
+	"torznab":         {eyebrow: "Torznab · Torrent Indexer", namePlaceholder: "e.g. Prowlarr Manga", urlPlaceholder: "http://prowlarr:9696/1/api"},
+	"newznab":         {eyebrow: "Newznab · Usenet Indexer", namePlaceholder: "e.g. Usenet Comics", urlPlaceholder: "http://prowlarr:9696/2/api"},
+	"direct_mangadex": {eyebrow: "MangaDex · Direct API", namePlaceholder: "MangaDex", urlPlaceholder: "http://prowlarr:9696/1/api"},
+	"direct_yaml":     {eyebrow: "YAML · Direct Scanlator", namePlaceholder: "e.g. Scanlator Name", urlPlaceholder: "http://prowlarr:9696/1/api"},
+}
+
+func getIndexerKindMeta(kind string) indexerKindMeta {
+	if m, ok := indexerKinds[kind]; ok {
+		return m
+	}
+	return indexerKindMeta{eyebrow: "Indexer", namePlaceholder: "Indexer Name", urlPlaceholder: "http://prowlarr:9696/1/api"}
+}
+
+func indexerKindEyebrow(kind string) string     { return getIndexerKindMeta(kind).eyebrow }
+func indexerNamePlaceholder(kind string) string { return getIndexerKindMeta(kind).namePlaceholder }
+func indexerURLPlaceholder(kind string) string  { return getIndexerKindMeta(kind).urlPlaceholder }
 
 func apiKeyPlaceholder(hasKey bool) string {
 	if hasKey {

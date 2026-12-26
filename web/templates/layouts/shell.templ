@@ -227,69 +227,86 @@ func badgeIDAttrs(withIDs bool, id string) templ.Attributes {
 templ sidebarNav(meta view.PageMeta, withIDs bool) {
 	<nav class="flex flex-1 flex-col gap-1 p-3 pb-28" aria-label="Primary">
 		<p class="eyebrow px-3 pt-1 pb-1.5">Console</p>
-		<details open>
-			<summary class={ navLinkClass(meta.ActiveNav == "series" || meta.ActiveNav == "add") + " cursor-pointer list-none select-none" }>
+		<div>
+			<a href="/" class={ navLinkClass(meta.ActiveNav == "series" || meta.ActiveNav == "add") } if meta.ActiveNav == "series" { aria-current="page" }>
 				<span class="inline-flex items-center gap-2.5">
 					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#grid"></use></svg>
-					<span class="app-shell-label">Library</span>
+					<span class="app-shell-label">Series</span>
 				</span>
-				<svg class="size-3 shrink-0" width="12" height="12" aria-hidden="true"><use href="/static/icons.svg#chevron-down"></use></svg>
-			</summary>
-			<div class="mt-1 ml-4 flex flex-col gap-0.5 border-l-2 border-line pl-2.5">
-				<a href="/" class={ subNavLinkClass(meta.ActiveNav == "series") } if meta.ActiveNav == "series" { aria-current="page" }>Series</a>
-				<a href="/add" class={ subNavLinkClass(meta.ActiveNav == "add" && meta.ActiveSubNav != "import") } if meta.ActiveNav == "add" && meta.ActiveSubNav != "import" { aria-current="page" }>Add New</a>
-				<a href="/add/import" class={ subNavLinkClass(meta.ActiveNav == "add" && meta.ActiveSubNav == "import") } if meta.ActiveNav == "add" && meta.ActiveSubNav == "import" { aria-current="page" }>Library Import</a>
-			</div>
-		</details>
+			</a>
+			if meta.ActiveNav == "series" || meta.ActiveNav == "add" {
+				<div class="mt-1 ml-4 flex flex-col gap-0.5 border-l-2 border-line pl-2.5">
+					<a href="/add" class={ subNavLinkClass(meta.ActiveNav == "add" && meta.ActiveSubNav != "import") } if meta.ActiveNav == "add" && meta.ActiveSubNav != "import" { aria-current="page" }>Add New</a>
+					<a href="/add/import" class={ subNavLinkClass(meta.ActiveNav == "add" && meta.ActiveSubNav == "import") } if meta.ActiveNav == "add" && meta.ActiveSubNav == "import" { aria-current="page" }>Library Import</a>
+				</div>
+			}
+		</div>
 		<a href="/calendar" class={ navLinkClass(meta.ActiveNav == "calendar") } if meta.ActiveNav == "calendar" { aria-current="page" }>
 			<span class="inline-flex items-center gap-2.5">
 				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#card"></use></svg>
 				<span class="app-shell-label">Calendar</span>
 			</span>
 		</a>
-		<a href="/activity/queue" class={ navLinkClass(meta.ActiveNav == "activity") } if meta.ActiveNav == "activity" { aria-current="page" }>
-			<span class="inline-flex items-center gap-2.5">
-				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#clock"></use></svg>
-				<span class="app-shell-label">Activity</span>
-			</span>
-			<span { badgeIDAttrs(withIDs, "nav-badge-queue")... }>
-				if meta.Badges.QueueCount > 0 {
-					<span class="chip tabular-nums">{ fmt.Sprintf("%d", meta.Badges.QueueCount) }</span>
-				}
-			</span>
-		</a>
-		<a href="/wanted/missing" class={ navLinkClass(meta.ActiveNav == "wanted") } if meta.ActiveNav == "wanted" { aria-current="page" }>
-			<span class="inline-flex items-center gap-2.5">
-				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bolt"></use></svg>
-				<span class="app-shell-label">Wanted</span>
-			</span>
-			<span { badgeIDAttrs(withIDs, "nav-badge-wanted")... }>
-				if meta.Badges.WantedCount > 0 {
-					<span class="chip tabular-nums">{ fmt.Sprintf("%d", meta.Badges.WantedCount) }</span>
-				}
-			</span>
-		</a>
-		<hr class="my-2 border-t-2 border-line"/>
-		<details open?={ meta.ActiveNav == "settings" }>
-			<summary class={ navLinkClass(meta.ActiveNav == "settings") + " cursor-pointer list-none select-none" }>
+		<div>
+			<a href="/activity/queue" class={ navLinkClass(meta.ActiveNav == "activity") } if meta.ActiveNav == "activity" && meta.ActiveSubNav == "queue" { aria-current="page" }>
 				<span class="inline-flex items-center gap-2.5">
-					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#toggle-icon"></use></svg>
+					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#clock"></use></svg>
+					<span class="app-shell-label">Activity</span>
+				</span>
+				<span { badgeIDAttrs(withIDs, "nav-badge-queue")... }>
+					if meta.Badges.QueueCount > 0 {
+						<span class="chip tabular-nums">{ fmt.Sprintf("%d", meta.Badges.QueueCount) }</span>
+					}
+				</span>
+			</a>
+			if meta.ActiveNav == "activity" {
+				<div class="mt-1 ml-4 flex flex-col gap-0.5 border-l-2 border-line pl-2.5">
+					<a href="/activity/queue" class={ subNavLinkClass(meta.ActiveSubNav == "queue") } if meta.ActiveSubNav == "queue" { aria-current="page" }>Queue</a>
+					<a href="/activity/history" class={ subNavLinkClass(meta.ActiveSubNav == "history") } if meta.ActiveSubNav == "history" { aria-current="page" }>History</a>
+					<a href="/activity/blocklist" class={ subNavLinkClass(meta.ActiveSubNav == "blocklist") } if meta.ActiveSubNav == "blocklist" { aria-current="page" }>Blocklist</a>
+				</div>
+			}
+		</div>
+		<div>
+			<a href="/wanted/missing" class={ navLinkClass(meta.ActiveNav == "wanted") } if meta.ActiveNav == "wanted" && meta.ActiveSubNav == "missing" { aria-current="page" }>
+				<span class="inline-flex items-center gap-2.5">
+					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bolt"></use></svg>
+					<span class="app-shell-label">Wanted</span>
+				</span>
+				<span { badgeIDAttrs(withIDs, "nav-badge-wanted")... }>
+					if meta.Badges.WantedCount > 0 {
+						<span class="chip tabular-nums">{ fmt.Sprintf("%d", meta.Badges.WantedCount) }</span>
+					}
+				</span>
+			</a>
+			if meta.ActiveNav == "wanted" {
+				<div class="mt-1 ml-4 flex flex-col gap-0.5 border-l-2 border-line pl-2.5">
+					<a href="/wanted/missing" class={ subNavLinkClass(meta.ActiveSubNav == "missing") } if meta.ActiveSubNav == "missing" { aria-current="page" }>Missing</a>
+					<a href="/wanted/cutoff" class={ subNavLinkClass(meta.ActiveSubNav == "cutoff") } if meta.ActiveSubNav == "cutoff" { aria-current="page" }>Cutoff Unmet</a>
+				</div>
+			}
+		</div>
+		<hr class="my-2 border-t-2 border-line"/>
+		<div>
+			<a href="/settings" class={ navLinkClass(meta.ActiveNav == "settings") } if meta.ActiveNav == "settings" && meta.ActiveSubNav == "" { aria-current="page" }>
+				<span class="inline-flex items-center gap-2.5">
+					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
 					<span class="app-shell-label">Settings</span>
 				</span>
-				<svg class="size-3 shrink-0" width="12" height="12" aria-hidden="true"><use href="/static/icons.svg#chevron-down"></use></svg>
-			</summary>
-			<div class="mt-1 ml-4 flex flex-col gap-0.5 border-l-2 border-line pl-2.5">
-				<a href="/settings/libraries" class={ subNavLinkClass(meta.ActiveSubNav == "libraries") }>Libraries</a>
-				<a href="/settings/profiles" class={ subNavLinkClass(meta.ActiveSubNav == "profiles") }>Profiles</a>
-				<a href="/settings/indexers" class={ subNavLinkClass(meta.ActiveSubNav == "indexers") }>Indexers</a>
-				<a href="/settings/downloaders" class={ subNavLinkClass(meta.ActiveSubNav == "downloaders") }>Downloaders</a>
-				<a href="/settings/media" class={ subNavLinkClass(meta.ActiveSubNav == "media") }>Media Management</a>
-				<a href="/settings/connections" class={ subNavLinkClass(meta.ActiveSubNav == "connections") }>Connections</a>
-				<a href="/settings/general" class={ subNavLinkClass(meta.ActiveSubNav == "general") }>General</a>
-			</div>
-		</details>
-		<details open?={ meta.ActiveNav == "system" }>
-			<summary class={ navLinkClass(meta.ActiveNav == "system") + " cursor-pointer list-none select-none" }>
+			</a>
+			if meta.ActiveNav == "settings" {
+				<div class="mt-1 ml-4 flex flex-col gap-0.5 border-l-2 border-line pl-2.5">
+					<a href="/settings/media" class={ subNavLinkClass(meta.ActiveSubNav == "media") } if meta.ActiveSubNav == "media" { aria-current="page" }>Media Management</a>
+					<a href="/settings/profiles" class={ subNavLinkClass(meta.ActiveSubNav == "profiles") } if meta.ActiveSubNav == "profiles" { aria-current="page" }>Profiles</a>
+					<a href="/settings/indexers" class={ subNavLinkClass(meta.ActiveSubNav == "indexers") } if meta.ActiveSubNav == "indexers" { aria-current="page" }>Indexers</a>
+					<a href="/settings/downloaders" class={ subNavLinkClass(meta.ActiveSubNav == "downloaders") } if meta.ActiveSubNav == "downloaders" { aria-current="page" }>Download Clients</a>
+					<a href="/settings/connections" class={ subNavLinkClass(meta.ActiveSubNav == "connections") } if meta.ActiveSubNav == "connections" { aria-current="page" }>Connect</a>
+					<a href="/settings/general" class={ subNavLinkClass(meta.ActiveSubNav == "general") } if meta.ActiveSubNav == "general" { aria-current="page" }>General</a>
+				</div>
+			}
+		</div>
+		<div>
+			<a href="/system/status" class={ navLinkClass(meta.ActiveNav == "system") }>
 				<span class="inline-flex items-center gap-2.5">
 					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#monitor"></use></svg>
 					<span class="app-shell-label">System</span>
@@ -299,14 +316,16 @@ templ sidebarNav(meta view.PageMeta, withIDs bool) {
 						<span class="inline-flex size-5 items-center justify-center rounded-full border border-ink bg-butter font-display text-xs font-black text-ink">!</span>
 					}
 				</span>
-			</summary>
-			<div class="mt-1 ml-4 flex flex-col gap-0.5 border-l-2 border-line pl-2.5">
-				<a href="/system/status" class={ subNavLinkClass(meta.ActiveSubNav == "status") }>Status</a>
-				<a href="/system/tasks" class={ subNavLinkClass(meta.ActiveSubNav == "tasks") }>Tasks</a>
-				<a href="/system/backup" class={ subNavLinkClass(meta.ActiveSubNav == "backup") }>Backup</a>
-				<a href="/system/logs" class={ subNavLinkClass(meta.ActiveSubNav == "logs") }>Logs</a>
-			</div>
-		</details>
+			</a>
+			if meta.ActiveNav == "system" {
+				<div class="mt-1 ml-4 flex flex-col gap-0.5 border-l-2 border-line pl-2.5">
+					<a href="/system/status" class={ subNavLinkClass(meta.ActiveSubNav == "status") } if meta.ActiveSubNav == "status" { aria-current="page" }>Status</a>
+					<a href="/system/tasks" class={ subNavLinkClass(meta.ActiveSubNav == "tasks") } if meta.ActiveSubNav == "tasks" { aria-current="page" }>Tasks</a>
+					<a href="/system/backup" class={ subNavLinkClass(meta.ActiveSubNav == "backup") } if meta.ActiveSubNav == "backup" { aria-current="page" }>Backup</a>
+					<a href="/system/logs" class={ subNavLinkClass(meta.ActiveSubNav == "logs") } if meta.ActiveSubNav == "logs" { aria-current="page" }>Logs</a>
+				</div>
+			}
+		</div>
 	</nav>
 }
 

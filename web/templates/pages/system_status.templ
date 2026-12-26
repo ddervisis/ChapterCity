@@ -1,0 +1,124 @@
+package pages
+
+import (
+	"fmt"
+
+	"github.com/ddervisis/ChapterCity/web/templates/layouts"
+	"github.com/ddervisis/ChapterCity/web/templates/view"
+)
+
+// SystemStatusPage renders System -> Status (/system/status) with live Health Checks, Disk Space, and Runtime diagnostics.
+templ SystemStatusPage(meta view.PageMeta, data view.SystemStatusPageView) {
+	@layouts.AppShell(meta) {
+		<section class="flex w-full flex-col gap-6 p-4 md:p-6">
+			<div class="surface flex flex-wrap items-center justify-between gap-4 rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
+				<div>
+					<p class="eyebrow text-ink">System</p>
+					<h1 class="mt-1 font-display text-3xl font-black text-ink">Status &amp; Health</h1>
+					<p class="mt-1 text-sm font-semibold text-ink-soft">
+						Health checks, library disk space, storage stats, and API / OPDS endpoints.
+					</p>
+				</div>
+				<div class="flex flex-wrap items-center gap-2">
+					<a href="/api/v1/docs" class="cap min-h-9 bg-paper-soft px-3.5 text-xs text-ink no-underline hover:bg-butter-soft">API Docs</a>
+					<a href="/opds" class="cap min-h-9 bg-paper-soft px-3.5 text-xs text-ink no-underline hover:bg-leaf-soft">OPDS Feed</a>
+				</div>
+			</div>
+			if data.PendingRestore {
+				<div class="surface rounded-2xl border-2 border-ink bg-butter p-4 text-xs font-extrabold text-ink shadow-key-sm" role="status">
+					A database backup is staged for restore. Restart Chapter City to finish restoring.
+				</div>
+			}
+			<section class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
+				<h2 class="border-b-2 border-line pb-3 font-display text-xl font-black text-ink">Health Checks</h2>
+				if len(data.HealthIssues) == 0 {
+					<div class="mt-4 rounded-xl border-2 border-ink bg-leaf-soft px-4 py-3 font-display text-sm font-black text-ink">
+						All systems healthy — database, library folders, authentication, and indexers report no issues.
+					</div>
+				} else {
+					<ul class="mt-4 flex flex-col gap-2.5">
+						for _, h := range data.HealthIssues {
+							<li class={ healthCardClass(h.Severity) }>
+								<span class="rounded-full border border-ink bg-paper-soft px-2 py-0.5 font-display text-[10px] font-black text-ink uppercase">{ h.Severity }</span>
+								<strong class="font-display text-xs font-black text-ink">{ h.Source }:</strong>
+								<span class="text-xs font-bold">{ h.Message }</span>
+							</li>
+						}
+					</ul>
+				}
+			</section>
+			<section class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
+				<h2 class="border-b-2 border-line pb-3 font-display text-xl font-black text-ink">Disk Space</h2>
+				<div class="mt-4 overflow-x-auto rounded-xl border-2 border-ink bg-paper">
+					<table class="w-full border-collapse text-left text-xs">
+						<thead>
+							<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
+								<th class="px-3.5 py-2.5">Location</th>
+								<th class="px-3 py-2.5">Path</th>
+								<th class="px-3 py-2.5 whitespace-nowrap">Free Space</th>
+								<th class="px-3 py-2.5 whitespace-nowrap">Total Space</th>
+								<th class="w-48 px-3.5 py-2.5">Usage</th>
+							</tr>
+						</thead>
+						<tbody class="divide-y divide-line">
+							for _, ds := range data.DiskSpaces {
+								<tr>
+									<td class="px-3.5 py-2.5 font-display font-black text-ink">{ ds.Label }</td>
+									<td class="px-3 py-2.5 font-mono text-[11px] font-semibold text-ink-soft">{ ds.Path }</td>
+									if ds.Missing {
+										<td colspan="3" class="px-3 py-2.5 font-bold text-danger">Directory missing or inaccessible</td>
+									} else {
+										<td class="px-3 py-2.5 font-mono text-[11px] font-bold tabular-nums text-ink">{ ds.FreeLabel }</td>
+										<td class="px-3 py-2.5 font-mono text-[11px] tabular-nums text-muted">{ ds.TotalLabel }</td>
+										<td class="px-3.5 py-2.5">
+											<div class="flex items-center gap-2">
+												<div class="h-2.5 flex-1 overflow-hidden rounded-full border border-ink bg-paper-deep">
+													<div class="h-full bg-powder" style={ fmt.Sprintf("width:%d%%", ds.UsedPct) }></div>
+												</div>
+												<span class="font-mono text-[11px] font-bold tabular-nums text-ink">{ fmt.Sprintf("%d%%", ds.UsedPct) }</span>
+											</div>
+										</td>
+									}
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			</section>
+			<section class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
+				<h2 class="border-b-2 border-line pb-3 font-display text-xl font-black text-ink">About &amp; Runtime</h2>
+				<dl class="mt-4 grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
+					@statusMetric("Version", data.AppVersion)
+					@statusMetric("Go Runtime", data.GoVersion+" ("+data.OSArch+")")
+					@statusMetric("Uptime", data.Uptime)
+					@statusMetric("Database Size", data.DBSizeLabel)
+					@statusMetric("Auth Method", data.AuthMethod)
+					@statusMetric("Hardlink Imports", boolLabel(data.HardlinksActive, "Enabled (seeding preserved)", "Disabled (copy fallback)"))
+					@statusMetric("Config Directory", data.ConfigDir)
+					@statusMetric("Database Path", data.DBPath)
+				</dl>
+			</section>
+		</section>
+	}
+}
+
+templ statusMetric(label, value string) {
+	<div class="rounded-xl border-2 border-line bg-paper p-3">
+		<dt class="font-display text-[10px] font-black text-muted uppercase">{ label }</dt>
+		<dd class="mt-1 font-mono text-xs font-bold break-all text-ink">{ value }</dd>
+	</div>
+}
+
+func healthCardClass(sev string) string {
+	if sev == "error" {
+		return "flex flex-wrap items-center gap-2 rounded-xl border-2 border-ink bg-candy-soft px-3.5 py-2.5 text-danger"
+	}
+	return "flex flex-wrap items-center gap-2 rounded-xl border-2 border-ink bg-butter-soft px-3.5 py-2.5 text-ink"
+}
+
+func boolLabel(ok bool, yes, no string) string {
+	if ok {
+		return yes
+	}
+	return no
+}

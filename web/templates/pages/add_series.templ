@@ -12,16 +12,8 @@ templ AddSeriesPage(meta view.PageMeta, data view.AddSeriesPageView) {
 	@layouts.AppShell(meta) {
 		<section class="flex w-full flex-col gap-6 p-4 md:p-6">
 			<div class="surface rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
-				<div class="flex flex-wrap items-center justify-between gap-3">
-					<div>
-						<p class="eyebrow text-ink">Acquisition</p>
-						<h1 class="mt-1 font-display text-3xl font-black text-ink">Add New Series</h1>
-					</div>
-					<nav class="flex items-center gap-2" aria-label="Add series tabs">
-						<a href="/add" aria-current="page" class="cap min-h-9 bg-ink px-3.5 text-xs text-paper-soft">Search New</a>
-						<a href="/add/import" class="cap min-h-9 bg-paper-soft px-3.5 text-xs text-ink">Import Existing</a>
-					</nav>
-				</div>
+				<p class="eyebrow text-ink">Series</p>
+				<h1 class="mt-1 font-display text-3xl font-black text-ink">Add New Series</h1>
 				<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
 					Search merged metadata across AniList, MangaDex, and MangaUpdates, pick a target Library and Profiles, and import the canonical chapter tree.
 				</p>
@@ -51,8 +43,8 @@ templ AddSeriesPage(meta view.PageMeta, data view.AddSeriesPageView) {
 			}
 			if len(data.Libraries) == 0 {
 				<div class="surface flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-ink bg-butter-soft p-4 text-sm font-bold text-ink shadow-key-sm">
-					<span>Create at least one Library before adding series.</span>
-					<a href="/settings/libraries" class="cap min-h-9 bg-paper-soft px-4 text-xs text-ink">Configure Libraries</a>
+					<span>Add at least one Root Folder before adding series.</span>
+					<a href="/settings/media#root-folders" class="cap min-h-9 bg-paper-soft px-4 text-xs text-ink">Configure Root Folders</a>
 				</div>
 			}
 			if data.HasSearched && len(data.Results) == 0 && data.SearchError == "" {

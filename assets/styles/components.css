@@ -632,6 +632,13 @@
     backdrop-filter: blur(3px);
   }
 
+  /* Hide ancestor Type Picker cleanly while a child Add modal is open on top */
+  .type-picker-dialog:has(~ .type-form-dialog:popover-open),
+  .type-picker-dialog:has(~ .type-form-dialog:popover-open)::backdrop {
+    opacity: 0;
+    pointer-events: none;
+  }
+
   /* Native offcanvas side drawer (<dialog class="site-drawer">) */
   .site-drawer {
     margin: 0 0 0 auto;

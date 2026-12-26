@@ -87,7 +87,7 @@ func sortSeriesCards(items []view.SeriesCardView, col, dir string) {
 			order = cmpFold(a.LibraryName, b.LibraryName)
 		case "format":
 			order = cmpFold(a.MediaType, b.MediaType)
-		case jsonKeyStatus:
+		case "status":
 			order = cmpFold(a.PublicationStatus, b.PublicationStatus)
 		case "monitored":
 			order = cmpBool(a.Monitored, b.Monitored)

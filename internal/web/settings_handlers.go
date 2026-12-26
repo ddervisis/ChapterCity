@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"slices"
@@ -17,84 +18,72 @@ import (
 	"github.com/ddervisis/ChapterCity/web/templates/view"
 )
 
-func handleLibrariesGet(authSvc AuthService, libSvc LibraryService) echo.HandlerFunc {
+const rootFoldersRedirectURL = "/settings/media#root-folders"
+
+func handleSettingsIndexGet(authSvc AuthService, libSvc LibraryService) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		SetVaryHTMX(c)
-		ctx := c.Request().Context()
-
-		libs, err := libSvc.ListLibraries(ctx)
-		if err != nil {
-			return err
-		}
-		qps, err := libSvc.ListQualityProfiles(ctx)
-		if err != nil {
-			return err
-		}
-		rps, err := libSvc.ListReleaseProfiles(ctx)
-		if err != nil {
-			return err
-		}
-
-		items := make([]view.LibraryView, 0, len(libs))
-		for _, l := range libs {
-			rpID := ""
-			if l.Entity.DefaultReleaseProfileID != nil {
-				rpID = l.Entity.DefaultReleaseProfileID.String()
-			}
-			items = append(items, view.LibraryView{
-				ID:                   l.Entity.ID.String(),
-				Name:                 l.Entity.Name,
-				RootPath:             l.Entity.RootPath,
-				QualityProfileID:     l.Entity.DefaultQualityProfileID.String(),
-				QualityProfileName:   l.QualityProfileName,
-				ReleaseProfileID:     rpID,
-				ReleaseProfileName:   l.ReleaseProfileName,
-				NamingTemplate:       l.Entity.NamingTemplate,
-				VolumeNamingTemplate: l.Entity.VolumeNamingTemplate,
-				TranscodeWebP:        l.Entity.TranscodeWebp,
-				WebPQuality:          l.Entity.WebpQuality,
-				WriteSidecarMetadata: l.Entity.WriteSidecarMetadata,
-				SeriesCount:          l.SeriesCount,
-				RootPathAccessible:   l.RootPathAccessible,
-			})
-		}
-
-		defaultNaming := domain.DefaultChapterNamingTemplate
-		defaultVolName := domain.DefaultVolumeNamingTemplate
-		if mediaCfg, mErr := libSvc.GetMediaManagementSettings(ctx); mErr == nil {
-			defaultNaming = mediaCfg.DefaultChapterTemplate
-			defaultVolName = mediaCfg.DefaultVolumeTemplate
-		}
-
-		data := view.LibrariesPageView{
-			Libraries:       items,
-			QualityProfiles: toQPOptions(qps),
-			ReleaseProfiles: toRPOptions(rps),
-			DefaultNaming:   defaultNaming,
-			DefaultVolName:  defaultVolName,
-		}
-
-		meta := buildPageMeta(c, authSvc, libSvc, "Settings — Libraries", "settings", "libraries")
-		return Render(c, http.StatusOK, pages.LibrariesPage(meta, data))
+		meta := buildPageMeta(c, authSvc, libSvc, "Settings", "settings", "")
+		return Render(c, http.StatusOK, pages.SettingsIndexPage(meta))
 	}
+}
+
+func loadLibraryViews(ctx context.Context, libSvc LibraryService) ([]view.LibraryView, []view.SelectOption, []view.SelectOption, error) {
+	libs, err := libSvc.ListLibraries(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	qps, err := libSvc.ListQualityProfiles(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	rps, err := libSvc.ListReleaseProfiles(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
+	items := make([]view.LibraryView, 0, len(libs))
+	for _, l := range libs {
+		rpID := ""
+		if l.Entity.DefaultReleaseProfileID != nil {
+			rpID = l.Entity.DefaultReleaseProfileID.String()
+		}
+		items = append(items, view.LibraryView{
+			ID:                   l.Entity.ID.String(),
+			Name:                 l.Entity.Name,
+			RootPath:             l.Entity.RootPath,
+			QualityProfileID:     l.Entity.DefaultQualityProfileID.String(),
+			QualityProfileName:   l.QualityProfileName,
+			ReleaseProfileID:     rpID,
+			ReleaseProfileName:   l.ReleaseProfileName,
+			NamingTemplate:       l.Entity.NamingTemplate,
+			VolumeNamingTemplate: l.Entity.VolumeNamingTemplate,
+			TranscodeWebP:        l.Entity.TranscodeWebp,
+			WebPQuality:          l.Entity.WebpQuality,
+			WriteSidecarMetadata: l.Entity.WriteSidecarMetadata,
+			SeriesCount:          l.SeriesCount,
+			RootPathAccessible:   l.RootPathAccessible,
+		})
+	}
+	return items, toQPOptions(qps), toRPOptions(rps), nil
 }
 
 func handleLibrariesCreate(libSvc LibraryService) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		in, errMsg := parseLibraryForm(c)
 		if errMsg != "" {
-			return redirectWithError(c, "/settings/libraries", errMsg)
+			return redirectWithError(c, rootFoldersRedirectURL, errMsg)
 		}
 
 		if _, err := libSvc.CreateLibrary(c.Request().Context(), in); err != nil {
 			if errors.Is(err, domain.ErrInvalidInput) || errors.Is(err, domain.ErrConflict) {
-				return redirectWithError(c, "/settings/libraries", err.Error())
+				return redirectWithError(c, rootFoldersRedirectURL, err.Error())
 			}
 
 			return err
 		}
 
-		return redirectWithNotice(c, "/settings/libraries", "Library created.")
+		return redirectWithNotice(c, rootFoldersRedirectURL, "Root folder added.")
 	}
 }
 
@@ -107,18 +96,18 @@ func handleLibrariesUpdate(libSvc LibraryService) echo.HandlerFunc {
 
 		in, errMsg := parseLibraryForm(c)
 		if errMsg != "" {
-			return redirectWithError(c, "/settings/libraries", errMsg)
+			return redirectWithError(c, rootFoldersRedirectURL, errMsg)
 		}
 
 		if _, err := libSvc.UpdateLibrary(c.Request().Context(), id, in); err != nil {
 			if errors.Is(err, domain.ErrInvalidInput) || errors.Is(err, domain.ErrConflict) {
-				return redirectWithError(c, "/settings/libraries", err.Error())
+				return redirectWithError(c, rootFoldersRedirectURL, err.Error())
 			}
 
 			return err
 		}
 
-		return redirectWithNotice(c, "/settings/libraries", "Library updated.")
+		return redirectWithNotice(c, rootFoldersRedirectURL, "Root folder updated.")
 	}
 }
 
@@ -151,13 +140,13 @@ func handleLibrariesDelete(libSvc LibraryService) echo.HandlerFunc {
 
 		if err := libSvc.DeleteLibrary(c.Request().Context(), id); err != nil {
 			if errors.Is(err, domain.ErrConflict) {
-				return redirectWithError(c, "/settings/libraries", err.Error())
+				return redirectWithError(c, rootFoldersRedirectURL, err.Error())
 			}
 
 			return err
 		}
 
-		return redirectWithNotice(c, "/settings/libraries", "Library deleted.")
+		return redirectWithNotice(c, rootFoldersRedirectURL, "Root folder removed.")
 	}
 }
 
@@ -438,7 +427,7 @@ func handleGeneralSettingsGet(cfg *config.Config, authSvc AuthService, libSvc Li
 				{Label: "Listen Address", Value: cfg.Server.Addr, Status: "ok"},
 				{Label: "Log Level", Value: cfg.Logging.Level, Status: "info"},
 				{Label: "Config File", Value: cfg.ConfigPath(), Status: "ok"},
-				{Label: "SQLite Database", Value: cfg.DBPath(), Status: "ok"},
+				{Label: "Database", Value: cfg.DBPath(), Status: "ok"},
 				{Label: "API Key", Value: "Configured (redacted)", Status: "ok"},
 			},
 		}
@@ -462,7 +451,12 @@ func handleGeneralNSFWPost(libSvc LibraryService) echo.HandlerFunc {
 func handleMediaManagementGet(authSvc AuthService, libSvc LibraryService) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		SetVaryHTMX(c)
-		settings, err := libSvc.GetMediaManagementSettings(c.Request().Context())
+		ctx := c.Request().Context()
+		settings, err := libSvc.GetMediaManagementSettings(ctx)
+		if err != nil {
+			return err
+		}
+		libs, qps, rps, err := loadLibraryViews(ctx, libSvc)
 		if err != nil {
 			return err
 		}
@@ -476,6 +470,9 @@ func handleMediaManagementGet(authSvc AuthService, libSvc LibraryService) echo.H
 			CBZImageFormat:        string(settings.CBZImageFormat),
 			CBZImageQuality:       settings.CBZImageQuality,
 			Preview:               buildNamingPreview(settings.DefaultChapterTemplate, settings.DefaultVolumeTemplate),
+			Libraries:             libs,
+			QualityProfiles:       qps,
+			ReleaseProfiles:       rps,
 		}
 
 		meta := buildPageMeta(c, authSvc, libSvc, "Settings — Media Management", "settings", "media")

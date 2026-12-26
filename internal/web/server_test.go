@@ -27,6 +27,7 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/media"
 	"github.com/ddervisis/ChapterCity/internal/metadata"
 	"github.com/ddervisis/ChapterCity/internal/notify"
+	"github.com/ddervisis/ChapterCity/internal/sysops"
 	"github.com/ddervisis/ChapterCity/internal/web"
 )
 
@@ -106,8 +107,14 @@ func newTestServerWithMeta(t *testing.T, method domain.AuthMethod, healthErr err
 	}
 
 	taskQueue, acqSvc, notifySvc := newTestJobsAndAcq(t, dir, store)
+	logStore, err := sysops.NewLogStore(dir)
+	if err != nil {
+		t.Fatalf("sysops.NewLogStore: %v", err)
+	}
+	t.Cleanup(func() { _ = logStore.Close() })
+	sysSvc := sysops.NewService(cfg, store, logStore)
 
-	logger := slog.New(slog.DiscardHandler)
+	logger := slog.New(slog.NewJSONHandler(logStore, nil))
 	srv := web.NewServer(web.ServerDeps{
 		Config:      cfg,
 		Logger:      logger,
@@ -118,6 +125,7 @@ func newTestServerWithMeta(t *testing.T, method domain.AuthMethod, healthErr err
 		Tasks:       taskQueue,
 		Acquisition: acqSvc,
 		Notify:      notifySvc,
+		SysOps:      sysSvc,
 	})
 
 	return srv, cfg, authSvc, libSvc
@@ -476,7 +484,7 @@ func TestM1LibraryProfilesAddSeriesAndDetailFlow(t *testing.T) {
 	ctx := t.Context()
 	srv, _, _, libSvc := newTestServerWithMeta(t, domain.AuthNone, nil, newSampleStubMeta())
 
-	for _, path := range []string{"/settings/libraries", "/settings/profiles", "/settings/general"} {
+	for _, path := range []string{"/settings", "/settings/media", "/settings/profiles", "/settings/general"} {
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil))
 		if rec.Code != http.StatusOK {
@@ -489,13 +497,13 @@ func TestM1LibraryProfilesAddSeriesAndDetailFlow(t *testing.T) {
 		t.Fatalf("ListQualityProfiles: %v", err)
 	}
 
-	libRec := postSameOriginForm(t, srv, "/settings/libraries", url.Values{
+	libRec := postSameOriginForm(t, srv, "/settings/root-folders", url.Values{
 		testFormName:                 {"Manga"},
 		"root_path":                  {t.TempDir()},
 		"default_quality_profile_id": {qps[0].ID.String()},
 	})
 	if libRec.Code != http.StatusSeeOther {
-		t.Fatalf("POST /settings/libraries = %d, want 303", libRec.Code)
+		t.Fatalf("POST /settings/root-folders = %d, want 303", libRec.Code)
 	}
 
 	libs, err := libSvc.ListLibraries(ctx)
@@ -525,13 +533,13 @@ func TestM1LibraryProfilesAddSeriesAndDetailFlow(t *testing.T) {
 func assertSettingsUpdateRoutes(t *testing.T, srv *web.Server, libSvc *library.Service, libID, rootPath, qpID string) {
 	t.Helper()
 
-	editLibRec := postSameOriginForm(t, srv, "/settings/libraries/"+libID, url.Values{
+	editLibRec := postSameOriginForm(t, srv, "/settings/root-folders/"+libID, url.Values{
 		"name":                       {"Manga Updated"},
 		"root_path":                  {rootPath},
 		"default_quality_profile_id": {qpID},
 	})
 	if editLibRec.Code != http.StatusSeeOther {
-		t.Fatalf("POST /settings/libraries/:id = %d, want 303", editLibRec.Code)
+		t.Fatalf("POST /settings/root-folders/:id = %d, want 303", editLibRec.Code)
 	}
 
 	rps, err := libSvc.ListReleaseProfiles(t.Context())
@@ -616,7 +624,7 @@ func TestM2MediaManagementImportExistingAndRescanFlow(t *testing.T) {
 	srv, _, _, libSvc := newTestServerWithMeta(t, domain.AuthNone, nil, newSampleStubMeta())
 
 	// Settings -> Media Management + live HTMX naming preview + persistent default templates.
-	assertGETContains(t, srv, "/settings/media", "Media Management", "Default Naming Templates")
+	assertGETContains(t, srv, "/settings/media", "Media Management", "Naming Templates")
 	assertGETContains(t, srv, "/settings/media/preview?chapter_template={Series+Title}/Ch.{Chapter:000}.cbz", "Starlight Almanac Paper Moon", "/Ch.124.5.cbz")
 
 	binDir := t.TempDir()
@@ -1037,7 +1045,7 @@ func TestM3TasksIndexersYAMLAndInteractiveSearch(t *testing.T) {
 	srv, _, _, libSvc := newTestServerWithMeta(t, domain.AuthNone, nil, newSampleStubMeta())
 
 	// System -> Tasks renders seeded scheduled tasks and allows HTMX Run Now.
-	assertGETContains(t, srv, "/system/tasks", "Tasks &amp; Command Queue", "RssSync", "SyncDefinitions")
+	assertGETContains(t, srv, "/system/tasks", "Scheduled Tasks", "RssSync", "SyncDefinitions")
 	runForm := url.Values{"task": {"CheckHealth"}}
 	runReq := httptest.NewRequestWithContext(ctx, http.MethodPost, "/system/tasks/run", strings.NewReader(runForm.Encode()))
 	runReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -1249,7 +1257,7 @@ func assertM5ToolbarWantedAndCalendar(t *testing.T, srv *web.Server) {
 
 func assertM5ConnectionsFlow(t *testing.T, srv *web.Server) {
 	t.Helper()
-	assertGETContains(t, srv, "/settings/connections", "Connections", "+ Add Connection")
+	assertGETContains(t, srv, "/settings/connections", "Connect", "+ Add Connection")
 	connRec := postSameOriginForm(t, srv, "/settings/connections", url.Values{
 		testFormName: {"Home Komga"},
 		"kind":       {"komga"},
@@ -1279,4 +1287,61 @@ func assertM5OPDSFlow(t *testing.T, srv *web.Server, seriesID, fileID string) {
 	if dlRec.Code != http.StatusOK || dlRec.Header().Get("Content-Type") != "application/vnd.comicbook+zip" || dlRec.Body.Len() == 0 {
 		t.Fatalf("GET /opds/download = %d ct=%q len=%d", dlRec.Code, dlRec.Header().Get("Content-Type"), dlRec.Body.Len())
 	}
+}
+
+func TestM6APIV1OpenAPISystemStatusBackupAndLogs(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	srv, cfg, _, _ := newTestServerWithMeta(t, domain.AuthNone, nil, newSampleStubMeta())
+
+	// System Web UI pages: Status, Backup, Logs, and OpenAPI Docs.
+	assertGETContains(t, srv, "/system/status", "Status &amp; Health", "Disk Space", "API Docs")
+	assertGETContains(t, srv, "/system/backup", "Backups", "Backup Now")
+	assertGETContains(t, srv, "/system/logs", "Logs", "Download Log")
+	assertGETContains(t, srv, "/api/v1/docs", "OpenAPI 3.0.3", "/api/v1/openapi.json")
+
+	// Trigger on-demand VACUUM INTO backup via Web UI.
+	bkRec := postSameOriginForm(t, srv, "/system/backup/now", url.Values{})
+	if bkRec.Code != http.StatusSeeOther || bkRec.Header().Get("Location") != "/system/backup" {
+		t.Fatalf("POST /system/backup/now = %d (%q)", bkRec.Code, bkRec.Header().Get("Location"))
+	}
+	assertGETContains(t, srv, "/system/backup", "chaptercity_backup_", "Download")
+
+	// Versioned /api/v1 endpoints with strict header-only X-Api-Key auth.
+	apiGET := func(path string, wantCode int, needles ...string) {
+		t.Helper()
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
+		req.Header.Set("X-Api-Key", cfg.Auth.APIKey)
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != wantCode {
+			t.Fatalf("GET %s = %d, want %d (body=%s)", path, rec.Code, wantCode, rec.Body.String())
+		}
+		for _, want := range needles {
+			if !strings.Contains(rec.Body.String(), want) {
+				t.Fatalf("GET %s missing %q in %s", path, want, rec.Body.String())
+			}
+		}
+	}
+
+	// Browser Download openapi.json link works under UI auth while query-string apikey is still rejected.
+	assertGETContains(t, srv, "/api/v1/openapi.json", `"openapi":"3.0.3"`, `"ErrorResponse"`)
+	qRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(qRec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/openapi.json?apikey=leak", nil))
+	if qRec.Code != http.StatusUnauthorized {
+		t.Fatalf("GET /api/v1/openapi.json?apikey=leak = %d, want 401", qRec.Code)
+	}
+
+	apiGET("/api/v1/openapi.json", http.StatusOK, `"openapi":"3.0.3"`, `"ApiKeyAuth"`, `"/api/v1/series"`)
+	apiGET("/api/v1/series/not-a-uuid", http.StatusNotFound, `"code":"not_found"`, `"message"`)
+	apiGET("/api/v1/system/status", http.StatusOK, `"app":"Chapter City"`, `"db_size_bytes"`)
+	apiGET("/api/v1/system/health", http.StatusOK, `"issues"`)
+	apiGET("/api/v1/system/backups", http.StatusOK, `"chaptercity_backup_`)
+	apiGET("/api/v1/libraries", http.StatusOK, `"libraries"`)
+	apiGET("/api/v1/series", http.StatusOK, `"series"`)
+	apiGET("/api/v1/queue", http.StatusOK, `"queue"`)
+	apiGET("/api/v1/history", http.StatusOK, `"history"`)
+	apiGET("/api/v1/wanted/missing", http.StatusOK, `"items"`)
+	apiGET("/api/v1/tasks", http.StatusOK, `"scheduled"`)
 }

@@ -25,6 +25,7 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/metadata"
 	"github.com/ddervisis/ChapterCity/internal/netutil"
 	"github.com/ddervisis/ChapterCity/internal/notify"
+	"github.com/ddervisis/ChapterCity/internal/sysops"
 	"github.com/ddervisis/ChapterCity/internal/web"
 )
 
@@ -42,6 +43,7 @@ var (
 	_ do.HealthcheckerWithContext      = (*db.Store)(nil)
 	_ do.ShutdownerWithContextAndError = (*db.Store)(nil)
 	_ do.ShutdownerWithContextAndError = (*media.CoverCache)(nil)
+	_ do.ShutdownerWithContextAndError = (*sysops.LogStore)(nil)
 	_ do.ShutdownerWithContextAndError = (*jobs.Queue)(nil)
 	_ do.ShutdownerWithContextAndError = (*acquisition.Service)(nil)
 	_ do.ShutdownerWithContextAndError = (*web.Server)(nil)
@@ -102,9 +104,15 @@ func provideCoreServices(ctx context.Context, injector do.Injector, getenv func(
 		return config.Load(getenv)
 	})
 
+	do.Provide(injector, func(i do.Injector) (*sysops.LogStore, error) {
+		cfg := do.MustInvoke[*config.Config](i)
+		return sysops.NewLogStore(cfg.ConfigDir)
+	})
+
 	do.Provide(injector, func(i do.Injector) (*slog.Logger, error) {
 		cfg := do.MustInvoke[*config.Config](i)
-		return newLogger(cfg), nil
+		logStore := do.MustInvoke[*sysops.LogStore](i)
+		return newLogger(cfg, logStore), nil
 	})
 
 	do.Provide(injector, func(i do.Injector) (*ccrypto.Cipher, error) {
@@ -127,6 +135,12 @@ func provideCoreServices(ctx context.Context, injector do.Injector, getenv func(
 
 	do.Provide(injector, func(i do.Injector) (*db.Store, error) {
 		cfg := do.MustInvoke[*config.Config](i)
+		logger := do.MustInvoke[*slog.Logger](i)
+		if applied, err := sysops.ApplyStagedRestore(ctx, cfg.ConfigDir, cfg.DBPath()); err != nil {
+			return nil, fmt.Errorf("apply staged restore: %w", err)
+		} else if applied {
+			logger.Info("applied staged database backup restore", slog.String("db_path", cfg.DBPath()))
+		}
 		return db.Open(ctx, cfg.DBPath())
 	})
 }
@@ -209,10 +223,19 @@ func provideAppServices(ctx context.Context, injector do.Injector) {
 		return svc, nil
 	})
 
+	do.Provide(injector, func(i do.Injector) (*sysops.Service, error) {
+		cfg := do.MustInvoke[*config.Config](i)
+		store := do.MustInvoke[*db.Store](i)
+		logStore := do.MustInvoke[*sysops.LogStore](i)
+
+		return sysops.NewService(cfg, store, logStore), nil
+	})
+
 	do.Provide(injector, func(i do.Injector) (*jobs.Queue, error) {
 		store := do.MustInvoke[*db.Store](i)
 		libSvc := do.MustInvoke[*library.Service](i)
 		acqSvc := do.MustInvoke[*acquisition.Service](i)
+		sysSvc := do.MustInvoke[*sysops.Service](i)
 		notifier := do.MustInvokeAs[notify.Dispatcher](i)
 		logger := do.MustInvoke[*slog.Logger](i)
 
@@ -220,7 +243,7 @@ func provideAppServices(ctx context.Context, injector do.Injector) {
 		if err != nil {
 			return nil, err
 		}
-		registerCommandHandlers(q, store, libSvc, acqSvc, notifier)
+		registerCommandHandlers(q, store, libSvc, acqSvc, sysSvc, notifier)
 		q.Start(context.Background()) //nolint:contextcheck // worker lifecycle is owned by q.Shutdown during graceful app shutdown.
 		return q, nil
 	})
@@ -239,6 +262,7 @@ func provideAppServices(ctx context.Context, injector do.Injector) {
 			Tasks:       do.MustInvokeAs[web.TaskQueueService](i),
 			Acquisition: do.MustInvokeAs[web.AcquisitionService](i),
 			Notify:      do.MustInvokeAs[web.NotifyService](i),
+			SysOps:      do.MustInvokeAs[web.SystemOpsService](i),
 		}), nil
 	})
 }
@@ -300,18 +324,23 @@ func (a *App) Shutdown(ctx context.Context) error {
 	return nil
 }
 
-func newLogger(cfg *config.Config) *slog.Logger {
+func newLogger(cfg *config.Config, logStore *sysops.LogStore) *slog.Logger {
 	opts := &slog.HandlerOptions{
 		Level:       cfg.LogLevel(),
 		ReplaceAttr: web.RedactAttr,
 	}
 
-	var handler slog.Handler
+	var stdoutHandler slog.Handler
 	if cfg.IsDev() {
-		handler = slog.NewTextHandler(os.Stdout, opts)
+		stdoutHandler = slog.NewTextHandler(os.Stdout, opts)
 	} else {
-		handler = slog.NewJSONHandler(os.Stdout, opts)
+		stdoutHandler = slog.NewJSONHandler(os.Stdout, opts)
 	}
 
-	return slog.New(handler)
+	if logStore == nil {
+		return slog.New(stdoutHandler)
+	}
+
+	// Always feed LogStore structured JSON so System -> Logs parses Time, Level, Message, and Attrs accurately in dev & prod.
+	return slog.New(slog.NewMultiHandler(stdoutHandler, slog.NewJSONHandler(logStore, opts)))
 }

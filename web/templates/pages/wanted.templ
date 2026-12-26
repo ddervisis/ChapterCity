@@ -28,15 +28,9 @@ templ WantedPage(meta view.PageMeta, data view.WantedPageView) {
 						</p>
 					}
 				</div>
-				<div class="flex flex-wrap items-center gap-2">
-					<div class="cap-group" role="group" aria-label="Series monitoring filter">
-						<a href={ templ.SafeURL("/wanted/" + data.Tab + "?filter=monitored") } class={ wantedFilterClass(data.Filter != "all") }>Monitored Series</a>
-						<a href={ templ.SafeURL("/wanted/" + data.Tab + "?filter=all") } class={ wantedFilterClass(data.Filter == "all") }>Incl. Unmonitored</a>
-					</div>
-					<nav class="tab-caps flex flex-wrap items-center gap-1.5" aria-label="Wanted views">
-						<a href={ templ.SafeURL("/wanted/missing?filter=" + data.Filter) } class={ wantedTabClass(data.Tab == "missing") }>Missing</a>
-						<a href={ templ.SafeURL("/wanted/cutoff?filter=" + data.Filter) } class={ wantedTabClass(data.Tab == "cutoff") }>Cutoff Unmet</a>
-					</nav>
+				<div class="cap-group" role="group" aria-label="Series monitoring filter">
+					<a href={ templ.SafeURL("/wanted/" + data.Tab + "?filter=monitored") } class={ wantedFilterClass(data.Filter != "all") }>Monitored Series</a>
+					<a href={ templ.SafeURL("/wanted/" + data.Tab + "?filter=all") } class={ wantedFilterClass(data.Filter == "all") }>Incl. Unmonitored</a>
 				</div>
 			</div>
 			<div class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
@@ -220,13 +214,6 @@ templ WantedPage(meta view.PageMeta, data view.WantedPageView) {
 			</div>
 		</section>
 	}
-}
-
-func wantedTabClass(active bool) string {
-	if active {
-		return "cap min-h-9 bg-ink px-4 text-xs text-paper-soft no-underline"
-	}
-	return "cap min-h-9 bg-paper-soft px-4 text-xs text-ink no-underline hover:bg-paper"
 }
 
 func wantedFilterClass(active bool) string {

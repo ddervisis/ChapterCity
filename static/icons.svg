@@ -184,4 +184,14 @@
     <path d="M4 4a16 16 0 0 1 16 16" />
     <circle cx="5" cy="19" r="1.5" fill="currentColor" stroke="none" />
   </symbol>
+
+  <symbol id="arrow-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 19V5" />
+    <path d="m6 11 6-6 6 6" />
+  </symbol>
+
+  <symbol id="arrow-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 5v14" />
+    <path d="m18 13-6 6-6-6" />
+  </symbol>
 </svg>

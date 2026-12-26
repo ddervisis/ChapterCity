@@ -7,26 +7,79 @@ import (
 	"github.com/ddervisis/ChapterCity/web/templates/view"
 )
 
-// MediaManagementPage renders Settings -> Media Management with persistent hardlink, Recycle Bin,
-// and default naming template settings plus live HTMX naming preview.
+// MediaManagementPage renders Settings -> Media Management with naming templates, importing,
+// Recycle Bin, CBZ image format, and Root Folders (Libraries).
 templ MediaManagementPage(meta view.PageMeta, data view.MediaManagementView) {
 	@layouts.AppShell(meta) {
 		<section class="flex w-full flex-col gap-6 p-4 md:p-6">
-			<div class="surface rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
-				<p class="eyebrow text-ink">Settings</p>
-				<h1 class="mt-1 font-display text-3xl font-black text-ink">Media Management</h1>
-				<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
-					Configure hardlink-first torrent imports, safe Recycle Bin retention, and default naming templates used by new Libraries (with live preview).
-				</p>
+			<div class="surface flex flex-wrap items-center justify-between gap-4 rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
+				<div>
+					<p class="eyebrow text-ink">Settings</p>
+					<h1 class="mt-1 font-display text-3xl font-black text-ink">Media Management</h1>
+					<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
+						Configure naming templates, hardlinks, Recycle Bin retention, CBZ image format, and root folders.
+					</p>
+				</div>
+				<button type="button" popovertarget="add-root-folder-dialog" class="cap min-h-10 bg-leaf px-4 text-xs text-ink">
+					+ Add Root Folder
+				</button>
 			</div>
 			<form method="post" action="/settings/media" class="flex flex-col gap-6">
+				<section class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-6 shadow-key-sm">
+					<h2 class="font-display text-xl font-black text-ink">Naming Templates &amp; Live Preview</h2>
+					<p class="mt-1 text-xs font-semibold text-muted">
+						Applies to all newly imported chapters and volumes across every root folder.
+						Supported tokens: <code class="rounded bg-paper px-1 font-mono">{ "{Series Title}" }</code>,
+						<code class="rounded bg-paper px-1 font-mono">{ "{Volume:00}" }</code>,
+						<code class="rounded bg-paper px-1 font-mono">{ "{Chapter:000}" }</code>,
+						<code class="rounded bg-paper px-1 font-mono">{ "{Chapter Title}" }</code>,
+						<code class="rounded bg-paper px-1 font-mono">{ "{Group}" }</code>,
+						<code class="rounded bg-paper px-1 font-mono">{ "{Language}" }</code>.
+					</p>
+					<div class="mt-4 grid gap-4">
+						<div class="flex flex-col gap-1.5">
+							<label class="font-display text-xs font-extrabold text-ink uppercase" for="preview-ch-tmpl">Chapter Naming Template</label>
+							<input
+								id="preview-ch-tmpl"
+								name="chapter_template"
+								type="text"
+								value={ data.ChapterTemplate }
+								hx-get="/settings/media/preview"
+								hx-include="#preview-ch-tmpl, #preview-vol-tmpl"
+								hx-target="#naming-preview"
+								hx-trigger="input changed delay:200ms"
+								class="h-10 rounded-xl border-2 border-ink bg-paper px-3.5 font-mono text-xs font-semibold text-ink"
+							/>
+						</div>
+						<div class="flex flex-col gap-1.5">
+							<label class="font-display text-xs font-extrabold text-ink uppercase" for="preview-vol-tmpl">Volume Naming Template</label>
+							<input
+								id="preview-vol-tmpl"
+								name="volume_template"
+								type="text"
+								value={ data.VolumeTemplate }
+								hx-get="/settings/media/preview"
+								hx-include="#preview-ch-tmpl, #preview-vol-tmpl"
+								hx-target="#naming-preview"
+								hx-trigger="input changed delay:200ms"
+								class="h-10 rounded-xl border-2 border-ink bg-paper px-3.5 font-mono text-xs font-semibold text-ink"
+							/>
+						</div>
+					</div>
+					<div id="naming-preview" class="mt-4">
+						@NamingPreviewFragment(data.Preview)
+					</div>
+				</section>
 				<section class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-6 shadow-key-sm">
 					<h2 class="font-display text-xl font-black text-ink">Importing &amp; Recycle Bin</h2>
 					<div class="mt-4 grid gap-4 md:grid-cols-2">
 						<div class="md:col-span-2">
-							<label class="inline-flex cursor-pointer items-center gap-3 text-sm font-extrabold text-ink">
-								<input type="checkbox" name="use_hardlinks" value="true" checked?={ data.UseHardlinks } class="toggle"/>
-								<span>Use Hardlinks instead of Copy when importing torrents (preserves seeding with zero extra disk space)</span>
+							<label class="flex cursor-pointer items-start justify-between gap-3 rounded-xl border-2 border-line bg-paper p-3.5">
+								<div>
+									<span class="block text-sm font-extrabold text-ink">Use Hardlinks Instead of Copy</span>
+									<span class="mt-0.5 block text-xs font-semibold text-muted">Preserves active torrent seeding with zero extra disk space when downloads and root folders share the same volume (falls back to copy automatically if on different filesystems).</span>
+								</div>
+								<input type="checkbox" name="use_hardlinks" value="true" checked?={ data.UseHardlinks } class="toggle mt-0.5"/>
 							</label>
 						</div>
 						<div class="flex flex-col gap-1.5">
@@ -73,7 +126,7 @@ templ MediaManagementPage(meta view.PageMeta, data view.MediaManagementView) {
 							<p class="text-xs font-semibold text-muted">Pick Original + JPEG Page 1 or JPEG if your file manager (e.g. GNOME Files) cannot thumbnail WebP inside .cbz archives.</p>
 						</div>
 						<div class="flex flex-col gap-1.5">
-							<label class="font-display text-xs font-extrabold text-ink uppercase" for="cbz-image-quality">Transcode Quality (50–100)</label>
+							<label class="font-display text-xs font-extrabold text-ink uppercase" for="cbz-image-quality">Image Quality (50–100)</label>
 							<input
 								id="cbz-image-quality"
 								name="cbz_image_quality"
@@ -83,61 +136,169 @@ templ MediaManagementPage(meta view.PageMeta, data view.MediaManagementView) {
 								value={ fmt.Sprintf("%d", data.CBZImageQuality) }
 								class="h-11 rounded-xl border-2 border-ink bg-paper px-3.5 font-mono text-sm font-semibold text-ink"
 							/>
-							<p class="text-xs font-semibold text-muted">Used when transcoding pages to JPEG or WebP (ignored for Original).</p>
+							<p class="text-xs font-semibold text-muted">Compression quality used when converting pages to JPEG or WebP (ignored when keeping originals).</p>
 						</div>
-					</div>
-				</section>
-				<section class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-6 shadow-key-sm">
-					<h2 class="font-display text-xl font-black text-ink">Default Naming Templates &amp; Live Preview</h2>
-					<p class="mt-1 text-xs font-semibold text-muted">
-						Pre-filled for new Libraries (individual Libraries can override in Settings &rarr; Libraries).
-						Supported tokens: <code class="rounded bg-paper px-1 font-mono">{ "{Series Title}" }</code>,
-						<code class="rounded bg-paper px-1 font-mono">{ "{Volume:00}" }</code>,
-						<code class="rounded bg-paper px-1 font-mono">{ "{Chapter:000}" }</code>,
-						<code class="rounded bg-paper px-1 font-mono">{ "{Chapter Title}" }</code>,
-						<code class="rounded bg-paper px-1 font-mono">{ "{Group}" }</code>,
-						<code class="rounded bg-paper px-1 font-mono">{ "{Language}" }</code>.
-					</p>
-					<div class="mt-4 grid gap-4">
-						<div class="flex flex-col gap-1.5">
-							<label class="font-display text-xs font-extrabold text-ink uppercase" for="preview-ch-tmpl">Default Chapter Naming Template</label>
-							<input
-								id="preview-ch-tmpl"
-								name="chapter_template"
-								type="text"
-								value={ data.ChapterTemplate }
-								hx-get="/settings/media/preview"
-								hx-include="#preview-ch-tmpl, #preview-vol-tmpl"
-								hx-target="#naming-preview"
-								hx-trigger="input changed delay:200ms"
-								class="h-10 rounded-xl border-2 border-ink bg-paper px-3.5 font-mono text-xs font-semibold text-ink"
-							/>
-						</div>
-						<div class="flex flex-col gap-1.5">
-							<label class="font-display text-xs font-extrabold text-ink uppercase" for="preview-vol-tmpl">Default Volume Naming Template</label>
-							<input
-								id="preview-vol-tmpl"
-								name="volume_template"
-								type="text"
-								value={ data.VolumeTemplate }
-								hx-get="/settings/media/preview"
-								hx-include="#preview-ch-tmpl, #preview-vol-tmpl"
-								hx-target="#naming-preview"
-								hx-trigger="input changed delay:200ms"
-								class="h-10 rounded-xl border-2 border-ink bg-paper px-3.5 font-mono text-xs font-semibold text-ink"
-							/>
-						</div>
-					</div>
-					<div id="naming-preview" class="mt-4">
-						@NamingPreviewFragment(data.Preview)
 					</div>
 					<div class="mt-5 flex items-center justify-end border-t-2 border-line pt-4">
 						<button type="submit" class="cap min-h-11 bg-leaf px-6 text-sm text-ink">Save Media Management Settings</button>
 					</div>
 				</section>
 			</form>
+			<section id="root-folders" class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-6 shadow-key-sm">
+				<div class="flex flex-wrap items-center justify-between gap-3 border-b-2 border-line pb-3">
+					<div>
+						<h2 class="font-display text-xl font-black text-ink">Root Folders</h2>
+						<p class="mt-0.5 text-xs font-semibold text-muted">
+							Named root folders on disk (e.g. Manga, Manhwa, Webtoons) with default Quality and Release Profiles for newly added series.
+						</p>
+					</div>
+					<button type="button" popovertarget="add-root-folder-dialog" class="cap min-h-9 bg-leaf px-4 text-xs text-ink">
+						+ Add Root Folder
+					</button>
+				</div>
+				if len(data.Libraries) > 0 {
+					<div class="mt-4 overflow-x-auto rounded-xl border-2 border-ink bg-paper">
+						<table class="w-full border-collapse text-left text-xs">
+							<thead>
+								<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
+									<th class="px-3.5 py-2.5">Name</th>
+									<th class="px-3 py-2.5">Path</th>
+									<th class="px-3 py-2.5">Series</th>
+									<th class="px-3 py-2.5">Default Profiles</th>
+									<th class="px-3 py-2.5">Reader Files</th>
+									<th class="px-3 py-2.5">Status</th>
+									<th class="px-3.5 py-2.5 text-right">Actions</th>
+								</tr>
+							</thead>
+							<tbody class="divide-y divide-line">
+								for _, lib := range data.Libraries {
+									<tr>
+										<td class="px-3.5 py-2.5 font-display font-black text-ink">{ lib.Name }</td>
+										<td class="px-3 py-2.5 font-mono text-[11px] font-semibold break-all text-ink-soft">{ lib.RootPath }</td>
+										<td class="px-3 py-2.5 font-display font-black tabular-nums text-ink">{ fmt.Sprintf("%d", lib.SeriesCount) }</td>
+										<td class="px-3 py-2.5">
+											<div class="flex flex-wrap gap-1">
+												<span class="chip">{ lib.QualityProfileName }</span>
+												if lib.ReleaseProfileName != "" {
+													<span class="chip">{ lib.ReleaseProfileName }</span>
+												}
+											</div>
+										</td>
+										<td class="px-3 py-2.5 font-bold text-ink-soft whitespace-nowrap">
+											if lib.WriteSidecarMetadata {
+												Cover &amp; series.json
+											} else {
+												<span class="text-muted">Off</span>
+											}
+										</td>
+										<td class="px-3 py-2.5 whitespace-nowrap">
+											if lib.RootPathAccessible {
+												<span class="rounded-full border border-ink bg-leaf-soft px-2.5 py-0.5 font-display text-[10px] font-extrabold text-ink">Ready</span>
+											} else {
+												<span class="rounded-full border border-ink bg-butter-soft px-2.5 py-0.5 font-display text-[10px] font-extrabold text-ink">Path Missing</span>
+											}
+										</td>
+										<td class="px-3.5 py-2 text-right whitespace-nowrap">
+											<div class="inline-flex items-center gap-1.5">
+												<button type="button" popovertarget={ "edit-lib-" + lib.ID } class="cap min-h-7 bg-paper-soft px-2.5 text-[11px] text-ink hover:bg-butter-soft">
+													Edit
+												</button>
+												<form method="post" action={ templ.SafeURL("/settings/root-folders/" + lib.ID + "/delete") } class="inline-block">
+													<button type="submit" class="cap min-h-7 bg-candy-soft px-2.5 text-[11px] text-danger">
+														Delete
+													</button>
+												</form>
+											</div>
+										</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+					for _, lib := range data.Libraries {
+						@rootFolderFormModal("edit-lib-"+lib.ID, "Edit — "+lib.Name, "/settings/root-folders/"+lib.ID, lib, data, true)
+					}
+				} else {
+					<div class="mt-4 flex flex-col items-center gap-3 rounded-xl border-2 border-dashed border-line bg-paper p-8 text-center">
+						<p class="font-display text-base font-black text-ink">No root folders configured yet</p>
+						<p class="max-w-md text-xs font-semibold text-muted">Add your first root folder (for example, Manga at <code class="rounded bg-paper-soft px-1 font-mono">/data/manga</code>) before adding series.</p>
+						<button type="button" popovertarget="add-root-folder-dialog" class="cap mt-1 min-h-9 bg-leaf px-4 text-xs text-ink">
+							+ Add Root Folder
+						</button>
+					</div>
+				}
+			</section>
+			@rootFolderFormModal("add-root-folder-dialog", "Add Root Folder", "/settings/root-folders", view.LibraryView{}, data, false)
 		</section>
 	}
+}
+
+templ rootFolderFormModal(id, title, action string, lib view.LibraryView, data view.MediaManagementView, isEdit bool) {
+	<div
+		id={ id }
+		popover="auto"
+		class="site-dialog surface w-[min(36rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg"
+		role="dialog"
+		aria-label={ title }
+	>
+		<div class="flex items-center justify-between gap-2 border-b-2 border-line pb-3">
+			<div>
+				<p class="eyebrow text-ink">Root Folder</p>
+				<h2 class="font-display text-xl font-black text-ink">{ title }</h2>
+			</div>
+			<button type="button" popovertarget={ id } popovertargetaction="hide" class="cap min-h-8 bg-paper px-3 text-xs text-ink">
+				Close
+			</button>
+		</div>
+		<form method="post" action={ templ.SafeURL(action) } class="mt-4 grid gap-4 md:grid-cols-2">
+			<div class="flex flex-col gap-1">
+				<label class="font-display text-xs font-extrabold text-ink uppercase" for={ id + "-name" }>Name</label>
+				<input id={ id + "-name" } name="name" type="text" required value={ lib.Name } placeholder="Manga" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
+				<p class="text-[11px] font-semibold text-muted">Display name shown in filters and series settings (e.g. Manga, Webtoons).</p>
+			</div>
+			<div class="flex flex-col gap-1">
+				<label class="font-display text-xs font-extrabold text-ink uppercase" for={ id + "-root" }>Root Folder Path</label>
+				<input id={ id + "-root" } name="root_path" type="text" required value={ lib.RootPath } placeholder="/data/manga" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
+				<p class="text-[11px] font-semibold text-muted">Absolute path inside the container where series folders live.</p>
+			</div>
+			<div class="flex flex-col gap-1">
+				<label class="font-display text-xs font-extrabold text-ink uppercase" for={ id + "-qp" }>Default Quality Profile</label>
+				<select id={ id + "-qp" } name="default_quality_profile_id" required class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
+					for _, opt := range data.QualityProfiles {
+						<option value={ opt.ID } selected?={ isEdit && opt.ID == lib.QualityProfileID }>{ opt.Label }</option>
+					}
+				</select>
+				<p class="text-[11px] font-semibold text-muted">Preferred release quality tiers and upgrade cutoff for new series.</p>
+			</div>
+			<div class="flex flex-col gap-1">
+				<label class="font-display text-xs font-extrabold text-ink uppercase" for={ id + "-rp" }>Default Release Profile</label>
+				<select id={ id + "-rp" } name="default_release_profile_id" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
+					<option value="">None</option>
+					for _, opt := range data.ReleaseProfiles {
+						<option value={ opt.ID } selected?={ isEdit && opt.ID == lib.ReleaseProfileID }>{ opt.Label }</option>
+					}
+				</select>
+				<p class="text-[11px] font-semibold text-muted">Optional language, scanlator group, and keyword rules for new series.</p>
+			</div>
+			<label class="flex cursor-pointer items-start justify-between gap-3 rounded-xl border-2 border-line bg-paper p-3.5 md:col-span-2">
+				<div>
+					<span class="block text-xs font-extrabold text-ink">Write Reader Metadata Files</span>
+					<span class="mt-0.5 block text-[11px] font-semibold text-muted">Save <code class="rounded bg-paper-soft px-1 font-mono">cover.webp</code> and <code class="rounded bg-paper-soft px-1 font-mono">series.json</code> inside each series folder for Komga, Kavita, and other comic servers.</span>
+				</div>
+				<input type="checkbox" name="write_sidecar_metadata" value="true" checked?={ lib.WriteSidecarMetadata } class="toggle mt-0.5"/>
+			</label>
+			<div class="flex items-center justify-end gap-2 border-t-2 border-line pt-4 md:col-span-2">
+				<button type="button" popovertarget={ id } popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
+				<button type="submit" class="cap min-h-9 bg-leaf px-5 text-xs text-ink">
+					if isEdit {
+						Save Changes
+					} else {
+						Add Root Folder
+					}
+				</button>
+			</div>
+		</form>
+	</div>
 }
 
 // NamingPreviewFragment renders the live HTMX naming template output card.

@@ -80,15 +80,6 @@ type LibraryView struct {
 	RootPathAccessible   bool
 }
 
-// LibrariesPageView backs Settings -> Libraries.
-type LibrariesPageView struct {
-	Libraries       []LibraryView
-	QualityProfiles []SelectOption
-	ReleaseProfiles []SelectOption
-	DefaultNaming   string
-	DefaultVolName  string
-}
-
 // QualityTierView displays one tier row inside a QualityProfile card.
 type QualityTierView struct {
 	Tier    string
@@ -270,6 +261,9 @@ type MediaManagementView struct {
 	CBZImageFormat        string
 	CBZImageQuality       int
 	Preview               NamingPreviewView
+	Libraries             []LibraryView
+	QualityProfiles       []SelectOption
+	ReleaseProfiles       []SelectOption
 }
 
 // NamingPreviewView holds rendered chapter and volume sample paths for live HTMX preview.
@@ -730,4 +724,86 @@ type ConnectionRowView struct {
 // ConnectionsPageView backs Settings -> Connections (/settings/connections).
 type ConnectionsPageView struct {
 	Connections []ConnectionRowView
+}
+
+// HealthIssueView represents one diagnostic health check card on System -> Status.
+type HealthIssueView struct {
+	Severity string // "error" | "warn"
+	Source   string
+	Message  string
+}
+
+// DiskSpaceRowView represents filesystem capacity for one directory on System -> Status.
+type DiskSpaceRowView struct {
+	Label      string
+	Path       string
+	FreeLabel  string
+	TotalLabel string
+	UsedPct    int
+	Missing    bool
+}
+
+// SystemStatusPageView backs System -> Status (/system/status).
+type SystemStatusPageView struct {
+	AppVersion      string
+	GoVersion       string
+	OSArch          string
+	Uptime          string
+	ConfigDir       string
+	DBPath          string
+	DBSizeLabel     string
+	AuthMethod      string
+	HardlinksActive bool
+	PendingRestore  bool
+	DiskSpaces      []DiskSpaceRowView
+	HealthIssues    []HealthIssueView
+}
+
+// BackupRowView represents one SQLite VACUUM INTO backup ZIP on System -> Backup.
+type BackupRowView struct {
+	Name        string
+	SizeLabel   string
+	Trigger     string
+	SHA256Short string
+	CreatedAt   TimestampView
+}
+
+// SystemBackupPageView backs System -> Backup (/system/backup).
+type SystemBackupPageView struct {
+	PendingRestore bool
+	Backups        []BackupRowView
+}
+
+// LogRowView represents one structured log line on System -> Logs.
+type LogRowView struct {
+	Time    TimestampView
+	Level   string
+	Message string
+	Attrs   string
+}
+
+// SystemLogsPageView backs System -> Logs (/system/logs).
+type SystemLogsPageView struct {
+	ActiveLevel string
+	Entries     []LogRowView
+}
+
+// APIEndpointView describes one /api/v1 endpoint on /api/v1/docs.
+type APIEndpointView struct {
+	Method  string
+	Path    string
+	Summary string
+}
+
+// APIEndpointGroupView groups /api/v1 endpoints by tag on /api/v1/docs.
+type APIEndpointGroupView struct {
+	Tag       string
+	Endpoints []APIEndpointView
+}
+
+// APIDocsPageView backs /api/v1/docs.
+type APIDocsPageView struct {
+	Version string
+	SpecURL string
+	Groups  []APIEndpointGroupView
 }

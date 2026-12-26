@@ -44,7 +44,7 @@ func handleConnectionsGet(authSvc AuthService, libSvc LibraryService, notifySvc 
 			}
 		}
 
-		meta := buildPageMeta(c, authSvc, libSvc, "Settings — Connections", "settings", "connections")
+		meta := buildPageMeta(c, authSvc, libSvc, "Settings — Connect", "settings", "connections")
 		return Render(c, http.StatusOK, pages.ConnectionsPage(meta, view.ConnectionsPageView{
 			Connections: rows,
 		}))

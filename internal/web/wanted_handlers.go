@@ -192,8 +192,8 @@ func enqueueChapterSearchCmd(ctx context.Context, tasks TaskQueueService, series
 		Name:     command.NameChapterSearch,
 		DedupKey: "search:chapter:" + chapterID.String(),
 		Body: map[string]any{
-			"series_id":  seriesID.String(),
-			"chapter_id": chapterID.String(),
+			jsonKeySeriesID: seriesID.String(),
+			"chapter_id":    chapterID.String(),
 		},
 	})
 	return err == nil && created
