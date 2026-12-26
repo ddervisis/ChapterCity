@@ -11,7 +11,7 @@ services:
   chaptercity:
     image: chaptercity:latest
     container_name: chaptercity
-    user: "1000:1000" # Match host UID:GID owning /manga and /downloads
+    user: "1000:1000" # Match host UID:GID owning /data
     ports:
       - "8080:8080"
     environment:
@@ -19,9 +19,8 @@ services:
       CONFIG_DIR: "/config"
       TZ: "UTC"
     volumes:
-      - ./config:/config       # SQLite DB, cover cache, backups, logs
-      - /data/manga:/manga     # Library root folder(s)
-      - /data/downloads:/downloads # Shared download volume for instant hardlinks
+      - ./config:/config # SQLite DB, cover cache, backups, logs
+      - /data:/data      # Single shared mount (/data/manga & /data/downloads) for instant zero-copy hardlinks
     read_only: true
     tmpfs:
       - /tmp
@@ -113,5 +112,5 @@ anilist_rpm_limit = 60
 
 - **Zero-Lock Online Backup**: Uses SQLite's native `VACUUM INTO ?` (creating a clean, compacted, point-in-time snapshot without stopping writes or corrupting WAL!) bundled into `${CONFIG_DIR}/backups/chaptercity_backup_YYYYMMDD_HHMMSS.zip` with a SHA-256 manifest. Because third-party secrets are encrypted with `/config/master.key`, backups intentionally omit `master.key` — keep a separate copy of `/config/master.key` (or store `CHAPTERCITY_MASTER_KEY` in your secret manager) for disaster recovery.
 - **Pre-Migration Safety Backup**: Automatically triggered before any Atlas schema migration runs on startup.
-- **Scheduled Retention**: Weekly by default (configurable interval & retention count, e.g., keep last 10 backups).
-- **Restore**: One-click restore in `System -> Backup` (or `--restore=/config/backups/...zip` CLI flag) validates SQLite `PRAGMA integrity_check`, replaces `chaptercity.db` atomically, and cleanly restarts/reopens pools.
+- **Scheduled Retention**: Weekly by default with automatic retention pruning (keeps last 10 backups by default).
+- **Restore**: One-click restore in `System -> Backup` validates the archive (SHA-256 + SQLite `PRAGMA integrity_check`), creates a pre-restore safety backup, and stages `restore_pending.db` for clean atomic replacement on next restart (or run `--restore=/config/backups/...zip` offline before startup).

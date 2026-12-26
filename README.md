@@ -1,22 +1,19 @@
 # Chapter City
 
-Self-hosted, Servarr-style automation and library manager for **Manga, Manhwa, Manhua, and Webtoons** — built in Go with Echo, `templ`, HTMX, Toonkit, and SQLite.
+Self-hosted, *arr-style automation and library manager for **Manga, Manhwa, Manhua, and Webtoons**.
 
-Chapter City watches the series you add to your libraries, maintains accurate canonical chapter and volume lists across **AniList**, **MangaDex**, and **MangaUpdates**, searches both **Torznab/Newznab** indexers (Prowlarr/Jackett/Usenet) and **direct scanlator sources** (YAML scanlator definitions & MangaDex), downloads individual chapters or volume/season batch packs via a built-in CBZ downloader, **qBittorrent**, or **SABnzbd**, and organizes `.cbz` archives with `ComicInfo.xml` ready for **Komga**, **Kavita**, or **OPDS** readers.
+Chapter City tracks the series in your libraries, keeps chapter and volume lists updated across **AniList**, **MangaDex**, and **MangaUpdates**, searches **Torznab/Newznab** indexers (Prowlarr/Jackett/Usenet) and **direct scanlator sources** (hot-reloadable YAML definitions & MangaDex), downloads chapters or volume packs via the built-in CBZ downloader, **qBittorrent**, or **SABnzbd**, and organizes `.cbz` archives with `ComicInfo.xml` ready for **Komga**, **Kavita**, or **OPDS** readers.
 
-## Architecture At A Glance
+## Features At A Glance
 
-| Layer | Choice |
+| Area | Capabilities |
 | --- | --- |
-| Language & HTTP | Go 1.26, Echo (`labstack/echo/v4`), `templ`, HTMX 2.x, `samber/do/v2` |
-| Design System | [Toonkit](../toonkit) warm-paper palette (standalone Tailwind CSS v4 CLI, zero Node.js, zero custom app JS) |
-| Database | Pure-Go SQLite (`modernc.org/sqlite`, WAL + FTS5) with Ent ORM & Atlas migrations (`CGO_ENABLED=0`) |
-| Background Work | Servarr-style SQLite Command Queue (`System -> Tasks`) + Tracked Downloads poller (`Activity -> Queue`) |
-| Metadata | Merged **AniList + MangaDex + MangaUpdates** (opt-in NSFW toggle, off by default) |
-| Acquisition | **Torznab / Newznab** (Prowlarr/Jackett) + **Direct Scanlator Adapters** (optional FlareSolverr URL) |
-| Download Clients | Built-in HTTP Image-to-CBZ downloader + **qBittorrent** + **SABnzbd** |
-| Output & Readers | `.cbz` + `ComicInfo.xml` (hardlink-friendly, opt-in WebP transcode, Recycle Bin), Komga/Kavita webhooks, OPDS v1.2 |
-| Deployment | Single self-contained distroless Docker container (`:8080`, `/config`, `/manga`, `/downloads`) |
+| Metadata | Merged **AniList + MangaDex + MangaUpdates** with opt-in NSFW toggle (off by default) |
+| Indexers & Search | **Torznab / Newznab** (Prowlarr/Jackett), **MangaDex API**, and **YAML scanlator sources** (with optional FlareSolverr proxy) |
+| Download Clients | Built-in CBZ downloader + **qBittorrent** + **SABnzbd** with live progress & image integrity verification |
+| Library & Profiles | Named Libraries, Quality & Release Profiles, hardlink-first torrent imports, Recycle Bin, configurable CBZ image format |
+| Readers & Alerts | `.cbz` + `ComicInfo.xml`, **Komga** & **Kavita** scan triggers, **Discord** / **Ntfy** / **Webhook** alerts, built-in **OPDS v1.2** feed |
+| Operations | Single self-contained Docker container (`:8080`, `/config`, single shared `/data` mount), built-in backups & `/api/v1` REST API |
 
 ## Quickstart (Docker Compose)
 
@@ -30,12 +27,11 @@ services:
       - "8080:8080"
     volumes:
       - ./config:/config
-      - /data/manga:/manga
-      - /data/downloads:/downloads
+      - /data:/data # Single shared mount (/data/manga & /data/downloads) for zero-copy hardlinks
     restart: unless-stopped
 ```
 
-Open `http://localhost:8080`, create a **Library** pointing to `/manga`, configure your indexers/download clients, and add your first series.
+Open `http://localhost:8080`, add a **Root Folder** under **Settings → Media Management** pointing to `/data/manga`, configure your indexers/download clients, and add your first series.
 
 ## Documentation
 

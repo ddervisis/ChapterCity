@@ -20,18 +20,23 @@ Chapter City pairs Servarr's proven operational clarity with **[Toonkit](../toon
 ├──────────────────┬──────────────────────────────────────────────────────┤
 │ CONSOLE          │  Main Workspace                                      │
 │  ▪ Series        │   - Breadcrumb / Action Bar                          │
-│  ▪ Add New       │   - Filter / View Controls                           │
-│  ▪ Wanted   [12] │   - Live HTMX Content Region                         │
-│  ▪ Activity  [2] │                                                      │
+│    - Add New     │   - Filter / View Controls                           │
+│    - Library Imp │   - Live HTMX Content Region                         │
 │  ▪ Calendar      │                                                      │
+│  ▪ Activity  [2] │                                                      │
+│    - Queue       │                                                      │
+│    - History     │                                                      │
+│    - Blocklist   │                                                      │
+│  ▪ Wanted   [12] │                                                      │
+│    - Missing     │                                                      │
+│    - Cutoff      │                                                      │
 │  ───────────     │                                                      │
 │  ▪ Settings      │                                                      │
-│    - Libraries   │                                                      │
+│    - Media Mgmt  │   (Naming, Importing, CBZ Format, & Root Folders)    │
 │    - Profiles    │                                                      │
 │    - Indexers    │                                                      │
-│    - Downloaders │                                                      │
-│    - Media Mgmt  │                                                      │
-│    - Connections │                                                      │
+│    - Download Cl │                                                      │
+│    - Connect     │                                                      │
 │    - General     │                                                      │
 │  ▪ System    [!] │                                                      │
 │    - Status      │                                                      │

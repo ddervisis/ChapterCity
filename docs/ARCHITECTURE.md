@@ -26,7 +26,7 @@ Chapter City is a **single-binary, single-container Go modular monolith** backed
                          │  Storage Layer                                             │
                          │   ├─ Ent ORM + Pure-Go SQLite (/config/chaptercity.db)     │
                          │   ├─ Local Cover Cache (/config/media/covers/)             │
-                         │   └─ Library & Download Volumes (/manga, /downloads)       │
+                         │   └─ Shared Media & Download Volume (/data)                │
                          └─────────────────────────┬──────────────────────────────────┘
                                                    │
             ┌──────────────────────┬───────────────┴──────────────┬───────────────────────┐
@@ -64,8 +64,8 @@ ChapterCity/
 │   ├── metadata/             # Merged AniList + MangaDex + MangaUpdates metadata & chapter-list builder
 │   ├── netutil/              # Dialer-level SSRF HTTP factory (strict public vs. LAN-allowed local clients)
 │   ├── notify/               # Komga/Kavita scan triggers + Discord/Ntfy/Webhook notifications
-│   └── web/                  # Echo server, HTML/HTMX handlers, /api/v1 OpenAPI, /opds feed
-├── api/                      # Generated OpenAPI 3.x docs (swaggo/swag)
+│   ├── sysops/               # System health checks, SQLite VACUUM INTO backups/restore, structured log ring buffer
+│   └── web/                  # Echo server, HTML/HTMX handlers, /api/v1 JSON & OpenAPI 3.0.3 docs, /opds feed
 ├── assets/                   # Toonkit CSS sources (compiled by standalone Tailwind v4 CLI)
 ├── static/                   # Embedded static assets (site.css gitignored, fonts, icons.svg, htmx.min.js)
 ├── web/templates/            # templ layouts, components, pages, partials, view-models
@@ -116,7 +116,7 @@ Mirroring Sonarr/Radarr/Readarr, Chapter City intentionally separates **backgrou
 
 - Three isolated Echo route groups:
   - **Web UI (`/`)**: SSR `templ` pages + HTMX partials (`IsHTMXPartial` + `Vary: HX-Request`), CSRF via Go stdlib `http.CrossOriginProtection`, optional auth middleware (`none` / `forms` with Argon2id + per-IP login rate limit / `external`).
-  - **JSON API (`/api/v1`)**: **header-only** `X-Api-Key` authentication (no query-string API key so keys never leak in access logs or referrers), OpenAPI 3.0.3 spec (`/api/v1/openapi.json` + Swagger UI at `/api/v1/docs`).
+  - **JSON API (`/api/v1`)**: **header-only** `X-Api-Key` authentication (no query-string API key so keys never leak in access logs or referrers), OpenAPI 3.0.3 JSON spec (`/api/v1/openapi.json`, also accessible via Web UI session) and self-hosted zero-JS reference page at `/api/v1/docs`.
   - **OPDS Feed (`/opds`)**: OPDS v1.2 Atom XML catalog & CBZ file download streaming (authenticated via `X-Api-Key` or HTTP Basic auth when auth is enabled).
 - Central `HTTPErrorHandler`:
   - `/api/*`: structured JSON `{ code, message, request_id }`.

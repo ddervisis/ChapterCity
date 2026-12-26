@@ -106,14 +106,14 @@ Single source of truth for Chapter City's self-hosted Servarr-style implementati
 ### M6 — Public `/api/v1` OpenAPI, System Health, Backups & Production Launch
 **Dependencies:** M4, M5
 
-- [ ] Complete versioned `/api/v1` JSON API (authenticated via `X-Api-Key`) with OpenAPI 3.0.3 spec (`/api/v1/openapi.json` & Swagger UI at `/api/v1/docs`) covering Libraries, Series, Chapters, Search/Grab, Queue, History, Tasks, and System Status.
-- [ ] Build **System** suite:
-  - `System -> Status & Health Checks`: disk space per Library root, SQLite DB size/WAL health, unreachable download clients/indexers/FlareSolverr, missing root folders, hardlink support check, and auth-exposure warning when `auth.method` is `none`/`external` on an apparently public host/reverse proxy.
-  - `System -> Backup`: scheduled & on-demand SQLite Online Backup (`VACUUM INTO`) bundled into `/config/backups/chaptercity_backup_YYYYMMDD.zip`, 1-click download, retention pruning, and restore workflow.
+- [x] Complete versioned `/api/v1` JSON API (authenticated via `X-Api-Key`) with OpenAPI 3.0.3 spec (`/api/v1/openapi.json` & self-hosted zero-JS reference at `/api/v1/docs`) covering Libraries, Series, Chapters, Search/Grab, Queue, History, Tasks, and System Status.
+- [x] Build **System** suite:
+  - `System -> Status & Health Checks`: disk space per Root Folder, database size, unreachable download clients/indexers/FlareSolverr, missing root folders, cross-mount hardlink check, and auth-exposure warning when `auth.method` is `none`/`external` on an apparently public host/reverse proxy.
+  - `System -> Backup`: scheduled & on-demand SQLite Online Backup (`VACUUM INTO`) bundled into `/config/backups/chaptercity_backup_YYYYMMDD_HHMMSS.zip`, 1-click download, retention pruning, and integrity-checked staged/CLI restore workflow.
   - `System -> Logs`: live tailable structured log viewer + log download.
-- [ ] Finalize single-container production `Dockerfile` (`distroless`, `CGO_ENABLED=0`, `-tags nodynamic`, `--healthcheck`), `docker-compose.yml` documentation, backup/restore drill verification, and full launch audit (`make lint`, `make test`, `govulncheck`, dark-mode sticker audit, zero-JS fallback verification).
+- [x] Finalize single-container production `Dockerfile` (`distroless`, `CGO_ENABLED=0`, `-tags nodynamic`, `--healthcheck`), `docker-compose.prod.yml` documentation, backup/restore drill verification, and full launch audit (`make lint`, `make test`, `govulncheck`, dark-mode sticker audit, zero-JS fallback verification).
 
-**Done when:** Single `chaptercity` container deploys cleanly with `/config`, `/manga`, `/downloads`, passes all health/lint/race/vuln/backup-restore drills, and automates end-to-end manga/manhwa/manhua acquisition smoothly.
+**Done when:** Single `chaptercity` container deploys cleanly with `/config` and a single shared `/data` volume, passes all health/lint/race/vuln/backup-restore drills, and automates end-to-end manga/manhwa/manhua acquisition smoothly.
 
 ---
 

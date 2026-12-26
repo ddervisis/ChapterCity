@@ -1,8 +1,12 @@
 services:
   chaptercity:
     image: chaptercity:latest
+    # Uncomment to build locally instead of pulling a prebuilt image:
+    # build:
+    #   context: .
+    #   dockerfile: deploy/docker/Dockerfile
     container_name: chaptercity
-    user: "1000:1000"
+    user: "1000:1000" # Match host UID:GID owning /data
     ports:
       - "8080:8080"
     environment:
@@ -10,9 +14,8 @@ services:
       CONFIG_DIR: "/config"
       TZ: "UTC"
     volumes:
-      - ./config:/config
-      - /data/manga:/manga
-      - /data/downloads:/downloads
+      - ./config:/config # SQLite DB, config.toml, master.key, covers, backups, logs
+      - /data:/data      # Single shared mount (e.g. /data/manga & /data/downloads) for zero-copy hardlinks
     read_only: true
     tmpfs:
       - /tmp
