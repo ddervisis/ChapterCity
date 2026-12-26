@@ -1,16 +1,21 @@
 package web
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/ddervisis/ChapterCity/internal/acquisition"
 	"github.com/ddervisis/ChapterCity/internal/domain"
 	"github.com/ddervisis/ChapterCity/internal/ent/command"
+	"github.com/ddervisis/ChapterCity/internal/indexer"
 	"github.com/ddervisis/ChapterCity/internal/jobs"
 	"github.com/ddervisis/ChapterCity/web/templates/components"
 	"github.com/ddervisis/ChapterCity/web/templates/pages"
@@ -95,7 +100,162 @@ func handleSeriesInteractiveSearchFilter(cache *interactiveSearchCache) echo.Han
 	}
 }
 
+const maxCompareCandidates = 3
+
+func handleSeriesInteractiveSearchCompare(acq AcquisitionService, cache *interactiveSearchCache) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		if acq == nil || cache == nil {
+			return domain.ErrNotFound
+		}
+
+		seriesID := strings.TrimSpace(c.Param("id"))
+		searchID := strings.TrimSpace(c.Param("searchID"))
+		guids := collectCompareGUIDs(c)
+		if len(guids) == 0 {
+			return Render(c, http.StatusOK, pages.CompareCandidatesFragment(view.CompareCandidatesView{
+				SeriesID: seriesID,
+				Error:    "Select at least one direct release checkbox to compare, or click Inspect on a single row.",
+			}))
+		}
+		if len(guids) > maxCompareCandidates {
+			guids = guids[:maxCompareCandidates]
+		}
+
+		baseView, picked, ok := cache.getCandidatesByGUIDs(seriesID, searchID, guids)
+		if !ok {
+			return Render(c, http.StatusOK, pages.CompareCandidatesFragment(view.CompareCandidatesView{
+				SeriesID: seriesID,
+				Error:    "Search session expired; please run Interactive Search again.",
+			}))
+		}
+		if len(picked) == 0 {
+			return Render(c, http.StatusOK, pages.CompareCandidatesFragment(view.CompareCandidatesView{
+				SeriesID: seriesID,
+				Error:    "None of the selected releases could be found in this search session.",
+			}))
+		}
+
+		items := inspectCandidatesConcurrently(c, acq, cache, seriesID, searchID, picked)
+		return Render(c, http.StatusOK, pages.CompareCandidatesFragment(view.CompareCandidatesView{
+			SeriesID:  seriesID,
+			ChapterID: baseView.ChapterID,
+			VolumeID:  baseView.VolumeID,
+			Items:     items,
+		}))
+	}
+}
+
+func collectCompareGUIDs(c echo.Context) []string {
+	if single := strings.TrimSpace(c.QueryParam("guid")); single != "" {
+		return []string{single}
+	}
+	params, _ := c.FormParams()
+	return params["candidate_guid"]
+}
+
+func inspectCandidatesConcurrently(
+	c echo.Context,
+	acq AcquisitionService,
+	cache *interactiveSearchCache,
+	seriesID, searchID string,
+	picked []view.SearchCandidateView,
+) []view.CompareCandidateView {
+	ctx := c.Request().Context()
+	items := make([]view.CompareCandidateView, len(picked))
+	var (
+		mu sync.Mutex
+		eg errgroup.Group
+	)
+	eg.SetLimit(maxCompareCandidates)
+
+	for i, cand := range picked {
+		slot := i
+		itemCand := cand
+		eg.Go(func() error {
+			res := inspectOneCandidate(ctx, acq, cache, seriesID, searchID, itemCand)
+			mu.Lock()
+			items[slot] = res
+			mu.Unlock()
+			return nil
+		})
+	}
+	_ = eg.Wait()
+	return items
+}
+
+func inspectOneCandidate(
+	ctx context.Context,
+	acq AcquisitionService,
+	cache *interactiveSearchCache,
+	seriesID, searchID string,
+	cand view.SearchCandidateView,
+) view.CompareCandidateView {
+	out := view.CompareCandidateView{
+		Candidate:       cand,
+		FormatLabel:     "—",
+		ResolutionLabel: "—",
+		EstSizeLabel:    cand.SizeLabel,
+	}
+	if cand.Protocol != string(domain.ProtocolDirect) {
+		out.Error = "Live page preview is only available for direct scanlator chapters."
+		return out
+	}
+	idxID, err := uuid.Parse(cand.IndexerID)
+	if err != nil {
+		out.Error = "Indexer reference unavailable."
+		return out
+	}
+
+	insp, err := acq.InspectDirectCandidate(ctx, idxID, cand.DownloadURL)
+	if err != nil {
+		out.Error = indexer.RedactURLError(err).Error()
+		return out
+	}
+	out.PageCount = insp.PageCount
+	out.FormatLabel = insp.FormatLabel
+	out.ResolutionLabel = insp.ResolutionLabel
+	out.SampleError = insp.SampleError
+	if insp.EstSizeBytes > 0 {
+		out.EstSizeLabel = "~" + formatByteSize(insp.EstSizeBytes)
+	}
+	for _, sm := range insp.Samples {
+		token := cache.putPreview(seriesID, searchID, sm.ContentType, sm.Data)
+		resLabel := "—"
+		if sm.Width > 0 && sm.Height > 0 {
+			resLabel = fmt.Sprintf("%d×%d", sm.Width, sm.Height)
+		}
+		out.Samples = append(out.Samples, view.CompareSampleView{
+			Label:      sm.Label,
+			ImageURL:   fmt.Sprintf("/series/%s/search/preview/%s/%s", seriesID, searchID, token),
+			Format:     sm.Format,
+			Resolution: resLabel,
+			SizeLabel:  formatByteSize(sm.SizeBytes),
+		})
+	}
+	return out
+}
+
+func handleSeriesInteractiveSearchPreview(cache *interactiveSearchCache) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		if cache == nil {
+			return domain.ErrNotFound
+		}
+		seriesID := strings.TrimSpace(c.Param("id"))
+		searchID := strings.TrimSpace(c.Param("searchID"))
+		token := strings.TrimSpace(c.Param("token"))
+		ct, data, ok := cache.getPreview(seriesID, searchID, token)
+		if !ok || len(data) == 0 {
+			return domain.ErrNotFound
+		}
+		c.Response().Header().Set("X-Content-Type-Options", "nosniff")
+		c.Response().Header().Set("Cache-Control", "private, max-age=300")
+		return c.Blob(http.StatusOK, ct, data)
+	}
+}
+
 func buildInteractiveSearchView(seriesID uuid.UUID, req acquisition.SearchRequest, resp *acquisition.SearchResponse) view.InteractiveSearchView {
+	now := time.Now()
 	chIDStr := ""
 	if req.ChapterID != nil {
 		chIDStr = req.ChapterID.String()
@@ -119,31 +279,45 @@ func buildInteractiveSearchView(seriesID uuid.UUID, req acquisition.SearchReques
 		if cand.Release.SizeBytes > 0 {
 			sizeLbl = formatByteSize(cand.Release.SizeBytes)
 		}
+		ageLbl := "—"
+		if cand.Release.PublishedAt != nil && !cand.Release.PublishedAt.IsZero() {
+			ageLbl = toTimestampView(now, cand.Release.PublishedAt, "—").Relative
+		}
+		prio := 25
+		if p, ok := resp.IndexerPriorities[cand.Release.IndexerID]; ok && p > 0 {
+			prio = p
+		}
+		breakdown := mapScoreBreakdown(cand.Score.Breakdown)
+		breakdown = append(breakdown, view.ScoreFactorView{
+			Label: fmt.Sprintf("Tie-breaker · Priority %d", prio),
+		})
 		isOfficial := cand.Release.IsOfficial ||
 			cand.Parsed.QualityTier == domain.QualityTierOfficialDigitalChapter ||
 			cand.Parsed.QualityTier == domain.QualityTierOfficialDigitalVolume
 		v.Candidates = append(v.Candidates, view.SearchCandidateView{
-			GUID:           cand.Release.GUID,
-			Title:          cand.Release.Title,
-			IndexerID:      cand.Release.IndexerID,
-			IndexerName:    cand.Release.IndexerName,
-			Protocol:       string(cand.Release.Protocol),
-			DownloadURL:    cand.Release.DownloadURL,
-			InfoURL:        cand.Release.InfoURL,
-			Coverage:       cand.Coverage,
-			QualityTier:    string(cand.Parsed.QualityTier),
-			QualityLabel:   cand.QualityStr,
-			LanguageCode:   cand.Parsed.LanguageCode,
-			LanguageLabel:  domain.LanguageLabel(cand.Parsed.LanguageCode),
-			ScanlatorGroup: cand.Parsed.ScanlatorGroup,
-			IsOfficial:     isOfficial,
-			SizeLabel:      sizeLbl,
-			Seeders:        cand.Release.Seeders,
-			PageCount:      cand.Release.PageCount,
-			Score:          cand.Score.Score,
-			ScoreBreakdown: mapScoreBreakdown(cand.Score.Breakdown),
-			Accepted:       cand.Score.Accepted,
-			Rejections:     cand.Score.Rejections,
+			GUID:            cand.Release.GUID,
+			Title:           cand.Release.Title,
+			IndexerID:       cand.Release.IndexerID,
+			IndexerName:     cand.Release.IndexerName,
+			IndexerPriority: prio,
+			Protocol:        string(cand.Release.Protocol),
+			DownloadURL:     cand.Release.DownloadURL,
+			InfoURL:         cand.Release.InfoURL,
+			Coverage:        cand.Coverage,
+			QualityTier:     string(cand.Parsed.QualityTier),
+			QualityLabel:    cand.QualityStr,
+			LanguageCode:    cand.Parsed.LanguageCode,
+			LanguageLabel:   domain.LanguageLabel(cand.Parsed.LanguageCode),
+			ScanlatorGroup:  cand.Parsed.ScanlatorGroup,
+			IsOfficial:      isOfficial,
+			AgeLabel:        ageLbl,
+			SizeLabel:       sizeLbl,
+			Seeders:         cand.Release.Seeders,
+			PageCount:       cand.Release.PageCount,
+			Score:           cand.Score.Score,
+			ScoreBreakdown:  breakdown,
+			Accepted:        cand.Score.Accepted,
+			Rejections:      cand.Score.Rejections,
 		})
 	}
 	v.TotalCandidates = len(v.Candidates)

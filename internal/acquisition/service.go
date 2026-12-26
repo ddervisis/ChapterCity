@@ -79,11 +79,12 @@ type SearchRequest struct {
 
 // SearchResponse returns ranked candidates alongside any non-fatal per-indexer warnings.
 type SearchResponse struct {
-	SeriesTitle     string
-	TargetLabel     string
-	EnabledIndexers int
-	Candidates      []decision.EvaluatedRelease
-	Warnings        []string
+	SeriesTitle       string
+	TargetLabel       string
+	EnabledIndexers   int
+	IndexerPriorities map[string]int
+	Candidates        []decision.EvaluatedRelease
+	Warnings          []string
 }
 
 // GrabInput describes a user or automated Grab of a ranked release.
@@ -623,14 +624,15 @@ type IndexerSearchProgress struct {
 
 // SearchProgressSnapshot represents a live snapshot emitted while Interactive Search fans out across indexers.
 type SearchProgressSnapshot struct {
-	SeriesTitle     string
-	TargetLabel     string
-	EnabledIndexers int
-	CompletedCount  int
-	Running         bool
-	Indexers        []IndexerSearchProgress
-	Candidates      []decision.EvaluatedRelease
-	Warnings        []string
+	SeriesTitle       string
+	TargetLabel       string
+	EnabledIndexers   int
+	CompletedCount    int
+	Running           bool
+	IndexerPriorities map[string]int
+	Indexers          []IndexerSearchProgress
+	Candidates        []decision.EvaluatedRelease
+	Warnings          []string
 }
 
 // InteractiveSearch queries all matching enabled indexers concurrently, evaluates every hit through
@@ -671,23 +673,25 @@ func (s *Service) InteractiveSearchWithProgress(
 
 	if onProgress != nil {
 		onProgress(SearchProgressSnapshot{
-			SeriesTitle:     ser.TitleCanonical,
-			TargetLabel:     targetLabel,
-			EnabledIndexers: len(idxRows),
-			CompletedCount:  len(idxRows),
-			Running:         false,
-			Indexers:        finalStatuses,
-			Candidates:      evaluated,
-			Warnings:        warnings,
+			SeriesTitle:       ser.TitleCanonical,
+			TargetLabel:       targetLabel,
+			EnabledIndexers:   len(idxRows),
+			CompletedCount:    len(idxRows),
+			Running:           false,
+			IndexerPriorities: evalCtx.IndexerPriorities,
+			Indexers:          finalStatuses,
+			Candidates:        evaluated,
+			Warnings:          warnings,
 		})
 	}
 
 	return &SearchResponse{
-		SeriesTitle:     ser.TitleCanonical,
-		TargetLabel:     targetLabel,
-		EnabledIndexers: len(idxRows),
-		Candidates:      evaluated,
-		Warnings:        warnings,
+		SeriesTitle:       ser.TitleCanonical,
+		TargetLabel:       targetLabel,
+		EnabledIndexers:   len(idxRows),
+		IndexerPriorities: evalCtx.IndexerPriorities,
+		Candidates:        evaluated,
+		Warnings:          warnings,
 	}, nil
 }
 
@@ -784,14 +788,15 @@ func (s *Service) fanOutSearchWithProgress(
 			lastEvaluated = decision.EvaluateReleases(append([]indexer.Release(nil), all...), evalCtx)
 		}
 		snap := SearchProgressSnapshot{
-			SeriesTitle:     seriesTitle,
-			TargetLabel:     targetLabel,
-			EnabledIndexers: len(rows),
-			CompletedCount:  completed,
-			Running:         completed < len(rows),
-			Indexers:        append([]IndexerSearchProgress(nil), statuses...),
-			Candidates:      lastEvaluated,
-			Warnings:        append([]string(nil), warnings...),
+			SeriesTitle:       seriesTitle,
+			TargetLabel:       targetLabel,
+			EnabledIndexers:   len(rows),
+			CompletedCount:    completed,
+			Running:           completed < len(rows),
+			IndexerPriorities: evalCtx.IndexerPriorities,
+			Indexers:          append([]IndexerSearchProgress(nil), statuses...),
+			Candidates:        lastEvaluated,
+			Warnings:          append([]string(nil), warnings...),
 		}
 		onProgress(snap)
 	}

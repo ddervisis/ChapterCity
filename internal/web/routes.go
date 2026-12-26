@@ -223,6 +223,8 @@ func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibrarySer
 	g.GET("/series/:id/search", handleSeriesInteractiveSearch(acq, searchCache, searchRuns))
 	g.GET("/series/:id/search/poll/:searchID", handleSeriesInteractiveSearchPoll(searchRuns))
 	g.GET("/series/:id/search/filter/:searchID", handleSeriesInteractiveSearchFilter(searchCache))
+	g.POST("/series/:id/search/compare/:searchID", handleSeriesInteractiveSearchCompare(acq, searchCache))
+	g.GET("/series/:id/search/preview/:searchID/:token", handleSeriesInteractiveSearchPreview(searchCache))
 	g.POST("/series/:id/search/auto", handleSeriesAutoSearch(libSvc, tasks))
 	g.POST("/series/:id/grab", handleSeriesGrab(libSvc, acq))
 	g.POST("/series/:id/monitor", handleSeriesToggleMonitor(libSvc))

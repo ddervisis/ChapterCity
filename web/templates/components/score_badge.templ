@@ -15,7 +15,9 @@ templ ScoreBadge(score int, badgeClass string, breakdown []view.ScoreFactorView,
 				for _, part := range breakdown {
 					<span class="score-pill score-pill--pos">
 						<span>{ part.Label }</span>
-						<span class="font-mono font-black">{ formatSignedScore(part.Points) }</span>
+						if part.Points != 0 {
+							<span class="font-mono font-black">{ formatSignedScore(part.Points) }</span>
+						}
 					</span>
 				}
 				for _, rej := range rejections {

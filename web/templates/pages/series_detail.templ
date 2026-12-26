@@ -1494,6 +1494,153 @@ templ SeriesInteractiveSearchDialog(data view.SeriesDetailView) {
 		</div>
 		<div id="interactive-search-body" class="mt-4"></div>
 	</div>
+	@CompareCandidatesDialog()
+}
+
+// CompareCandidatesDialog renders the stacked Inspect / Side-by-Side Compare popover modal.
+templ CompareCandidatesDialog() {
+	<div
+		id="compare-candidates-dialog"
+		popover="auto"
+		class="site-dialog surface w-[min(74rem,calc(100vw-2rem))] max-w-none rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg"
+		role="dialog"
+		aria-label="Inspect & Compare Releases"
+	>
+		<div class="flex items-center justify-between gap-3 border-b-2 border-line pb-3">
+			<div>
+				<p class="eyebrow text-ink">Release Quality</p>
+				<h3 class="font-display text-xl font-black text-ink">Inspect &amp; Compare</h3>
+			</div>
+			<button type="button" popovertarget="compare-candidates-dialog" popovertargetaction="hide" class="cap min-h-8 bg-paper px-3 text-xs text-ink">
+				Close
+			</button>
+		</div>
+		<div class="compare-loading-state mt-4 flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-line bg-paper py-10 text-center" role="status">
+			<span class="inline-block size-6 animate-spin rounded-full border-2 border-ink border-t-transparent" aria-hidden="true"></span>
+			<p class="font-display text-sm font-black text-ink">Inspecting selected release(s)…</p>
+			<p class="text-xs font-semibold text-muted">Fetching page lists and probing Page 1 + Middle Page.</p>
+		</div>
+		<div id="compare-candidates-body" class="mt-4"></div>
+	</div>
+}
+
+// CompareCandidatesFragment renders 1 (Inspect) or 2-3 side-by-side (Compare) release quality cards.
+templ CompareCandidatesFragment(v view.CompareCandidatesView) {
+	if v.Error != "" {
+		<div class="rounded-xl border-2 border-ink bg-butter-soft p-4 text-xs font-bold text-ink">
+			{ v.Error }
+		</div>
+	} else if len(v.Items) == 0 {
+		<div class="rounded-xl border-2 border-dashed border-line bg-paper p-6 text-center text-xs font-semibold text-muted">
+			No releases selected to inspect.
+		</div>
+	} else {
+		<div class={ compareGridClass(len(v.Items)) }>
+			for _, item := range v.Items {
+				<article class="flex flex-col justify-between gap-3 rounded-2xl border-2 border-ink bg-paper p-4">
+					<div class="flex flex-col gap-3">
+						<div>
+							<div class="flex flex-wrap items-center justify-between gap-1.5">
+								<span class="chip uppercase">{ item.Candidate.IndexerName }</span>
+								if item.Candidate.Accepted {
+									@components.ScoreBadge(item.Candidate.Score, "rounded-full border border-ink bg-leaf-soft px-2 py-0.5 font-display text-xs font-black text-ink", item.Candidate.ScoreBreakdown, item.Candidate.Rejections)
+								} else {
+									@components.ScoreBadge(item.Candidate.Score, "rounded-full border border-ink bg-candy-soft px-2 py-0.5 font-display text-xs font-black text-danger", item.Candidate.ScoreBreakdown, item.Candidate.Rejections)
+								}
+							</div>
+							<p class="mt-2 text-xs font-black break-words text-ink">
+								if isHTTPURL(item.Candidate.InfoURL) {
+									<a href={ templ.SafeURL(item.Candidate.InfoURL) } target="_blank" rel="noopener noreferrer" class="underline decoration-line hover:text-ink-soft">{ item.Candidate.Title }</a>
+								} else {
+									{ item.Candidate.Title }
+								}
+							</p>
+							<div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+								if item.Candidate.IsOfficial {
+									<span class="rounded-full border border-ink bg-leaf-soft px-2 py-0.5 font-display text-[10px] font-black text-ink">✓ Official</span>
+								}
+								if item.Candidate.ScanlatorGroup != "" {
+									<span class="chip text-[10px]">{ item.Candidate.ScanlatorGroup }</span>
+								}
+								<span class="chip text-[10px]">{ item.Candidate.QualityLabel }</span>
+							</div>
+						</div>
+						if item.Error != "" {
+							<div class="rounded-xl border-2 border-ink bg-candy-soft px-3 py-2 text-xs font-bold text-danger">
+								Inspect failed: { item.Error }
+							</div>
+						} else {
+							<dl class="grid grid-cols-2 gap-2 rounded-xl border border-line bg-paper-soft p-3 text-[11px]">
+								<div>
+									<dt class="font-display font-extrabold text-muted uppercase">Pages</dt>
+									<dd class="font-mono font-black tabular-nums text-ink">{ fmt.Sprintf("%d", item.PageCount) }</dd>
+								</div>
+								<div>
+									<dt class="font-display font-extrabold text-muted uppercase">Format</dt>
+									<dd class="font-mono font-black text-ink">{ item.FormatLabel }</dd>
+								</div>
+								<div>
+									<dt class="font-display font-extrabold text-muted uppercase">Resolution</dt>
+									<dd class="font-mono font-black tabular-nums text-ink">{ item.ResolutionLabel }</dd>
+								</div>
+								<div>
+									<dt class="font-display font-extrabold text-muted uppercase">Est. Size</dt>
+									<dd class="font-mono font-black tabular-nums text-ink">{ item.EstSizeLabel }</dd>
+								</div>
+								<div>
+									<dt class="font-display font-extrabold text-muted uppercase">Age</dt>
+									<dd class="font-mono font-bold text-ink">{ item.Candidate.AgeLabel }</dd>
+								</div>
+								<div>
+									<dt class="font-display font-extrabold text-muted uppercase">Language</dt>
+									<dd class="font-bold text-ink">{ item.Candidate.LanguageLabel }</dd>
+								</div>
+							</dl>
+							if len(item.Samples) > 0 {
+								<div class="grid grid-cols-2 gap-2">
+									for _, sm := range item.Samples {
+										<figure class="flex flex-col gap-1 rounded-xl border border-line bg-paper-soft p-2">
+											<figcaption class="flex items-center justify-between gap-1 text-[10px] font-bold text-ink-soft">
+												<span class="truncate">{ sm.Label }</span>
+												<span class="shrink-0 font-mono text-muted">{ sm.Format } · { sm.SizeLabel }</span>
+											</figcaption>
+											<a href={ templ.SafeURL(sm.ImageURL) } target="_blank" rel="noopener noreferrer" class="block overflow-hidden rounded-lg border border-ink bg-paper" title="Open full sample image">
+												<img src={ sm.ImageURL } alt={ sm.Label } loading="lazy" class="max-h-72 w-full object-contain"/>
+											</a>
+											<span class="text-center font-mono text-[10px] font-semibold text-muted">{ sm.Resolution }</span>
+										</figure>
+									}
+								</div>
+							} else if item.SampleError != "" {
+								<div class="rounded-xl border-2 border-ink bg-butter-soft px-3 py-2 text-xs font-bold text-ink">
+									Sample preview unavailable: { item.SampleError }
+								</div>
+							}
+						}
+					</div>
+					<div class="flex items-center justify-end border-t border-line pt-3">
+						<form method="post" action={ templ.SafeURL("/series/" + v.SeriesID + "/grab") } hx-post={ "/series/" + v.SeriesID + "/grab" } hx-swap="none">
+							<input type="hidden" name="chapter_id" value={ v.ChapterID }/>
+							<input type="hidden" name="volume_id" value={ v.VolumeID }/>
+							<input type="hidden" name="indexer_id" value={ item.Candidate.IndexerID }/>
+							<input type="hidden" name="release_title" value={ item.Candidate.Title }/>
+							<input type="hidden" name="indexer_name" value={ item.Candidate.IndexerName }/>
+							<input type="hidden" name="protocol" value={ item.Candidate.Protocol }/>
+							<input type="hidden" name="download_url" value={ item.Candidate.DownloadURL }/>
+							<input type="hidden" name="quality_tier" value={ item.Candidate.QualityTier }/>
+							<input type="hidden" name="language_code" value={ item.Candidate.LanguageCode }/>
+							<input type="hidden" name="scanlator_group" value={ item.Candidate.ScanlatorGroup }/>
+							if item.Candidate.Accepted {
+								<button type="submit" class="cap min-h-9 bg-leaf px-4 text-xs text-ink">Grab This</button>
+							} else {
+								<button type="submit" class="cap min-h-9 bg-butter-soft px-4 text-xs text-ink" title="Manual override grab">Grab This</button>
+							}
+						</form>
+					</div>
+				</article>
+			}
+		</div>
+	}
 }
 
 // InteractiveSearchResults renders the Decision-Engine-ranked release table inside #interactive-search-body.
@@ -1522,6 +1669,20 @@ templ InteractiveSearchResults(v view.InteractiveSearchView) {
 						<span class="inline-block size-3 animate-spin rounded-full border-2 border-ink border-t-transparent" aria-hidden="true"></span>
 						<span>{ fmt.Sprintf("Querying indexers (%d / %d)…", v.CompletedCount, v.EnabledIndexers) }</span>
 					</span>
+				}
+				if !v.Running && v.SearchID != "" && hasDirectCandidates(v.Candidates) {
+					<button
+						type="button"
+						popovertarget="compare-candidates-dialog"
+						hx-post={ "/series/" + v.SeriesID + "/search/compare/" + v.SearchID }
+						hx-include="[name='candidate_guid']"
+						hx-target="#compare-candidates-body"
+						hx-swap="innerHTML"
+						hx-indicator="#compare-candidates-dialog"
+						class="cap min-h-7 bg-powder-soft px-3 text-[11px] text-ink hover:bg-butter-soft"
+					>
+						Compare Selected
+					</button>
 				}
 				<span class="chip tabular-nums">
 					if v.ActiveProvider != "" && v.TotalCandidates > 0 {
@@ -1635,25 +1796,40 @@ templ InteractiveSearchResults(v view.InteractiveSearchView) {
 				<table class="w-full border-collapse text-left text-xs">
 					<thead class="sticky top-0 z-10">
 						<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
+							if !v.Running && v.SearchID != "" {
+								<th class="w-9 px-2.5 py-2 text-center" title="Select up to 3 direct releases to compare">Cmp</th>
+							}
 							<th class="px-3 py-2">Source</th>
 							<th class="px-3 py-2">Release Title</th>
 							<th class="px-3 py-2">Coverage</th>
 							<th class="px-3 py-2">Quality</th>
 							<th class="px-3 py-2">Lang</th>
+							<th class="px-3 py-2">Age</th>
 							<th class="px-3 py-2">Size / Peers</th>
 							<th class="px-3 py-2">Score</th>
-							<th class="w-24 px-3 py-2 text-right">Grab</th>
+							<th class="w-36 px-3 py-2 text-right">Actions</th>
 						</tr>
 					</thead>
 					<tbody class="divide-y divide-line">
 						for _, c := range v.Candidates {
 							<tr>
+								if !v.Running && v.SearchID != "" {
+									<td class="px-2.5 py-2 text-center">
+										if c.Protocol == "direct" {
+											<input type="checkbox" name="candidate_guid" value={ c.GUID } aria-label={ "Compare " + c.Title } class="size-4 accent-ink"/>
+										}
+									</td>
+								}
 								<td class="px-3 py-2 whitespace-nowrap">
 									<span class="chip uppercase">{ c.Protocol }</span>
 									<p class="mt-0.5 text-[10px] font-bold text-muted">{ c.IndexerName }</p>
 								</td>
 								<td class="max-w-sm px-3 py-2">
-									<p class="font-bold break-words text-ink">{ c.Title }</p>
+									if isHTTPURL(c.InfoURL) {
+										<a href={ templ.SafeURL(c.InfoURL) } target="_blank" rel="noopener noreferrer" class="font-bold break-words text-ink underline decoration-line hover:text-ink-soft">{ c.Title }</a>
+									} else {
+										<p class="font-bold break-words text-ink">{ c.Title }</p>
+									}
 									if c.IsOfficial || c.ScanlatorGroup != "" {
 										<div class="mt-1 flex flex-wrap items-center gap-1.5">
 											if c.IsOfficial {
@@ -1675,6 +1851,7 @@ templ InteractiveSearchResults(v view.InteractiveSearchView) {
 								<td class="px-3 py-2 whitespace-nowrap font-bold text-ink">{ c.Coverage }</td>
 								<td class="px-3 py-2 whitespace-nowrap"><span class="chip">{ c.QualityLabel }</span></td>
 								<td class="px-3 py-2 whitespace-nowrap font-bold text-ink-soft">{ c.LanguageLabel }</td>
+								<td class="px-3 py-2 whitespace-nowrap font-bold tabular-nums text-muted">{ c.AgeLabel }</td>
 								<td class="px-3 py-2 whitespace-nowrap font-bold tabular-nums text-ink-soft">
 									{ c.SizeLabel }
 									if c.Protocol == "torrent" {
@@ -1691,23 +1868,39 @@ templ InteractiveSearchResults(v view.InteractiveSearchView) {
 									}
 								</td>
 								<td class="px-3 py-2 text-right whitespace-nowrap">
-									<form method="post" action={ templ.SafeURL("/series/" + v.SeriesID + "/grab") } hx-post={ "/series/" + v.SeriesID + "/grab" } hx-swap="none" class="inline-block">
-										<input type="hidden" name="chapter_id" value={ v.ChapterID }/>
-										<input type="hidden" name="volume_id" value={ v.VolumeID }/>
-										<input type="hidden" name="indexer_id" value={ c.IndexerID }/>
-										<input type="hidden" name="release_title" value={ c.Title }/>
-										<input type="hidden" name="indexer_name" value={ c.IndexerName }/>
-										<input type="hidden" name="protocol" value={ c.Protocol }/>
-										<input type="hidden" name="download_url" value={ c.DownloadURL }/>
-										<input type="hidden" name="quality_tier" value={ c.QualityTier }/>
-										<input type="hidden" name="language_code" value={ c.LanguageCode }/>
-										<input type="hidden" name="scanlator_group" value={ c.ScanlatorGroup }/>
-										if c.Accepted {
-											<button type="submit" class="cap min-h-8 bg-leaf px-3 text-xs text-ink">Grab</button>
-										} else {
-											<button type="submit" class="cap min-h-8 bg-butter-soft px-3 text-xs text-ink" title="Manual override grab">Grab</button>
+									<div class="inline-flex items-center gap-1.5">
+										if !v.Running && v.SearchID != "" && c.Protocol == "direct" {
+											<button
+												type="button"
+												popovertarget="compare-candidates-dialog"
+												hx-post={ "/series/" + v.SeriesID + "/search/compare/" + v.SearchID + "?guid=" + url.QueryEscape(c.GUID) }
+												hx-target="#compare-candidates-body"
+												hx-swap="innerHTML"
+												hx-indicator="#compare-candidates-dialog"
+												class="cap min-h-8 bg-paper-soft px-2.5 text-xs text-ink hover:bg-powder-soft"
+												title="Inspect pages, resolution, format, and sample preview"
+											>
+												Inspect
+											</button>
 										}
-									</form>
+										<form method="post" action={ templ.SafeURL("/series/" + v.SeriesID + "/grab") } hx-post={ "/series/" + v.SeriesID + "/grab" } hx-swap="none" class="inline-block">
+											<input type="hidden" name="chapter_id" value={ v.ChapterID }/>
+											<input type="hidden" name="volume_id" value={ v.VolumeID }/>
+											<input type="hidden" name="indexer_id" value={ c.IndexerID }/>
+											<input type="hidden" name="release_title" value={ c.Title }/>
+											<input type="hidden" name="indexer_name" value={ c.IndexerName }/>
+											<input type="hidden" name="protocol" value={ c.Protocol }/>
+											<input type="hidden" name="download_url" value={ c.DownloadURL }/>
+											<input type="hidden" name="quality_tier" value={ c.QualityTier }/>
+											<input type="hidden" name="language_code" value={ c.LanguageCode }/>
+											<input type="hidden" name="scanlator_group" value={ c.ScanlatorGroup }/>
+											if c.Accepted {
+												<button type="submit" class="cap min-h-8 bg-leaf px-3 text-xs text-ink">Grab</button>
+											} else {
+												<button type="submit" class="cap min-h-8 bg-butter-soft px-3 text-xs text-ink" title="Manual override grab">Grab</button>
+											}
+										</form>
+									</div>
 								</td>
 							</tr>
 						}
@@ -1727,6 +1920,26 @@ templ SeriesRefreshSwapResponse(data view.SeriesDetailView, wantedCount int, toa
 	@SeriesManageFilesDialog(data, true)
 	if toastMsg != "" {
 		@components.ToastOOB(toastMsg)
+	}
+}
+
+func hasDirectCandidates(cands []view.SearchCandidateView) bool {
+	for _, c := range cands {
+		if c.Protocol == "direct" {
+			return true
+		}
+	}
+	return false
+}
+
+func compareGridClass(n int) string {
+	switch {
+	case n >= 3:
+		return "grid gap-4 lg:grid-cols-3"
+	case n == 2:
+		return "grid gap-4 md:grid-cols-2"
+	default:
+		return "grid gap-4"
 	}
 }
 

@@ -166,6 +166,7 @@ type AcquisitionService interface {
 	TestIndexer(ctx context.Context, id uuid.UUID) error
 	InteractiveSearch(ctx context.Context, req acquisition.SearchRequest) (*acquisition.SearchResponse, error)
 	InteractiveSearchWithProgress(ctx context.Context, req acquisition.SearchRequest, onProgress func(acquisition.SearchProgressSnapshot)) (*acquisition.SearchResponse, error)
+	InspectDirectCandidate(ctx context.Context, indexerID uuid.UUID, downloadURL string) (*acquisition.CandidateInspectResult, error)
 	GrabRelease(ctx context.Context, in acquisition.GrabInput) error
 	ListDownloadClients(ctx context.Context) ([]acquisition.DownloadClientSummary, error)
 	CreateDownloadClient(ctx context.Context, in acquisition.DownloadClientInput) (*ent.DownloadClient, error)

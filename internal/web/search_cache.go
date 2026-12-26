@@ -14,6 +14,7 @@ import (
 const (
 	searchCacheTTL       = 5 * time.Minute
 	searchCacheMaxItems  = 32
+	previewCacheMaxItems = 48
 	providerFilterAll    = ""
 	providerFilterOffKey = "__official__"
 )
@@ -24,14 +25,24 @@ type cachedSearchEntry struct {
 	fullView  view.InteractiveSearchView
 }
 
+type cachedPreviewImage struct {
+	seriesID    string
+	searchID    string
+	createdAt   time.Time
+	contentType string
+	data        []byte
+}
+
 type interactiveSearchCache struct {
-	mu      sync.Mutex
-	entries map[string]cachedSearchEntry
+	mu       sync.Mutex
+	entries  map[string]cachedSearchEntry
+	previews map[string]cachedPreviewImage
 }
 
 func newInteractiveSearchCache() *interactiveSearchCache {
 	return &interactiveSearchCache{
-		entries: make(map[string]cachedSearchEntry),
+		entries:  make(map[string]cachedSearchEntry),
+		previews: make(map[string]cachedPreviewImage),
 	}
 }
 
@@ -82,6 +93,96 @@ func (c *interactiveSearchCache) getFiltered(seriesID, searchID, provider string
 	out.Candidates = filtered
 
 	return out, true
+}
+
+func (c *interactiveSearchCache) getCandidatesByGUIDs(seriesID, searchID string, guids []string) (view.InteractiveSearchView, []view.SearchCandidateView, bool) {
+	c.mu.Lock()
+	entry, ok := c.entries[searchID]
+	if ok && time.Since(entry.createdAt) > searchCacheTTL {
+		delete(c.entries, searchID)
+		ok = false
+	}
+	c.mu.Unlock()
+	if !ok || entry.seriesID != seriesID {
+		return view.InteractiveSearchView{}, nil, false
+	}
+
+	byGUID := make(map[string]view.SearchCandidateView, len(entry.fullView.Candidates))
+	for _, cand := range entry.fullView.Candidates {
+		byGUID[cand.GUID] = cand
+	}
+
+	picked := make([]view.SearchCandidateView, 0, len(guids))
+	seen := make(map[string]struct{}, len(guids))
+	for _, g := range guids {
+		clean := strings.TrimSpace(g)
+		if clean == "" {
+			continue
+		}
+		if _, dup := seen[clean]; dup {
+			continue
+		}
+		if cand, exists := byGUID[clean]; exists {
+			seen[clean] = struct{}{}
+			picked = append(picked, cand)
+		}
+	}
+	return entry.fullView, picked, true
+}
+
+func (c *interactiveSearchCache) putPreview(seriesID, searchID, contentType string, data []byte) string {
+	token := uuid.NewString()
+	key := searchID + ":" + token
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.prunePreviewsLocked()
+	c.previews[key] = cachedPreviewImage{
+		seriesID:    seriesID,
+		searchID:    searchID,
+		createdAt:   time.Now(),
+		contentType: contentType,
+		data:        data,
+	}
+	return token
+}
+
+func (c *interactiveSearchCache) getPreview(seriesID, searchID, token string) (contentType string, data []byte, ok bool) {
+	key := searchID + ":" + token
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	item, exists := c.previews[key]
+	if !exists || item.seriesID != seriesID || item.searchID != searchID {
+		return "", nil, false
+	}
+	if time.Since(item.createdAt) > searchCacheTTL {
+		delete(c.previews, key)
+		return "", nil, false
+	}
+	return item.contentType, item.data, true
+}
+
+func (c *interactiveSearchCache) prunePreviewsLocked() {
+	cutoff := time.Now().Add(-searchCacheTTL)
+	for k, p := range c.previews {
+		if p.createdAt.Before(cutoff) {
+			delete(c.previews, k)
+		}
+	}
+	for len(c.previews) >= previewCacheMaxItems {
+		var oldestKey string
+		var oldestAt time.Time
+		for k, p := range c.previews {
+			if oldestKey == "" || p.createdAt.Before(oldestAt) {
+				oldestKey = k
+				oldestAt = p.createdAt
+			}
+		}
+		if oldestKey == "" {
+			break
+		}
+		delete(c.previews, oldestKey)
+	}
 }
 
 func (c *interactiveSearchCache) pruneLocked() {

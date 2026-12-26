@@ -1166,6 +1166,12 @@ func assertSettingsDirtyChecksAndFSBrowser(t *testing.T, srv *web.Server) {
 
 func newSampleAggregatorServer(t *testing.T) *httptest.Server {
 	t.Helper()
+	var pngBuf bytes.Buffer
+	img := image.NewRGBA(image.Rect(0, 0, 8, 12))
+	img.Set(0, 0, color.RGBA{R: 120, G: 80, B: 200, A: 255})
+	_ = png.Encode(&pngBuf, img)
+	samplePNG := pngBuf.Bytes()
+
 	aggSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/search":
@@ -1175,6 +1181,11 @@ func newSampleAggregatorServer(t *testing.T) *httptest.Server {
 				<div class="row"><a class="ch" href="/c/1-fan">Ch.1</a><a class="grp">AlphaGroup</a></div>
 				<div class="row"><a class="ch" href="/c/1-off">Ch.1</a><a class="grp is-official">OfficialPub</a></div>
 			`))
+		case "/c/1-fan", "/c/1-off":
+			_, _ = w.Write([]byte(`<div id="pages"><img src="/img/1.png"/><img src="/img/2.png"/></div>`))
+		case "/img/1.png", "/img/2.png":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(samplePNG)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1190,7 +1201,8 @@ func assertAggregatorProviderFilter(t *testing.T, srv *web.Server, libSvc *libra
 
 	aggYAML := "schema_version: 1\nid: sample-agg\nname: SampleAgg\nbase_url: " + aggSrv.URL + "\npreset: generic_html\nrate_limit_ms: 1\n" +
 		"search:\n  request:\n    path: \"/search?q={{query}}\"\n  mode: html\n  list_selector: \"div.card\"\n  title:\n    selector: \"a.link\"\n  url:\n    selector: \"a.link\"\n    attr: href\n    filters:\n      - name: url_resolve\n" +
-		"chapters:\n  request:\n    path: \"{{series_url}}\"\n  mode: html\n  list_selector: \"div.row\"\n  number:\n    selector: \"a.ch\"\n    filters:\n      - name: parse_chapter_number\n  url:\n    selector: \"a.ch\"\n    attr: href\n    filters:\n      - name: url_resolve\n  group:\n    selector: \"a.grp\"\n  is_official_selector: \"a.grp.is-official\"\n"
+		"chapters:\n  request:\n    path: \"{{series_url}}\"\n  mode: html\n  list_selector: \"div.row\"\n  number:\n    selector: \"a.ch\"\n    filters:\n      - name: parse_chapter_number\n  url:\n    selector: \"a.ch\"\n    attr: href\n    filters:\n      - name: url_resolve\n  group:\n    selector: \"a.grp\"\n  is_official_selector: \"a.grp.is-official\"\n" +
+		"pages:\n  request:\n    path: \"{{chapter_url}}\"\n  mode: html\n  image_selector: \"#pages img\"\n  image_attr: src\n"
 	if rec := postSameOriginForm(t, srv, "/settings/indexers/definitions", url.Values{"yaml_body": {aggYAML}}); rec.Code != http.StatusSeeOther {
 		t.Fatalf("save sample-agg yaml = %d", rec.Code)
 	}
@@ -1242,6 +1254,38 @@ func assertAggregatorProviderFilter(t *testing.T, srv *web.Server, libSvc *libra
 	offBody := offRec.Body.String()
 	if offRec.Code != http.StatusOK || !strings.Contains(offBody, "OfficialPub") || strings.Contains(offBody, "Starlight Almanac Ch.1 [AlphaGroup]") {
 		t.Fatalf("official filter failed: code=%d body=%s", offRec.Code, offBody)
+	}
+
+	assertInteractiveCompareAndPreview(t, srv, seriesID, searchID, aggSrv.URL)
+}
+
+func assertInteractiveCompareAndPreview(t *testing.T, srv *web.Server, seriesID, searchID, aggURL string) {
+	t.Helper()
+
+	cmpRec := postSameOriginForm(t, srv, "/series/"+seriesID+"/search/compare/"+searchID, url.Values{
+		"candidate_guid": {"sample-agg:" + aggURL + "/c/1-off", "sample-agg:" + aggURL + "/c/1-fan"},
+	})
+	cmpBody := cmpRec.Body.String()
+	if cmpRec.Code != http.StatusOK {
+		t.Fatalf("POST /search/compare = %d, body=%s", cmpRec.Code, cmpBody)
+	}
+	for _, want := range []string{"OfficialPub", "AlphaGroup", "PNG", "8×12", "Grab This"} {
+		if !strings.Contains(cmpBody, want) {
+			t.Fatalf("compare output missing %q: %s", want, cmpBody)
+		}
+	}
+
+	prevMarker := "/series/" + seriesID + "/search/preview/" + searchID + "/"
+	pIdx := strings.Index(cmpBody, prevMarker)
+	if pIdx < 0 {
+		t.Fatalf("expected proxied preview URL containing %q", prevMarker)
+	}
+	rest := cmpBody[pIdx:]
+	prevPath := rest[:strings.IndexAny(rest, `"'`)]
+	prevRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(prevRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, prevPath, nil))
+	if prevRec.Code != http.StatusOK || prevRec.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("GET %s = %d ct=%q", prevPath, prevRec.Code, prevRec.Header().Get("Content-Type"))
 	}
 }
 

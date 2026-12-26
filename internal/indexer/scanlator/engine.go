@@ -32,7 +32,10 @@ const (
 	defaultRenderWait = 3 // seconds
 )
 
-var chapterNumFallbackRE = regexp.MustCompile(`(\d+(?:\.\d+)?)`)
+var (
+	chapterNumFallbackRE = regexp.MustCompile(`(\d+(?:\.\d+)?)`)
+	relativeDateRE       = regexp.MustCompile(`(?i)^(\d+)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|wk|wks|week|weeks|mo|mos|month|months|y|yr|yrs|year|years)(?:\s+ago)?$`)
+)
 
 // TestReport summarizes a live Test Scraper run against a YAML definition (for Settings -> Indexers UI).
 type TestReport struct {
@@ -1244,7 +1247,53 @@ func parseFlexibleDate(raw string) (time.Time, bool) {
 		}
 	}
 
-	return time.Time{}, false
+	return parseRelativeDate(s)
+}
+
+func parseRelativeDate(raw string) (time.Time, bool) {
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	now := time.Now().UTC()
+	switch lower {
+	case "just now", "now", "today":
+		return now, true
+	case "yesterday":
+		return now.Add(-24 * time.Hour), true
+	}
+
+	m := relativeDateRE.FindStringSubmatch(lower)
+	if len(m) < 3 {
+		return time.Time{}, false
+	}
+	n, err := strconv.Atoi(m[1])
+	if err != nil || n < 0 {
+		return time.Time{}, false
+	}
+	unitDur := relativeUnitDuration(m[2])
+	if unitDur <= 0 {
+		return time.Time{}, false
+	}
+	return now.Add(-time.Duration(n) * unitDur), true
+}
+
+func relativeUnitDuration(unit string) time.Duration {
+	switch unit {
+	case "s", "sec", "secs", "second", "seconds":
+		return time.Second
+	case "m", "min", "mins", "minute", "minutes":
+		return time.Minute
+	case "h", "hr", "hrs", "hour", "hours":
+		return time.Hour
+	case "d", "day", "days":
+		return 24 * time.Hour
+	case "w", "wk", "wks", "week", "weeks":
+		return 7 * 24 * time.Hour
+	case "mo", "mos", "month", "months":
+		return 30 * 24 * time.Hour
+	case "y", "yr", "yrs", "year", "years":
+		return 365 * 24 * time.Hour
+	default:
+		return 0
+	}
 }
 
 func dedupeChapterEntries(in []indexer.ChapterEntry) []indexer.ChapterEntry {

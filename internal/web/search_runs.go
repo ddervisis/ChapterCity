@@ -178,11 +178,12 @@ func (r *interactiveSearchRun) view() view.InteractiveSearchView {
 
 func (r *interactiveSearchRun) buildViewLocked() view.InteractiveSearchView {
 	resp := &acquisition.SearchResponse{
-		SeriesTitle:     r.snapshot.SeriesTitle,
-		TargetLabel:     r.snapshot.TargetLabel,
-		EnabledIndexers: r.snapshot.EnabledIndexers,
-		Candidates:      r.snapshot.Candidates,
-		Warnings:        append([]string(nil), r.snapshot.Warnings...),
+		SeriesTitle:       r.snapshot.SeriesTitle,
+		TargetLabel:       r.snapshot.TargetLabel,
+		EnabledIndexers:   r.snapshot.EnabledIndexers,
+		IndexerPriorities: r.snapshot.IndexerPriorities,
+		Candidates:        r.snapshot.Candidates,
+		Warnings:          append([]string(nil), r.snapshot.Warnings...),
 	}
 	if r.errMsg != "" {
 		resp.Warnings = append(resp.Warnings, r.errMsg)

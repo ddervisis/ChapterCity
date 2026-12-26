@@ -551,27 +551,59 @@ type IndexersPageView struct {
 
 // SearchCandidateView displays one Decision-Engine-scored release inside the Interactive Search dialog.
 type SearchCandidateView struct {
-	GUID           string
-	Title          string
-	IndexerID      string
-	IndexerName    string
-	Protocol       string
-	DownloadURL    string
-	InfoURL        string
-	Coverage       string
-	QualityTier    string
-	QualityLabel   string
-	LanguageLabel  string
-	LanguageCode   string
-	ScanlatorGroup string
-	IsOfficial     bool
-	SizeLabel      string
-	Seeders        int
-	PageCount      int
-	Score          int
-	ScoreBreakdown []ScoreFactorView
-	Accepted       bool
-	Rejections     []string
+	GUID            string
+	Title           string
+	IndexerID       string
+	IndexerName     string
+	IndexerPriority int
+	Protocol        string
+	DownloadURL     string
+	InfoURL         string
+	Coverage        string
+	QualityTier     string
+	QualityLabel    string
+	LanguageLabel   string
+	LanguageCode    string
+	ScanlatorGroup  string
+	IsOfficial      bool
+	AgeLabel        string
+	SizeLabel       string
+	Seeders         int
+	PageCount       int
+	Score           int
+	ScoreBreakdown  []ScoreFactorView
+	Accepted        bool
+	Rejections      []string
+}
+
+// CompareSampleView represents one proxied sample page preview inside the Inspect/Compare modal.
+type CompareSampleView struct {
+	Label      string
+	ImageURL   string
+	Format     string
+	Resolution string
+	SizeLabel  string
+}
+
+// CompareCandidateView represents one inspected release column inside the Inspect/Compare modal.
+type CompareCandidateView struct {
+	Candidate       SearchCandidateView
+	PageCount       int
+	FormatLabel     string
+	ResolutionLabel string
+	EstSizeLabel    string
+	Samples         []CompareSampleView
+	SampleError     string
+	Error           string
+}
+
+// CompareCandidatesView backs the HTMX Inspect / Side-by-Side Compare modal (#compare-candidates-dialog).
+type CompareCandidatesView struct {
+	SeriesID  string
+	ChapterID string
+	VolumeID  string
+	Error     string
+	Items     []CompareCandidateView
 }
 
 // ProviderFilterView represents one clickable group/provider filter pill inside Interactive Search.

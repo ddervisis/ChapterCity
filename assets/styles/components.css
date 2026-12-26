@@ -1510,4 +1510,17 @@
   #interactive-search-dialog.htmx-request #interactive-search-body {
     display: none;
   }
+
+  /* Zero-JS clean loading state for Inspect & Compare modal (never flash previous release's cards) */
+  #compare-candidates-dialog .compare-loading-state {
+    display: none;
+  }
+
+  #compare-candidates-dialog.htmx-request .compare-loading-state {
+    display: flex;
+  }
+
+  #compare-candidates-dialog.htmx-request #compare-candidates-body {
+    display: none;
+  }
 }
