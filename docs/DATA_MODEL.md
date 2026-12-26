@@ -19,15 +19,15 @@ Chapter City uses **pure-Go SQLite (`modernc.org/sqlite`)** so the entire applic
   - Sensitive third-party secrets stored in SQLite (`Indexer.api_key_enc`, `DownloadClient.password_enc`, `DownloadClient.api_key_enc`, `Connection.secrets_enc`) are encrypted in Go via **AES-256-GCM** using a 32-byte master key loaded from `${CONFIG_DIR}/master.key` (`0600`) or `CHAPTERCITY_MASTER_KEY`. Database backups (`VACUUM INTO`) therefore never contain plaintext third-party credentials.
 - **Migrations**:
   - Ent schemas in `ent/schema/` define the source of truth.
-  - Atlas generates versioned SQLite SQL files in `migrations/` (`--format=goose`), embedded via `//go:embed`.
+  - Atlas generates versioned SQLite SQL files in `migrations/` (`--format=goose`, starting from squashed baseline `00001_initial_schema.sql`), embedded via `//go:embed`.
   - On startup, before applying pending schema migrations, Chapter City automatically creates a timestamped safety copy of `chaptercity.db` under `/config/backups/pre-migrate/` when a schema upgrade is detected.
 
 ## 2. Core Ent Entities
 
 All entities inherit `id` (`UUID` stored as canonical string UUIDv7, immutable PK), `created_at` (`timestamp`), and `updated_at` (`timestamp`) via shared Ent mixins.
 
-### 2.1 `Library`
-A named top-level collection mapped to a folder on disk (e.g., `Manga -> /manga`, `Manhwa -> /manhwa`).
+### 2.1 `Library` (UI/API: Root Folder)
+A named top-level Root Folder mapped to a directory on disk (e.g., `Manga -> /data/manga`, `Manhwa -> /data/manhwa`).
 
 | Field | Type | Notes |
 | --- | --- | --- |
@@ -35,17 +35,13 @@ A named top-level collection mapped to a folder on disk (e.g., `Manga -> /manga`
 | `root_path` | `string` | Absolute directory path on disk (unique, validated writable on create/health check). |
 | `default_quality_profile_id` | `uuid` | FK -> `QualityProfile`. |
 | `default_release_profile_id` | `uuid` | Nullable FK -> `ReleaseProfile`. |
-| `naming_template` | `string` | Default: `{Series Title}/Vol.{Volume:00} Ch.{Chapter:000} - {Chapter Title} [{Group}].cbz` (or volume-omitted variant when no volume). |
-| `volume_naming_template` | `string` | Default: `{Series Title}/{Series Title} - Vol.{Volume:00} [{Group}].cbz`. |
-| `transcode_webp` | `bool` | Default `false`; when `true`, built-in CBZ downloads convert page images to WebP. |
-| `webp_quality` | `int` | Default `85` (`50..100`). |
 | `write_sidecar_metadata` | `bool` | Default `false`; optionally writes `cover.webp` and `series.json` into series folders for Komga/Kavita. |
 
 ### 2.2 `QualityProfile` & `ReleaseProfile`
 - **`QualityProfile`**:
-  - `name` (unique), `upgrade_allowed` (`bool`), `upgrade_volume_over_chapters` (`bool`, default `true`), `cutoff_tier` (`enum`: `official_digital_volume | scanlator_volume | official_digital_chapter | direct_web_chapter | raw_volume | raw_chapter`), `tier_order_json` (`[]string` ordered highest-to-lowest priority + enabled flags).
+  - `name` (unique), `upgrade_allowed` (`bool`), `upgrade_volume_over_chapters` (`bool`, default `true`), `cutoff_tier` (`enum`: `official_digital_volume | scanlator_volume | official_digital_chapter | direct_web_chapter | raw_volume | raw_chapter`), `tier_order_json` (`[]domain.QualityTierItem` ordered highest-to-lowest priority with `{tier, enabled}` flags).
 - **`ReleaseProfile`**:
-  - `name` (unique), `preferred_languages_json` (`[]string`, ordered BCP-47 list e.g. `["en", "ja"]`), `preferred_groups_json` (`[]string`), `ignored_groups_json` (`[]string`), `must_contain_json` (`[]string`), `must_not_contain_json` (`[]string`), `prefer_protocol` (`enum`: `any | torrent | usenet | direct`).
+  - `name` (unique), `preferred_languages_json` (`[]string`, ordered BCP-47 list e.g. `["en", "ja"]`), `preferred_groups_json` (`[]string`), `ignored_groups_json` (`[]string`), `must_contain_json` (`[]string`), `must_not_contain_json` (`[]string`), `min_size_mb` (`int`, default `0`), `max_size_mb` (`int`, default `0`), `prefer_protocol` (`enum`: `any | torrent | usenet | direct`).
 
 ### 2.3 `Series` & `SeriesAlias`
 - **`Series`**:
@@ -56,12 +52,9 @@ A named top-level collection mapped to a folder on disk (e.g., `Manga -> /manga`
   - `media_type` (`manga | manhwa | manhua | webtoon`), `reading_mode` (`rtl | ltr | long_strip`), `publication_status` (`releasing | finished | hiatus | cancelled | not_yet_released`).
   - `is_adult` (`bool`, default `false`), `monitored` (`bool`, default `true`), `monitor_new_chapters` (`bool`, default `true`).
   - `synopsis_html`, `cover_key` (local WebP under `/config/media/covers/`), `cover_source_url`, `start_year`, `start_date`, `genres_json` (`[]string`), `extra_meta_json` (`authors`, `artists`, `themes`, `format_tags`, `external_links`, `anilist_score`).
-  - `linked_provider_refs_json` (optional per-direct-provider remote ID/URL/season-offset mappings, or dedicated `SeriesSourceLink` table below).
   - `last_metadata_sync_at`, `last_disk_scan_at`.
 - **`SeriesAlias`**:
   - `series_id` (FK -> `Series`), `alias`, `alias_normalized` (NFKC lowercase), `source` (`anilist | mangadex | mangaupdates | provider | user`), unique `(series_id, alias_normalized)`.
-- **`SeriesSourceLink`**:
-  - Links a `Series` to a specific direct scanlator `Indexer` (e.g., `example-scanlator` -> `remote_id: "starlight-almanac"`, `remote_url`, `season_chapter_offset`).
 
 ### 2.4 `Volume`, `Chapter` & `MediaFile`
 - **`Volume`**:
@@ -77,7 +70,7 @@ A named top-level collection mapped to a folder on disk (e.g., `Manga -> /manga`
   - Represents an actual archive file on disk inside a Library root.
   - `series_id` (FK -> `Series`), `relative_path` (unique per series, relative to `Library.root_path`), `file_format` (`cbz | cbr | epub | pdf`), `size_bytes` (`int64`), `page_count` (`int`).
   - `quality_tier` (`official_digital_volume | scanlator_volume | official_digital_chapter | direct_web_chapter | raw_volume | raw_chapter`), `language_code` (BCP-47), `scanlator_group` (`string`), `is_volume_pack` (`bool`), `volume_number` (`nullable float64`), `chapter_start` (`nullable float64`), `chapter_end` (`nullable float64`).
-  - `release_title` (original grabbed release name), `match_confidence` (`0..100`), `match_source` (`unmatched | filename | comicinfo | manual`), `imported_at` (`time`).
+  - `release_title` (original grabbed release name), `match_confidence` (`0..100`), `match_source` (`unmatched | filename | comicinfo | manual`).
 
 ### 2.5 Indexers, Download Clients, Activity & System
 - **`Indexer`**:
@@ -100,10 +93,10 @@ A named top-level collection mapped to a folder on disk (e.g., `Manga -> /manga`
 - **`Connection`**:
   - `name`, `kind` (`komga | kavita | discord | ntfy | webhook`), `enabled` (`bool`), `on_grab`, `on_import`, `on_upgrade`, `on_health_issue`, `config_json` (non-secret URLs/library IDs), `secrets_enc` (AES-256-GCM encrypted API keys/webhook tokens/auth headers).
 - **`AppSetting` & `UserSession`**:
-  - `AppSetting`: singleton operational settings persisted in SQLite (`auth_username`, `auth_password_hash` Argon2id, `nsfw_enabled`, `flaresolverr_url`, `browser_cdp_url`, `source_manifest_url`, `recycle_bin_path`, `recycle_bin_cleanup_days`, `use_hardlinks`, `default_chapter_template`, `default_volume_template`, `cbz_image_format`, `cbz_image_quality`, `backup_interval_days`, `backup_retention_count`). Bootstrap/recovery settings (`server.addr`, `server.base_url`, `auth.method`, `auth.api_key`, `log.level`) live in `/config/config.toml` (overridable via env vars).
-  - `UserSession`: `token_hash` (SHA-256), `expires_at`, `user_agent`.
+  - `AppSetting`: singleton operational settings persisted in SQLite (`auth_username`, `auth_password_hash` Argon2id, `nsfw_enabled`, `flaresolverr_url`, `browser_cdp_url`, `source_manifest_url`, `recycle_bin_path`, `recycle_bin_cleanup_days`, `use_hardlinks`, `default_chapter_template`, `default_volume_template`, `cbz_image_format`, `cbz_image_quality`, `backup_retention_count`; backup schedule interval lives on `ScheduledTask("BackupDatabase").interval_minutes`). Bootstrap/recovery settings (`server.addr`, `server.base_url`, `auth.method`, `auth.api_key`, `logging.level`, `metadata.anilist_rpm_limit`) live in `/config/config.toml` (overridable via env vars).
+  - `UserSession`: `username`, `token_hash` (SHA-256), `expires_at`, `user_agent`.
 
 ## 3. SQLite FTS5 Full-Text Search
 
-A SQLite `FTS5` virtual table (`series_fts`) mirrors `series.title_canonical`, `series.title_romaji`, `series.title_native`, and concatenated `series_aliases` via SQLite triggers (created in an Atlas migration):
+A SQLite `FTS5` virtual table (`series_fts`) mirrors `series.title_canonical`, `series.title_romaji`, `series.title_native`, and concatenated `series_alias` entries via SQLite triggers (created in `migrations/00001_initial_schema.sql`):
 - Enables instant `<5ms` prefix & multi-token search across the local library (`Series` index filter & `Add New` duplicate checks) using parameterized raw SQL (`SELECT series_id FROM series_fts WHERE series_fts MATCH ? ORDER BY bm25(series_fts) LIMIT ?`), with a concise comment noting why raw SQL is used instead of Ent.

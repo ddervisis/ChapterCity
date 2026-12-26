@@ -1,0 +1,72 @@
+name: Bug Report
+description: Report a defect, crash, or unexpected behavior in Chapter City
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please redact any API keys, passwords, cookies, or private hostnames from logs before submitting.
+        For broken third-party scanlator YAML definitions, please open an issue in [ddervisis/ChapterCityScanlators](https://github.com/ddervisis/ChapterCityScanlators/issues).
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected instead.
+      placeholder: Expected chapter 12 to import cleanly, but queue stays stuck in Verifying...
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps to trigger the issue.
+      placeholder: |
+        1. Open Series -> ...
+        2. Click ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Chapter City version / image tag
+      placeholder: e.g. v1.0.0, edge, or git commit SHA
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area
+      options:
+        - Indexers & Search
+        - Download Clients & Queue
+        - Media Management & Import
+        - Series / Library / Metadata
+        - Settings / Auth / Security
+        - API (/api/v1) or OPDS (/opds)
+        - Docker / Operations / Backups
+        - UI / HTMX / Styling
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Docker host OS, reverse proxy, auth mode, download clients, FlareSolverr/CDP (if relevant).
+      placeholder: |
+        - Deployment: Docker Compose (distroless)
+        - Auth mode: forms / external / none
+        - Download client: Built-in CBZ / qBittorrent / SABnzbd
+        - Companion proxies: FlareSolverr / Headless Browser (CDP) / None
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs (redacted)
+      description: Paste relevant lines from System -> Logs or container stdout (never include X-Api-Key, master.key, or passwords).
+      render: text

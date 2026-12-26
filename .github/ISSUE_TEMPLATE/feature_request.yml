@@ -1,0 +1,46 @@
+name: Feature Request
+description: Propose a new feature, Servarr parity option, or improvement
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before proposing a new feature, check the [Chapter City Project](https://github.com/users/ddervisis/projects/3), [Milestones](https://github.com/ddervisis/ChapterCity/milestones), and [`docs/SERVARR_PARITY.md`](https://github.com/ddervisis/ChapterCity/blob/main/docs/SERVARR_PARITY.md) (including intentionally excluded items).
+        For new scanlator site YAML definitions, open an issue in [ddervisis/ChapterCityScanlators](https://github.com/ddervisis/ChapterCityScanlators/issues).
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Indexers & Search
+        - Download Clients & Queue
+        - Media Management & Import
+        - Settings & Profiles
+        - API (/api/v1) or OPDS (/opds)
+        - Operations / Docker / Backups
+        - UI / HTMX
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What workflow is missing or painful today?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How should this behave in Chapter City? Note any settings, API, or migration implications.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Optional workarounds or alternative designs you considered.

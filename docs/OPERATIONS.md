@@ -54,7 +54,7 @@ Chapter City cleanly separates **bootstrap & recovery configuration** from **ric
 - **Bootstrap & Recovery File (`/config/config.toml`)**: Auto-generated on first boot (`chmod 0600`) for minimal host/recovery settings (analogous to Servarr's `config.xml`, using TOML to avoid YAML's type-coercion and indentation footguns). Editing `auth.method = "none"` in `config.toml` and restarting provides instant admin lockout recovery without touching SQLite.
 - **Strict Precedence**: **Environment variables > `/config/config.toml` > defaults**.
 - **Master Key (`/config/master.key`)**: Auto-generated 32-byte random key (`chmod 0600`, or supplied via `CHAPTERCITY_MASTER_KEY` hex/base64 env var) used for **AES-256-GCM** encryption of third-party credentials stored in SQLite (`Indexer`, `DownloadClient`, `Connection`).
-- **Operational Domain Data (`/config/chaptercity.db`)**: Libraries, Quality/Release Profiles, Series, Chapters, Indexers, Download Clients, Connections, NSFW toggle, FlareSolverr URL, Headless Browser URL, and Recycle Bin settings live in SQLite and are managed from the Web UI.
+- **Operational Domain Data (`/config/chaptercity.db`)**: Root Folders, Quality/Release Profiles, Series, Chapters, Indexers, Download Clients, Connections, NSFW toggle, FlareSolverr URL, Headless Browser URL, and Recycle Bin settings live in SQLite and are managed from the Web UI.
 
 ### 2.1 Example `/config/config.toml`
 
@@ -104,9 +104,9 @@ anilist_rpm_limit = 60
 - **At-Rest Secret Encryption**: All stored third-party secrets (Torznab/Newznab API keys, qBittorrent/SABnzbd credentials, Komga/Kavita/Discord/Webhook tokens) are encrypted via **AES-256-GCM** using `/config/master.key` (or `CHAPTERCITY_MASTER_KEY`). SQLite backups in `/config/backups/` never contain plaintext credentials.
 - **CSRF Protection**: Go 1.26 stdlib `http.CrossOriginProtection` (`Sec-Fetch-Site`/`Origin`) on all state-changing Web UI routes.
 - **Filesystem & Archive Containment**: Every file scan, import, unpack, rename, hardlink, recycle, and OPDS download uses Go stdlib **`os.Root`** containment inside configured `Library.root_path`, `download` paths, or `recycle_bin_path`, rejecting Zip-Slip (`..`, absolute paths, symlinks) and capping decompressed archive entries/totals with `io.LimitReader` against Zip-Bombs.
-- **Dialer-Level SSRF Split (`internal/netutil`)**: Enforces IP validation inside `net.Dialer.Control` (post-DNS resolution, defeating DNS rebinding). Public metadata/scanlator scrapers block loopback, RFC1918/private, link-local, and cloud metadata IPs; user-configured local integrations (qBittorrent, SABnzbd, Prowlarr, FlareSolverr, Komga, Kavita) allow explicit LAN/Docker hostnames while still blocking cloud metadata (`169.254.169.254`, `fd00:ec2::254`).
+- **Dialer-Level SSRF Split (`internal/netutil`)**: Enforces IP validation inside `net.Dialer.Control` (post-DNS resolution, defeating DNS rebinding). Public metadata/scanlator scrapers block loopback, RFC1918/private, link-local, and cloud metadata IPs; user-configured local integrations (qBittorrent, SABnzbd, Prowlarr, FlareSolverr, Headless Browser CDP, Komga, Kavita) allow explicit LAN/Docker hostnames while still blocking cloud metadata (`169.254.169.254`, `fd00:ec2::254`), and `netutil.ValidatePublicURL` validates every target URL before forwarding to FlareSolverr or CDP.
 - **Secret Redaction**: `X-Api-Key`, `Authorization`, `Cookie`/`Set-Cookie`, passwords, and webhook tokens are masked in UI responses and stripped/redacted by logging middleware before writing to structured logs.
-- **Baseline HTTP Headers**: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` (or `strict-origin-when-cross-origin`), plus tight CSP (`script-src 'self'`).
+- **Baseline HTTP Headers**: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, plus tight CSP (`script-src 'self'`).
 
 ## 4. SQLite Online Backups & Restore (`System -> Backup`)
 

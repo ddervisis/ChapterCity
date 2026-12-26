@@ -1,6 +1,6 @@
 # Chapter City Roadmap
 
-Single source of truth for Chapter City's self-hosted Servarr-style implementation milestones, acceptance gates, and post-v1 evolution. Every milestone is a vertical, verifiable slice.
+Record of Chapter City's completed v1.0 implementation milestones (`M0`–`M6`) and acceptance gates. Live post-v1 planning, Epics, and tasks live in the [Chapter City GitHub Project](https://github.com/users/ddervisis/projects/3) and [Milestones](https://github.com/ddervisis/ChapterCity/milestones).
 
 ---
 
@@ -9,11 +9,11 @@ Single source of truth for Chapter City's self-hosted Servarr-style implementati
 ### M0 — Repository Skeleton, Pure-Go SQLite & Toonkit App Shell
 **Dependencies:** None
 
-- [x] Initialize Go 1.26 module (`github.com/ddervisis/ChapterCity`), standard layout (`cmd/chaptercity`, `internal/*`, `ent/schema`, `api`, `web/templates`, `assets`, `static`, `migrations`, `deploy`).
+- [x] Initialize Go 1.26 module (`github.com/ddervisis/ChapterCity`), standard layout (`cmd/chaptercity`, `internal/*`, `ent/schema`, `web/templates`, `assets`, `static`, `migrations`, `deploy`).
 - [x] Copy Toonkit default theme (`assets/styles/`, self-hosted Nunito fonts, `icons.svg`, `favicon.svg`) and vendor `static/htmx.min.js`; embed `static/` via `//go:embed`.
 - [x] Add `Makefile`, `.golangci.yml`, `.gitignore`, `docker-compose.yml` (hot-reload dev container, single container — zero external DB!), multi-stage `deploy/docker/Dockerfile` (`CGO_ENABLED=0`, `-tags nodynamic`, distroless non-root runtime with built-in `--healthcheck`), and GitHub Actions CI.
 - [x] Wire `internal/config` (auto-generated `/config/config.toml` `0600` with precedence Env vars > `config.toml` > defaults), `internal/crypto` (AES-256-GCM credential cipher keyed by `/config/master.key` `0600` or `CHAPTERCITY_MASTER_KEY`), pure-Go SQLite (`modernc.org/sqlite`, WAL + `busy_timeout=5000` + `foreign_keys=ON` + split Write DB `MaxOpenConns(1)`/`_txlock=immediate` and Read DB concurrent pool), `internal/netutil` (dialer-level `net.Dialer.Control` SSRF split: strict public vs. LAN-allowed local integrations blocking cloud metadata), Echo (`labstack/echo/v4` + `samber/slog-echo` with secret redaction + HTML/HTMX-OOB/JSON `HTTPErrorHandler`), and `internal/app` via `samber/do/v2` with `/healthz`, `/readyz`, and graceful shutdown.
-- [x] Render the Toonkit `.app-shell` Servarr sidebar layout (`Series`, `Add New`, `Wanted`, `Activity`, `Calendar`, `Settings`, `System`), server-rendered Go cookie theme (`POST /preferences/theme`), and `#toast-region` OOB toasts.
+- [x] Render the Toonkit `.app-shell` Servarr sidebar layout (`Series` with `Add New` & `Library Import`, `Calendar`, `Activity`, `Wanted`, `Settings`, `System`), server-rendered Go cookie theme (`POST /preferences/theme`), and `#toast-region` OOB toasts.
 - [x] Implement Servarr-style authentication modes (`none`, `forms` username+password with Argon2id + per-IP login brute-force rate limit + timing-safe checks + SQLite `user_sessions`, `external` reverse-proxy mode) and generated header-only `X-Api-Key` for `/api/v1/*` (with `X-Api-Key` or HTTP Basic for `/opds/*`).
 
 **Done when:** `docker compose up` serves the Toonkit `.app-shell` on `:8080`, `/config/config.toml`, `/config/master.key`, and `/config/chaptercity.db` initialize cleanly with `0600` key/config perms, Light/Dark/Auto works with zero FOUC, auth modes / rate-limiting / header-only API key middleware / AES-256-GCM cipher pass unit tests, and `make lint && make test` pass inside Docker.
@@ -31,9 +31,9 @@ Single source of truth for Chapter City's self-hosted Servarr-style implementati
   - **MangaDex** API client (canonical chapter lists with exact chapter/volume numbers, chapter titles, multi-language release metadata).
   - **MangaUpdates** API client (current release counts, official volume tracking, scanlator release dates for titles absent from MangaDex).
   - Merged canonical chapter list builder (`MangaDex -> MangaUpdates -> linked direct scanlator providers`) deduplicated by canonical chapter number.
-- [x] Build `Settings -> Libraries`, `Settings -> Profiles` (Quality & Release Profiles with up/down priority ordering, language preferences, group prefs, keyword rules, upgrade cutoffs), and `Add New -> Search & Add Series` (choose Library, Profile, Monitoring mode, Display Title override, cached WebP cover in `/config/media/covers/`).
+- [x] Build `Settings -> Media Management` (Root Folders, naming templates, CBZ image format, Recycle Bin), `Settings -> Profiles` (Quality & Release Profiles with up/down priority ordering, language preferences, group prefs, keyword rules, size limits, upgrade cutoffs), and `Add New` (choose Root Folder, Profile, Monitoring mode, Display Title override, cached WebP cover in `/config/media/covers/`).
 
-**Done when:** User can create a named Library pointing to `/manga`, configure a Quality/Release Profile, search across AniList/MangaDex/MangaUpdates (with opt-in NSFW toggle), add a series, and view its merged canonical chapter list in the MangaDex-style series detail page.
+**Done when:** User can create a named Root Folder pointing to `/data/manga`, configure a Quality/Release Profile, search across AniList/MangaDex/MangaUpdates (with opt-in NSFW toggle), add a series, and view its merged canonical chapter list in the MangaDex-style series detail page.
 
 ---
 
@@ -43,14 +43,14 @@ Single source of truth for Chapter City's self-hosted Servarr-style implementati
 - [x] Implement `internal/media` archive inspector & packager:
   - Read existing `.cbz`, `.cbr` (pure-Go `github.com/nwaples/rardecode/v2`, zero `unrar` binary), `.epub`, and `.pdf` files and embedded `ComicInfo.xml` metadata.
   - Enforce strict `os.Root` path containment + Zip-Slip rejection (disallowing `..`, absolute paths, and symlinks) and `io.LimitReader` Zip-Bomb caps (per-entry byte cap, total uncompressed byte cap, max entry count) on every archive inspection and extraction.
-  - Generate `ComicInfo.xml` (Series, Number, Volume, Title, Writer, Penciller, Genre, Tags, LanguageISO, Web, ScanInformation) and package `.cbz` archives cleanly with optional pure-Go WebP image transcoding (`gen2brain/webp`).
+  - Generate `ComicInfo.xml` (Series, Number, Volume, Title, Writer, Penciller, Genre, Tags, LanguageISO, Web, ScanInformation) and package `.cbz` archives cleanly with configurable CBZ image format (`original`, `jpeg_first`, `jpeg`, `webp` via pure-Go `gen2brain/webp`) and image quality.
   - Optional `cover.webp` / `series.json` sidecar writer inside series folders.
 - [x] Implement `internal/library` Disk Scanner & File Organizer:
   - Rescan any series folder on disk, parse filenames & `ComicInfo.xml`, reconcile `MediaFile` rows with `Chapter` / `Volume` coverage (marking chapters as Owned individually or via Volume pack).
   - Hardlink-first import (falling back to copy/move), configurable naming templates with live preview in `Settings -> Media Management`, and optional Recycle Bin for safe upgrades & deletions.
-- [x] Build **Import Existing Library** wizard (`Add New -> Import Existing`): scan unmapped folders inside a Library root, suggest AniList/MangaDex/MU matches, let user confirm/adjust mapping and import existing files cleanly.
+- [x] Build **Library Import** wizard (`/add/import`): scan unmapped folders inside a Root Folder, suggest AniList/MangaDex/MU matches, let user confirm/adjust mapping and import existing files cleanly.
 
-**Done when:** Pointing a Library at a folder with existing `.cbz`/`.cbr` manga imports series, maps existing chapters & volumes accurately, writes/reads `ComicInfo.xml`, and safely moves upgraded/deleted files to the Recycle Bin when configured.
+**Done when:** Pointing a Root Folder at a directory with existing `.cbz`/`.cbr` manga imports series, maps existing chapters & volumes accurately, writes/reads `ComicInfo.xml`, and safely moves upgraded/deleted files to the Recycle Bin when configured.
 
 ---
 
@@ -58,16 +58,16 @@ Single source of truth for Chapter City's self-hosted Servarr-style implementati
 **Dependencies:** M1
 
 - [x] Implement Servarr-style SQLite **Command Queue** & **Scheduled Tasks** (`internal/jobs`):
-  - Durable `commands` table (`queued | started | completed | failed | aborted`), bounded in-process worker lanes, deduplication, and periodic scheduler (`RSS Sync`, `Refresh Series`, `Disk Scan`, `Check Health`, `Backup`, `Housekeeping`).
+  - Durable `commands` table (`queued | started | completed | failed | aborted`), bounded in-process worker lanes, deduplication, and periodic scheduler (`RSS Sync`, `Refresh Series`, `Disk Scan`, `Sync Definitions`, `Check Health`, `Backup`, `Housekeeping`).
   - `System -> Tasks` UI with live HTMX polling showing running commands, last run duration, next run time, and 1-click "Run Now".
 - [x] Implement unified `internal/indexer` layer ([ADR 0009](docs/adr/0009-declarative-yaml-scanlator-engine-and-definition-sync.md)):
   - **Torznab & Newznab** client (Prowlarr / Jackett / Usenet compatible) supporting search (`t=search`/`t=book`), RSS sync, category filtering, and release range parsing (individual chapters + volume/season batch packs).
   - **Generic Declarative YAML Scanlator Engine (`internal/indexer/scanlator`) + Native MangaDex API**:
-    - Single reusable polling/ripping engine executing `schema_version: 1` YAML definitions (`search`, `chapters`, `pages`) with CSS selectors, JSON/`__NEXT_DATA__` dot-paths, RE2 regexes, transform filters, custom image headers, polite per-host rate limiting, strict public SSRF guards, and optional **FlareSolverr** fallback.
-    - 5 built-in CMS presets (`mangastream`, `madara`, `nextjs_json`, `generic_html`, `generic_json`), native **MangaDex** API adapter, and documented example YAML templates (zero third-party scanlator domains hardcoded in the main repo).
-    - **3-tier `/config/sources/` layering** (`custom/` > `synced/` > embedded) with live reload, optional remote **HTTP manifest + SHA-256 verified YAML sync** (on-demand + scheduled task, zero `git` binary), and an in-UI **Edit YAML** + **Test Scraper** drawer in `Settings -> Indexers` writing overrides safely to `/config/sources/custom/` via `os.Root`.
-- [x] Implement the **Decision Engine**: score every search hit against the series's Quality Profile, Release Profile (preferred/ignored scanlators, language, keywords, size limits, upgrade cutoff), and `BlocklistItem` table — attaching clear human-readable rejection reasons for every disqualified release.
-- [x] Build `Settings -> Indexers` (add/edit/test/enable Torznab, Newznab, MangaDex, and YAML Direct Scanlator sources, plus Definition Sync URL, Edit YAML override drawer, and live Test Scraper preview) and **Interactive Search** + **Automatic Search** on Series, Volume, and individual Chapter rows (HTMX modal/panel listing scored hits, source badges, language, size/pages, batch range, rejection reasons, and 1-click **Grab**).
+    - Single reusable polling/ripping engine executing `schema_version: 1` YAML definitions (`search`, `chapters`, `pages`) with CSS selectors (`html_json_path`), JSON/`__NEXT_DATA__` dot-paths, RE2 regexes, transform filters, custom image headers, multi-mirror failover (`mirrors`), official release detection (`is_official_*`), smart interpolation + binary search pagination, polite per-host rate limiting, strict public SSRF guards, and optional **FlareSolverr** & **Headless Browser (CDP)** (`render_js`, `scroll_all`, `browser_eval`) proxies.
+    - 5 built-in CMS presets (`mangastream`, `madara`, `nextjs_json`, `generic_html`, `generic_json`) and native **MangaDex** API adapter (zero third-party scanlator domains hardcoded in the main repo).
+    - **2-tier `/config/sources/` layering** (`custom/` > `synced/`) with live reload, optional remote HTTP or `os.Root`-confined local **manifest + SHA-256 verified YAML sync** with **Choose Sources** picker (`/config/sources/selected.json`, zero `git` binary), zero-JS File Browser modal, and an in-UI **Edit YAML** + live **Test Scraper** drawer in `Settings -> Indexers` writing overrides safely to `/config/sources/custom/` via `os.Root`.
+- [x] Implement the **Decision Engine**: score every search hit against the series's Quality Profile (mapping official direct chapters to `Official Digital Chapter`), Release Profile (preferred/ignored scanlators, language, keywords, size limits, upgrade cutoff), and `BlocklistItem` table — attaching clear human-readable rejection reasons for every disqualified release.
+- [x] Build `Settings -> Indexers` (add/edit/test/enable Torznab, Newznab, MangaDex, and YAML Direct Scanlator sources, active mirror dropdown, Source Manifest + Choose Sources + File Browser, inline FlareSolverr/Browser tests, sticky dirty-checked Save toolbar) and live streaming **Interactive Search** + **Automatic Search** on Series, Volume, and individual Chapter rows (per-indexer live status, provider filter pills, clickable titles, Age, on-demand **Inspect & Side-by-Side Compare** with proxied sample previews, and 1-click **Grab**).
 
 **Done when:** User can configure a Torznab/Newznab indexer (e.g. Prowlarr), sync or author/edit a YAML scanlator definition in `/config/sources/custom/` or the UI without restarting, test search/chapter/page extraction live, click **Interactive Search** on a chapter or volume/batch pack to see ranked results with transparent scores/rejection reasons, and trigger manual or scheduled tasks from `System -> Tasks`.
 
@@ -106,7 +106,7 @@ Single source of truth for Chapter City's self-hosted Servarr-style implementati
 ### M6 — Public `/api/v1` OpenAPI, System Health, Backups & Production Launch
 **Dependencies:** M4, M5
 
-- [x] Complete versioned `/api/v1` JSON API (authenticated via `X-Api-Key`) with OpenAPI 3.0.3 spec (`/api/v1/openapi.json` & self-hosted zero-JS reference at `/api/v1/docs`) covering Libraries, Series, Chapters, Search/Grab, Queue, History, Tasks, and System Status.
+- [x] Complete versioned `/api/v1` JSON API (authenticated via `X-Api-Key`) with OpenAPI 3.0.3 spec (`/api/v1/openapi.json` & self-hosted zero-JS reference at `/api/v1/docs`) covering Root Folders (`/api/v1/root-folders`), Series, Chapters, Search/Grab, Queue, History, Wanted, Tasks, Health, Backups, and System Status.
 - [x] Build **System** suite:
   - `System -> Status & Health Checks`: disk space per Root Folder, database size, unreachable download clients/indexers/FlareSolverr, missing root folders, cross-mount hardlink check, and auth-exposure warning when `auth.method` is `none`/`external` on an apparently public host/reverse proxy.
   - `System -> Backup`: scheduled & on-demand SQLite Online Backup (`VACUUM INTO`) bundled into `/config/backups/chaptercity_backup_YYYYMMDD_HHMMSS.zip`, 1-click download, retention pruning, and integrity-checked staged/CLI restore workflow.
@@ -119,24 +119,8 @@ Single source of truth for Chapter City's self-hosted Servarr-style implementati
 
 ## Post-v1 Roadmap
 
-For the full feature-by-feature comparison against Sonarr, Radarr, and Mangarr/Readarr (including planned v1.1–v1.3 settings and intentionally excluded items), see [`docs/SERVARR_PARITY.md`](docs/SERVARR_PARITY.md).
+Live post-v1 planning, Epics, and PR-sized tasks are tracked on GitHub rather than duplicated here:
 
-### v1.1 — Servarr Core Settings & Handling Parity
-- **Indexers**: `Test All Indexers` toolbar action, configurable `RSS Sync Interval`, global `Maximum Release Size (MiB)`, Usenet `Minimum Age` & `Retention`, optional periodic missing/cutoff search interval.
-- **Download Clients**: `Test All Clients` toolbar action, `Completed Download Handling` toggle, per-client `Remove Completed Downloads`, `Failed Download Handling` (`Redownload Failed` + automatic blocklist).
-- **Media Management**: `Rename Chapters/Volumes` toggle, `Replace Illegal Characters` / `Colon Replacement`, `Series Folder Format`, `Delete Empty Folders`, `Minimum Free Space` guard, `Ignore Deleted Chapters/Volumes` (auto-unmonitor on disk delete), `Propers and Repacks`, `Rescan After Refresh` policy.
-
-### v1.2 — Client Breadth & New Servarr Settings Pages
-- Additional download clients: **Transmission**, **Deluge**, **NZBGet**.
-- `Settings -> Import Lists` (sync AniList / MyAnimeList / MangaDex reading lists automatically + exclusions).
-- `Settings -> Custom Formats` (reusable weighted scoring rules attached to Quality Profiles).
-- `Settings -> Tags` (scope Indexers, Download Clients, and Connections to tagged Series).
-- `Settings -> Metadata` (`ComicInfo.xml` embedding policy + bulk `Embed Metadata` task) & `Settings -> UI` (date/time format, defaults) + `System -> Events`.
-
-### v1.3 — Advanced Automation
-- **Volume Assembly** (merge completed individual chapter CBZs into provisional volume CBZs until an official volume replaces them).
-- **PDF-to-CBZ Conversion**, opt-in **Watch Root Folders** (`fsnotify` auto-rescan), and optional `chmod`/`chown` permissions.
-- Optional Prowlarr auto-sync `/api/v1` compatibility shim.
-
-### v2.0 — Multi-User Extensions
-- Request front-end integration (Overseerr / Jellyseerr / Storyrr-compatible request API).
+- **Project Board**: [Chapter City Project](https://github.com/users/ddervisis/projects/3)
+- **Milestones**: [GitHub Milestones](https://github.com/ddervisis/ChapterCity/milestones) (`v1.1` Servarr Core Parity, `v1.2` Client Breadth & New Settings/System Pages, `v1.3` Advanced Automation, `v2.0` Multi-User Extensions)
+- **Servarr Parity Design Spec**: [`docs/SERVARR_PARITY.md`](docs/SERVARR_PARITY.md) (detailed settings behavior, persistence columns, and intentionally excluded items)

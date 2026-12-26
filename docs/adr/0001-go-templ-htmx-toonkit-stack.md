@@ -15,7 +15,7 @@ Chapter City is a self-hosted, Servarr-style automation manager for Manga, Manhw
 
 ## Consequences
 
-- **Positive**: Native `Library -> Series -> Volume -> Chapter` domain model from line 1; ~30–50 MB RAM footprint; instant single-binary compilation; reuses proven Toonkit, AniList, direct scanlator, and Echo/HTMX patterns from `ChapterCity_archived`.
+- **Positive**: Native `Library -> Series -> Volume -> Chapter` domain model from line 1; ~30–50 MB RAM footprint; instant single-binary compilation; proven Toonkit, AniList, direct scanlator, and Echo/HTMX patterns.
 - **Trade-offs**: Must implement Torznab/Newznab, qBittorrent, SABnzbd, and Decision Engine plumbing in Go (scoped cleanly to ~1,000 LOC total rather than maintaining 150k+ LOC of legacy C#/React).
 
 ## Alternatives Considered

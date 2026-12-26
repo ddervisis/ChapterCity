@@ -32,8 +32,8 @@ Chapter City is a **single-binary, single-container Go modular monolith** backed
             ┌──────────────────────┬───────────────┴──────────────┬───────────────────────┐
             ▼                      ▼                              ▼                       ▼
      Metadata APIs        Indexers & Scanlators           Download Clients         Readers / Alerts
-  (AniList, MangaDex,   (Prowlarr/Torznab/Newznab,      (qBittorrent, SABnzbd,    (Komga, Kavita,
-     MangaUpdates)       YAML Scanlators + FlareSolverr)   Built-in CBZ HTTP)      Discord, Ntfy)
+  (AniList, MangaDex,   (Prowlarr/Torznab/Newznab,         (qBittorrent, SABnzbd,    (Komga, Kavita,
+     MangaUpdates)       YAML Scanlators + Flare/CDP)       Built-in CBZ HTTP)        Discord, Ntfy)
 ```
 
 ## 2. Go Package Layout & Dependency Direction
@@ -41,12 +41,12 @@ Chapter City is a **single-binary, single-container Go modular monolith** backed
 ```
 ChapterCity/
 ├── cmd/
-│   └── chaptercity/          # Single entrypoint (serve, --healthcheck, --backup)
+│   └── chaptercity/          # Single entrypoint (--healthcheck, --restore)
 ├── ent/
 │   ├── generate.go           # //go:generate go run -mod=mod entgo.io/ent/cmd/ent generate ...
 │   └── schema/               # Ent entity definitions + shared mixins (UUIDv7, timestamps)
 ├── internal/
-│   ├── acquisition/          # Indexer CRUD (encrypted API keys), YAML store orchestration, Interactive Search & Grab
+│   ├── acquisition/          # Indexer CRUD, YAML orchestration, Tracked Downloads manager, Interactive Search, Inspect & Grab
 │   ├── app/                  # samber/do/v2 DI composition root & ordered graceful shutdown
 │   ├── auth/                 # Auth modes (none/forms/external), Argon2id, login rate limit, sessions, X-Api-Key
 │   ├── config/               # Bootstrap config loader (Env vars > /config/config.toml > defaults)
@@ -54,12 +54,12 @@ ChapterCity/
 │   ├── db/                   # modernc.org/sqlite split Write (MaxOpenConns=1, _txlock=immediate) & Read pools, migrations
 │   ├── decision/             # Release title/range parser + Quality/Release Profile decision engine
 │   ├── domain/               # Pure Go types, chapter/volume normalization, naming renderer, errors
-│   ├── download/             # DownloadClient interface: Built-in CBZ, qBittorrent, SABnzbd, TrackedDownloads
+│   ├── download/             # Built-in CBZ downloader + ExternalClient adapters (qBittorrent, SABnzbd)
 │   ├── ent/                  # Generated Ent ORM client (gitignored)
-│   ├── importer/             # Completed download unpacker (os.Root + Zip-Slip/Bomb guards), ComicInfo, WebP, hardlink
-│   ├── indexer/              # Unified Indexer interface: Torznab, Newznab, Declarative YAML Scanlator Engine + MangaDex + FlareSolverr
+│   ├── importer/             # Completed download unpacker (os.Root + Zip-Slip/Bomb guards), ComicInfo, image conversion, hardlink
+│   ├── indexer/              # Unified Indexer interface: Torznab, Newznab, YAML Scanlator Engine + MangaDex + FlareSolverr + CDP
 │   ├── jobs/                 # Servarr Command Queue, Scheduled Tasks, worker lanes
-│   ├── library/              # Libraries, Series/Chapter queries, FTS5 search, Disk Scanner, Existing Import
+│   ├── library/              # Root Folders (Libraries), Series/Chapter queries, FTS5 search, Disk Scanner, Existing Import
 │   ├── media/                # Cover WebP cache, CBZ/CBR (rardecode/v2)/EPUB/PDF reader & ComicInfo.xml codec
 │   ├── metadata/             # Merged AniList + MangaDex + MangaUpdates metadata & chapter-list builder
 │   ├── netutil/              # Dialer-level SSRF HTTP factory (strict public vs. LAN-allowed local clients)
@@ -68,8 +68,8 @@ ChapterCity/
 │   └── web/                  # Echo server, HTML/HTMX handlers, /api/v1 JSON & OpenAPI 3.0.3 docs, /opds feed
 ├── assets/                   # Toonkit CSS sources (compiled by standalone Tailwind v4 CLI)
 ├── static/                   # Embedded static assets (site.css gitignored, fonts, icons.svg, htmx.min.js)
-├── web/templates/            # templ layouts, components, pages, partials, view-models
-├── migrations/               # Atlas versioned SQLite SQL migrations (embedded via //go:embed)
+├── web/templates/            # templ layouts, components, pages, view-models
+├── migrations/               # Atlas/Goose versioned SQLite SQL migrations (embedded via //go:embed)
 └── deploy/                   # Multi-stage distroless Dockerfile & compose templates
 ```
 
@@ -89,19 +89,19 @@ Mirroring Sonarr/Radarr/Readarr, Chapter City intentionally separates **backgrou
 - Backed by SQLite `commands` and `scheduled_tasks` tables (zero external broker).
 - Deduplicates identical in-flight commands (e.g., never runs two `RefreshSeries` for the same series simultaneously).
 - Bounded in-process worker lanes prevent slow scrapes or disk scans from starving interactive operations:
-  - `metadata` lane (concurrency 2): `RefreshSeries`, `RefreshAllSeries`.
-  - `indexer` lane (concurrency 2): `RssSync`, `SeriesSearch`, `ChapterSearch`, `VolumeSearch`.
-  - `library` lane (concurrency 2): `DiskScan`, `RenameFiles`, `BackupDatabase`, `CheckHealth`, `Housekeeping`.
-- Built-in periodic scheduler enqueues commands on configurable intervals (`RSS Sync` 30m, `Refresh Series` 12h, `Check Health` 6h, `Housekeeping` 24h, `Backup` weekly) — every task also has a 1-click **Run Now** button in `System -> Tasks`.
+  - `metadata` lane (concurrency 2): `RefreshSeries`.
+  - `indexer` lane (concurrency 2): `RssSync`, `SyncDefinitions`, `SeriesSearch`, `ChapterSearch`, `VolumeSearch`.
+  - `library` lane (concurrency 2): `DiskScan`, `BackupDatabase`, `CheckHealth`, `Housekeeping`.
+- Built-in periodic scheduler enqueues commands on configurable intervals (`RSS Sync` 30m, `Refresh Series` 12h, `Disk Scan` 24h, `Sync Definitions` 24h, `Check Health` 6h, `Housekeeping` 24h, `Backup` weekly) — every task also has a 1-click **Run Now** button in `System -> Tasks`.
 
-### 3.2 Tracked Downloads & Completed Download Import (`internal/download` + `internal/importer`)
-- `TrackedDownloadManager` runs on a lightweight ticker (every 15s when active downloads exist, 60s when idle) combining:
+### 3.2 Tracked Downloads & Completed Download Import (`internal/acquisition` + `internal/download` + `internal/importer`)
+- `acquisition.Service` runs the download manager on a lightweight ticker (every 15s when active downloads exist, 60s when idle) combining:
   1. Live queue/history state polled from configured **qBittorrent** and **SABnzbd** clients (scoped to Chapter City's category, e.g., `chaptercity`).
-  2. Built-in **HTTP Image-to-CBZ** downloads managed by a bounded download worker pool (default 2 concurrent chapters, configurable delay, sequential per-host page fetching).
+  2. Built-in **HTTP Image-to-CBZ** downloads managed by a bounded download worker pool (default 2 concurrent chapters, configurable delay, sequential per-host page fetching with two-pass cached resume).
 - When any tracked download transitions to `completed`, `CompletedDownloadImporter` runs automatically:
   1. Inspects output path (single `.cbz`/`.cbr`/`.zip`, or folder containing nested chapter/volume archives from a batch/season pack).
   2. Parses each file's chapter/volume range via `internal/decision` + embedded `ComicInfo.xml` if present.
-  3. If unambiguous: injects/updates `ComicInfo.xml` (optional WebP transcode for built-in CBZ), renders target path from the Library's naming template, **hardlinks** (torrents) or **moves** (usenet/CBZ) into the Library root, optionally moves superseded single-chapter files to the Recycle Bin when upgraded by a Volume pack, writes `HistoryEvent`, and fires `notify` hooks (Komga/Kavita scan + Discord/Ntfy).
+  3. If unambiguous: injects/updates `ComicInfo.xml` (with configurable CBZ image conversion from `AppSetting`), renders target path from `AppSetting` naming templates, **hardlinks** (torrents) or **moves** (usenet/CBZ) into the Root Folder, optionally moves superseded single-chapter files to the Recycle Bin when upgraded by a Volume pack, writes `HistoryEvent`, and fires `notify` hooks (Komga/Kavita scan + Discord/Ntfy).
   4. If ambiguous or unparseable: marks the queue item `import_pending` with clear reason so the user can resolve it in 2 clicks via **Manual Import** in `Activity -> Queue`.
 
 ## 4. `samber/do/v2` Composition & Ordered Shutdown
@@ -122,4 +122,4 @@ Mirroring Sonarr/Radarr/Readarr, Chapter City intentionally separates **backgrou
   - `/api/*`: structured JSON `{ code, message, request_id }`.
   - HTMX partial requests: `HX-Reswap: none` + `ToastErrorOOB` (`role="alert"`) so errors never fail silently or corrupt the DOM.
   - Full web requests: Toonkit `ErrorPage`.
-- Live progress in `Activity -> Queue`, `System -> Tasks`, and Series detail pages uses **auto-stopping HTMX polling** (`hx-trigger="every 2s"` removed automatically when no active work remains) + OOB counter badges — **zero custom app JavaScript**.
+- Live progress in `Activity -> Queue`, `System -> Tasks`, Series detail pages, live **Interactive Search** streaming (`/series/:id/search/poll/:searchID`), and **Test Scraper** (`/settings/indexers/definitions/:id/test/:runID`) uses **auto-stopping HTMX polling** (`hx-trigger="every 2s"` or `600ms` removed automatically when no active work remains) + OOB counter badges — **zero custom app JavaScript**.

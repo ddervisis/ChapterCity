@@ -9,9 +9,9 @@ Chapter City tracks the series in your libraries, keeps chapter and volume lists
 | Area | Capabilities |
 | --- | --- |
 | Metadata | Merged **AniList + MangaDex + MangaUpdates** with opt-in NSFW toggle (off by default) |
-| Indexers & Search | **Torznab / Newznab** (Prowlarr/Jackett), **MangaDex API**, and **YAML scanlator sources** (with optional FlareSolverr proxy) |
+| Indexers & Search | **Torznab / Newznab** (Prowlarr/Jackett), **MangaDex API**, and **YAML scanlator sources** (with optional FlareSolverr & Headless Browser proxies, multi-mirror failover, live Interactive Search, and side-by-side Inspect & Compare) |
 | Download Clients | Built-in CBZ downloader + **qBittorrent** + **SABnzbd** with live progress & image integrity verification |
-| Library & Profiles | Named Libraries, Quality & Release Profiles, hardlink-first torrent imports, Recycle Bin, configurable CBZ image format |
+| Library & Profiles | Named Root Folders, Quality & Release Profiles, hardlink-first torrent imports, Recycle Bin, configurable CBZ image format |
 | Readers & Alerts | `.cbz` + `ComicInfo.xml`, **Komga** & **Kavita** scan triggers, **Discord** / **Ntfy** / **Webhook** alerts, built-in **OPDS v1.2** feed |
 | Operations | Single self-contained Docker container (`:8080`, `/config`, single shared `/data` mount), built-in backups & `/api/v1` REST API |
 
@@ -41,7 +41,8 @@ Open `http://localhost:8080`, add a **Root Folder** under **Settings → Media M
 - [`docs/INDEXERS_AND_DOWNLOADS.md`](docs/INDEXERS_AND_DOWNLOADS.md) — Torznab/Newznab, direct scanlators, release parser, decision engine, CBZ/qBittorrent/SABnzbd
 - [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md) — Toonkit styling, Servarr sidebar layout, HTMX polling & OOB contract
 - [`docs/OPERATIONS.md`](docs/OPERATIONS.md) — single-container Docker setup, backups, auth modes, security hardening
-- [`docs/adr/README.md`](docs/adr/README.md) — Architecture Decision Records (`0001`–`0008`)
+- [`docs/SERVARR_PARITY.md`](docs/SERVARR_PARITY.md) — Servarr/Mangarr feature and settings parity matrix
+- [`docs/adr/README.md`](docs/adr/README.md) — Architecture Decision Records (`0001`–`0010`)
 - [`ROADMAP.md`](ROADMAP.md) — implementation milestones (`M0`–`M6`) and acceptance gates
 
 ## License

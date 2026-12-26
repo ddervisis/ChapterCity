@@ -1,6 +1,6 @@
 # Chapter City — Servarr Parity Tracker
 
-This document tracks feature and settings parity between **Chapter City** and established **Servarr** applications (Sonarr, Radarr, and Readarr/Mangarr forks), classifying every option as **Implemented (v1)**, **Planned (v1.1–v1.3)**, or **Intentionally Excluded** (Readarr audio/ebook or non-Docker baggage).
+This document is the design reference comparing **Chapter City** against established **Servarr** applications (Sonarr, Radarr, and Readarr/Mangarr forks), classifying options as **Implemented (v1)**, **Planned (v1.1–v1.3)**, or **Intentionally Excluded** (Readarr audio/ebook or non-Docker baggage). Live task tracking, Epics, and status live in the [Chapter City GitHub Project](https://github.com/users/ddervisis/projects/3) and [Milestones](https://github.com/ddervisis/ChapterCity/milestones).
 
 Every planned item must preserve Chapter City's core architectural invariants: pure-Go SQLite (`CGO_ENABLED=0`), Ent-first persistence, `os.Root` containment, zero custom app JS (HTMX + native HTML + CSS), and `Show / Hide Advanced` progressive disclosure.
 
@@ -11,16 +11,16 @@ Every planned item must preserve Chapter City's core architectural invariants: p
 | Area | Page / Route | Status | Notes |
 | --- | --- | --- | --- |
 | Primary | **Series** (`/`), **Add New** (`/add`), **Library Import** (`/add/import`) | Implemented (v1) | Direct parent link + active-only sub-links, Update All & RSS Sync toolbar |
-| Primary | **Calendar** (`/calendar`) | Implemented (v1) | Chapters, volumes, estimated releases, `.ics` export |
+| Primary | **Calendar** (`/calendar`) | Implemented (v1) | Chapters, volumes, and estimated releases in 7-day / monthly views |
 | Primary | **Activity** (`Queue`, `History`, `Blocklist`) | Implemented (v1) | Live polling, Manual Import, relative timestamps |
 | Primary | **Wanted** (`Missing`, `Cutoff Unmet`) | Implemented (v1) | Bulk search, Monitored/All toggle, cross-page sort |
 | Settings | **Settings Overview** (`/settings`) | Implemented (v1) | Servarr hub listing all Settings categories |
-| Settings | **Media Management** (`/settings/media`) | Implemented (v1) | Naming templates, hardlinks, Recycle Bin, CBZ image format, Root Folders, Show/Hide Advanced |
+| Settings | **Media Management** (`/settings/media`) | Implemented (v1) | Naming templates, hardlinks, Recycle Bin, CBZ image format, Root Folders, File Browser, sticky Save toolbar, Show/Hide Advanced |
 | Settings | **Profiles** (`/settings/profiles`) | Implemented (v1) | Quality Profiles (cutoff, tier priority arrows, Vol > Ch) + Release Profiles, Show/Hide Advanced |
-| Settings | **Indexers** (`/settings/indexers`) | Implemented (v1) | Torznab, Newznab, MangaDex API, hot-reload YAML scanlators, FlareSolverr, Show/Hide Advanced |
+| Settings | **Indexers** (`/settings/indexers`) | Implemented (v1) | Torznab, Newznab, MangaDex API, YAML scanlators (multi-mirror failover, Source Manifest + Choose Sources, File Browser), FlareSolverr & Headless Browser CDP, live Interactive Search + Inspect & Compare, sticky Save toolbar, Show/Hide Advanced |
 | Settings | **Download Clients** (`/settings/downloaders`) | Implemented (v1) | Built-in CBZ, qBittorrent, SABnzbd, type-picker modals, Show/Hide Advanced |
 | Settings | **Connect** (`/settings/connections`) | Implemented (v1) | Komga, Kavita, Discord, Ntfy, Generic Webhook, type-picker modals |
-| Settings | **General** (`/settings/general`) | Implemented (v1) | Host, Security (Auth + Admin Creds + API Key reveal/rotate), Live Log Level, Backups, 18+ Policy, Show/Hide Advanced |
+| Settings | **General** (`/settings/general`) | Implemented (v1) | Host, Security (Auth + Admin Creds + API Key reveal/rotate), Live Log Level, Backups, 18+ Policy, sticky Save toolbar, Show/Hide Advanced |
 | Settings | **Import Lists** (`/settings/import-lists`) | Planned (v1.2) | AniList / MyAnimeList / MangaDex reading-list auto-sync |
 | Settings | **Tags** (`/settings/tags`) | Planned (v1.2) | Scope Indexers, Download Clients, and Connections to tagged Series |
 | Settings | **Custom Formats** (`/settings/custom-formats`) | Planned (v1.2) | Reusable weighted scoring rules attached to Quality Profiles |
