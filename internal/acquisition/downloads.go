@@ -788,9 +788,13 @@ func (s *Service) processCBZDownload(jobCtx context.Context, trackedID uuid.UUID
 		return
 	}
 
+	initialMsg := fmt.Sprintf("Downloading 0/%d pages…", len(pages))
+	if td.PagesDone > 0 {
+		initialMsg = fmt.Sprintf("Resuming download (%d/%d pages cached)…", min(td.PagesDone, len(pages)), len(pages))
+	}
 	_, _ = s.store.WriteClient().TrackedDownload.UpdateOneID(trackedID).
 		SetPagesTotal(len(pages)).
-		SetStatusMessage(fmt.Sprintf("Downloading 0/%d pages…", len(pages))).
+		SetStatusMessage(initialMsg).
 		Save(jobCtx)
 
 	stageRoot, err := os.OpenRoot(s.stagingDir)

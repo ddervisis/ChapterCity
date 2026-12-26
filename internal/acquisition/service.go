@@ -39,9 +39,10 @@ const (
 	maxSearchWorkers    = 4
 )
 
-// GlobalSettings holds FlareSolverr URL and optional remote YAML definition manifest URL.
+// GlobalSettings holds FlareSolverr URL, optional Headless Browser (CDP) URL, and optional manifest location.
 type GlobalSettings struct {
 	FlareSolverrURL   string
+	BrowserCDPURL     string
 	SourceManifestURL string
 }
 
@@ -169,18 +170,22 @@ func (s *Service) GetGlobalSettings(ctx context.Context) (GlobalSettings, error)
 		Only(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
-			return GlobalSettings{}, nil
+			return GlobalSettings{
+				FlareSolverrURL: domain.DefaultFlareSolverrURL,
+				BrowserCDPURL:   domain.DefaultBrowserCDPURL,
+			}, nil
 		}
 		return GlobalSettings{}, fmt.Errorf("load indexer global settings: %w", err)
 	}
 
 	return GlobalSettings{
 		FlareSolverrURL:   row.FlaresolverrURL,
+		BrowserCDPURL:     row.BrowserCdpURL,
 		SourceManifestURL: row.SourceManifestURL,
 	}, nil
 }
 
-// UpdateGlobalSettings validates and persists FlareSolverrURL and SourceManifestURL.
+// UpdateGlobalSettings validates and persists FlareSolverrURL, BrowserCDPURL, and SourceManifestURL.
 func (s *Service) UpdateGlobalSettings(ctx context.Context, in GlobalSettings) error {
 	flare := strings.TrimSpace(in.FlareSolverrURL)
 	if flare != "" {
@@ -188,9 +193,15 @@ func (s *Service) UpdateGlobalSettings(ctx context.Context, in GlobalSettings) e
 			return err
 		}
 	}
+	browserCDP := strings.TrimSpace(in.BrowserCDPURL)
+	if browserCDP != "" {
+		if err := domain.ValidateHTTPURL(browserCDP); err != nil {
+			return err
+		}
+	}
 	manifest := strings.TrimSpace(in.SourceManifestURL)
 	if manifest != "" {
-		if err := domain.ValidateHTTPURL(manifest); err != nil {
+		if err := scanlator.ValidateManifestLocation(manifest); err != nil {
 			return err
 		}
 	}
@@ -205,6 +216,7 @@ func (s *Service) UpdateGlobalSettings(ctx context.Context, in GlobalSettings) e
 		_, cErr := s.store.WriteClient().AppSetting.Create().
 			SetSingletonKey(defaultSingletonKey).
 			SetFlaresolverrURL(flare).
+			SetBrowserCdpURL(browserCDP).
 			SetSourceManifestURL(manifest).
 			Save(ctx)
 		return cErr
@@ -212,19 +224,44 @@ func (s *Service) UpdateGlobalSettings(ctx context.Context, in GlobalSettings) e
 
 	_, uErr := s.store.WriteClient().AppSetting.UpdateOneID(row.ID).
 		SetFlaresolverrURL(flare).
+		SetBrowserCdpURL(browserCDP).
 		SetSourceManifestURL(manifest).
 		Save(ctx)
 	return uErr
 }
 
-// TestFlareSolverr verifies the configured FlareSolverr endpoint is reachable.
-func (s *Service) TestFlareSolverr(ctx context.Context) error {
-	flare := s.buildFlareClient(ctx)
-	if flare == nil {
-		return fmt.Errorf("%w: FlareSolverr URL is not configured", domain.ErrInvalidInput)
+// TestFlareSolverr verifies rawURL (or the persisted FlareSolverr URL when blank) is reachable.
+func (s *Service) TestFlareSolverr(ctx context.Context, rawURL string) error {
+	endpoint := strings.TrimSpace(rawURL)
+	if endpoint == "" {
+		flare := s.buildFlareClient(ctx)
+		if flare == nil {
+			return fmt.Errorf("%w: FlareSolverr URL is not configured", domain.ErrInvalidInput)
+		}
+		return flare.Test(ctx)
 	}
-
+	if err := domain.ValidateHTTPURL(endpoint); err != nil {
+		return err
+	}
+	flare := &indexer.FlareSolverrClient{Endpoint: endpoint, HTTPClient: s.localHTTP}
 	return flare.Test(ctx)
+}
+
+// TestBrowserCDP verifies rawURL (or the persisted browser URL when blank) responds on /json/version.
+func (s *Service) TestBrowserCDP(ctx context.Context, rawURL string) error {
+	endpoint := strings.TrimSpace(rawURL)
+	if endpoint == "" {
+		cdp := s.buildCDPClient(ctx)
+		if cdp == nil {
+			return fmt.Errorf("%w: Headless Browser URL is not configured", domain.ErrInvalidInput)
+		}
+		return cdp.Ping(ctx)
+	}
+	if err := domain.ValidateHTTPURL(endpoint); err != nil {
+		return err
+	}
+	cdp := &indexer.CDPClient{Endpoint: endpoint, HTTPClient: s.localHTTP}
+	return cdp.Ping(ctx)
 }
 
 // ReloadDefinitions forces an immediate reload of /config/sources/{custom,synced} from disk.
@@ -250,6 +287,162 @@ func (s *Service) SaveCustomDefinition(rawYAML []byte) (scanlator.Definition, er
 // DeleteCustomDefinition removes a user override from /config/sources/custom/<id>.yaml.
 func (s *Service) DeleteCustomDefinition(id string) error {
 	return s.sources.DeleteCustom(id)
+}
+
+// ManifestSourceItem combines one remote manifest entry with its local selection/sync/indexer state.
+type ManifestSourceItem struct {
+	Entry      scanlator.ManifestEntry
+	Selected   bool
+	Synced     bool
+	HasCustom  bool
+	HasIndexer bool
+}
+
+// ManifestCatalog holds the live remote manifest entries and local selection state for the UI picker.
+type ManifestCatalog struct {
+	ManifestURL   string
+	FilterEnabled bool
+	Items         []ManifestSourceItem
+}
+
+// GetManifestSelection returns the persisted remote manifest selection configuration.
+func (s *Service) GetManifestSelection() (scanlator.SelectionConfig, error) {
+	return s.sources.GetSelection()
+}
+
+// BrowseManifest fetches the configured remote manifest and annotates each entry with local state.
+func (s *Service) BrowseManifest(ctx context.Context) (ManifestCatalog, error) {
+	gs, err := s.GetGlobalSettings(ctx)
+	if err != nil {
+		return ManifestCatalog{}, err
+	}
+	if gs.SourceManifestURL == "" {
+		return ManifestCatalog{}, fmt.Errorf("%w: remote definition manifest URL is not configured", domain.ErrInvalidInput)
+	}
+
+	manifest, err := s.sources.FetchManifest(ctx, gs.SourceManifestURL)
+	if err != nil {
+		return ManifestCatalog{}, err
+	}
+
+	sel, err := s.sources.GetSelection()
+	if err != nil {
+		return ManifestCatalog{}, err
+	}
+	idxRows, err := s.ListIndexers(ctx)
+	if err != nil {
+		return ManifestCatalog{}, err
+	}
+
+	return ManifestCatalog{
+		ManifestURL:   gs.SourceManifestURL,
+		FilterEnabled: sel.FilterEnabled,
+		Items:         buildManifestSourceItems(manifest.Definitions, sel, s.sources.List(), idxRows),
+	}, nil
+}
+
+func buildManifestSourceItems(
+	entries []scanlator.ManifestEntry,
+	sel scanlator.SelectionConfig,
+	loadedDefs []scanlator.LoadedDefinition,
+	idxRows []IndexerSummary,
+) []ManifestSourceItem {
+	selectedSet := make(map[string]struct{}, len(sel.SelectedIDs))
+	for _, id := range sel.SelectedIDs {
+		selectedSet[id] = struct{}{}
+	}
+	loadedMap := make(map[string]scanlator.LoadedDefinition, len(loadedDefs))
+	for _, d := range loadedDefs {
+		loadedMap[d.Def.ID] = d
+	}
+	indexerSet := make(map[string]struct{}, len(idxRows))
+	for _, r := range idxRows {
+		if r.Entity.DefinitionID != "" {
+			indexerSet[r.Entity.DefinitionID] = struct{}{}
+		}
+	}
+
+	items := make([]ManifestSourceItem, 0, len(entries))
+	for _, entry := range entries {
+		id := strings.TrimSpace(entry.ID)
+		_, inSelection := selectedSet[id]
+		loaded, isLoaded := loadedMap[id]
+		_, hasIdx := indexerSet[id]
+		items = append(items, ManifestSourceItem{
+			Entry:      entry,
+			Selected:   !sel.FilterEnabled || inSelection,
+			Synced:     isLoaded && (loaded.Tier == scanlator.TierSynced || loaded.Tier == scanlator.TierCustom),
+			HasCustom:  isLoaded && loaded.Tier == scanlator.TierCustom,
+			HasIndexer: hasIdx,
+		})
+	}
+
+	return items
+}
+
+// SaveManifestSelectionAndSync persists selected remote manifest IDs, syncs only checked definitions
+// (pruning unchecked ones from /config/sources/synced/), and optionally auto-enables newly synced sources as Indexers.
+func (s *Service) SaveManifestSelectionAndSync(ctx context.Context, selectedIDs []string, autoEnable bool) (*scanlator.SyncResult, int, error) {
+	if err := s.sources.SaveSelection(selectedIDs); err != nil {
+		return nil, 0, err
+	}
+
+	res, err := s.SyncDefinitions(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !autoEnable || len(selectedIDs) == 0 {
+		return res, 0, nil
+	}
+
+	enabledCount, err := s.autoEnableSelectedDefinitions(ctx, selectedIDs)
+	return res, enabledCount, err
+}
+
+func (s *Service) autoEnableSelectedDefinitions(ctx context.Context, selectedIDs []string) (int, error) {
+	existing, err := s.ListIndexers(ctx)
+	if err != nil {
+		return 0, err
+	}
+	registered := make(map[string]struct{}, len(existing))
+	for _, r := range existing {
+		if r.Entity.DefinitionID != "" {
+			registered[r.Entity.DefinitionID] = struct{}{}
+		}
+	}
+
+	enabled := 0
+	for _, rawID := range selectedIDs {
+		id := strings.TrimSpace(rawID)
+		if id == "" {
+			continue
+		}
+		if _, ok := registered[id]; ok {
+			continue
+		}
+		loaded, ok := s.sources.Get(id)
+		if !ok {
+			continue
+		}
+		_, cErr := s.CreateIndexer(ctx, IndexerInput{
+			Name:                    loaded.Def.Name,
+			Kind:                    entindexer.KindDirectYaml,
+			DefinitionID:            loaded.Def.ID,
+			Enabled:                 true,
+			EnableRSS:               true,
+			EnableInteractiveSearch: true,
+			EnableAutoSearch:        true,
+			Priority:                25,
+			RateLimitRPM:            30,
+			UseFlareSolverr:         loaded.Def.UseFlareSolver,
+		})
+		if cErr == nil {
+			registered[id] = struct{}{}
+			enabled++
+		}
+	}
+
+	return enabled, nil
 }
 
 // SyncDefinitions downloads and verifies YAML definitions from the configured SourceManifestURL.
@@ -280,8 +473,8 @@ func (s *Service) TestDefinitionWithProgress(
 	if !ok {
 		return scanlator.TestReport{}, fmt.Errorf("%w: definition %q not found", domain.ErrNotFound, defID)
 	}
-	flare := s.buildFlareClient(ctx)
-	return s.engine.RunTestWithProgress(ctx, loaded.Def, sampleQuery, flare, onProgress), nil
+	proxies := s.buildBrowserProxies(ctx)
+	return s.engine.RunTestWithProgress(ctx, loaded.Def, sampleQuery, proxies, onProgress), nil
 }
 
 // ListIndexers returns all configured indexers ordered by priority then name.
@@ -417,9 +610,42 @@ func (s *Service) TestIndexer(ctx context.Context, id uuid.UUID) error {
 	return testErr
 }
 
+// IndexerSearchProgress captures live per-indexer status during Interactive Search.
+type IndexerSearchProgress struct {
+	IndexerID   string
+	IndexerName string
+	State       string // "running" | "done" | "error"
+	Phase       string
+	HitCount    int
+	ElapsedMS   int64
+	Error       string
+}
+
+// SearchProgressSnapshot represents a live snapshot emitted while Interactive Search fans out across indexers.
+type SearchProgressSnapshot struct {
+	SeriesTitle     string
+	TargetLabel     string
+	EnabledIndexers int
+	CompletedCount  int
+	Running         bool
+	Indexers        []IndexerSearchProgress
+	Candidates      []decision.EvaluatedRelease
+	Warnings        []string
+}
+
 // InteractiveSearch queries all matching enabled indexers concurrently, evaluates every hit through
 // the Decision Engine, and returns ranked candidates with transparent rejection reasons.
 func (s *Service) InteractiveSearch(ctx context.Context, req SearchRequest) (*SearchResponse, error) {
+	return s.InteractiveSearchWithProgress(ctx, req, nil)
+}
+
+// InteractiveSearchWithProgress queries all matching enabled indexers concurrently, invoking onProgress
+// whenever an indexer changes phase or completes so callers can stream live status and partial results.
+func (s *Service) InteractiveSearchWithProgress(
+	ctx context.Context,
+	req SearchRequest,
+	onProgress func(SearchProgressSnapshot),
+) (*SearchResponse, error) {
 	ser, err := s.loadSeriesForSearch(ctx, req.SeriesID)
 	if err != nil {
 		return nil, err
@@ -440,8 +666,21 @@ func (s *Service) InteractiveSearch(ctx context.Context, req SearchRequest) (*Se
 		evalCtx.IndexerPriorities[r.ID.String()] = r.Priority
 	}
 
-	releases, warnings := s.fanOutSearch(ctx, idxRows, query)
+	releases, warnings, finalStatuses := s.fanOutSearchWithProgress(ctx, idxRows, query, evalCtx, ser.TitleCanonical, targetLabel, onProgress)
 	evaluated := decision.EvaluateReleases(releases, evalCtx)
+
+	if onProgress != nil {
+		onProgress(SearchProgressSnapshot{
+			SeriesTitle:     ser.TitleCanonical,
+			TargetLabel:     targetLabel,
+			EnabledIndexers: len(idxRows),
+			CompletedCount:  len(idxRows),
+			Running:         false,
+			Indexers:        finalStatuses,
+			Candidates:      evaluated,
+			Warnings:        warnings,
+		})
+	}
 
 	return &SearchResponse{
 		SeriesTitle:     ser.TitleCanonical,
@@ -509,36 +748,113 @@ func (s *Service) GrabRelease(ctx context.Context, in GrabInput) error {
 }
 
 func (s *Service) fanOutSearch(ctx context.Context, rows []*ent.Indexer, q indexer.SearchQuery) (all []indexer.Release, warnings []string) {
-	var (
-		mu sync.Mutex
-		eg errgroup.Group
-	)
-	eg.SetLimit(maxSearchWorkers)
+	all, warnings, _ = s.fanOutSearchWithProgress(ctx, rows, q, decision.EvaluationContext{}, "", "", nil)
+	return all, warnings
+}
 
-	for _, row := range rows {
+func (s *Service) fanOutSearchWithProgress(
+	ctx context.Context,
+	rows []*ent.Indexer,
+	q indexer.SearchQuery,
+	evalCtx decision.EvaluationContext,
+	seriesTitle, targetLabel string,
+	onProgress func(SearchProgressSnapshot),
+) (all []indexer.Release, warnings []string, statuses []IndexerSearchProgress) {
+	statuses = make([]IndexerSearchProgress, len(rows))
+	for i, r := range rows {
+		statuses[i] = IndexerSearchProgress{
+			IndexerID:   r.ID.String(),
+			IndexerName: r.Name,
+			State:       "running",
+			Phase:       "Querying…",
+		}
+	}
+
+	var (
+		mu            sync.Mutex
+		completed     int
+		lastEvaluated []decision.EvaluatedRelease
+		eg            errgroup.Group
+	)
+	emitLocked := func(recompute bool) {
+		if onProgress == nil {
+			return
+		}
+		if recompute && len(all) > 0 {
+			lastEvaluated = decision.EvaluateReleases(append([]indexer.Release(nil), all...), evalCtx)
+		}
+		snap := SearchProgressSnapshot{
+			SeriesTitle:     seriesTitle,
+			TargetLabel:     targetLabel,
+			EnabledIndexers: len(rows),
+			CompletedCount:  completed,
+			Running:         completed < len(rows),
+			Indexers:        append([]IndexerSearchProgress(nil), statuses...),
+			Candidates:      lastEvaluated,
+			Warnings:        append([]string(nil), warnings...),
+		}
+		onProgress(snap)
+	}
+
+	mu.Lock()
+	emitLocked(false)
+	mu.Unlock()
+
+	eg.SetLimit(maxSearchWorkers)
+	for i, row := range rows {
+		idx := i
 		r := row
 		eg.Go(func() error {
+			started := time.Now()
 			client, err := s.buildIndexerClient(ctx, r)
 			if err != nil {
 				mu.Lock()
-				warnings = append(warnings, fmt.Sprintf("%s: %v", r.Name, indexer.RedactURLError(err)))
+				msg := indexer.RedactURLError(err).Error()
+				warnings = append(warnings, fmt.Sprintf("%s: %s", r.Name, msg))
+				statuses[idx].State = "error"
+				statuses[idx].Error = msg
+				statuses[idx].ElapsedMS = time.Since(started).Milliseconds()
+				completed++
+				emitLocked(true)
 				mu.Unlock()
 				return nil
 			}
-			hits, sErr := client.Search(ctx, q)
+
+			localQ := q
+			if onProgress != nil {
+				localQ.OnProgress = func(phase string) {
+					mu.Lock()
+					if statuses[idx].State == "running" {
+						statuses[idx].Phase = phase
+						emitLocked(false)
+					}
+					mu.Unlock()
+				}
+			}
+
+			hits, sErr := client.Search(ctx, localQ)
 			mu.Lock()
+			statuses[idx].ElapsedMS = time.Since(started).Milliseconds()
 			if sErr != nil {
-				warnings = append(warnings, fmt.Sprintf("%s: %v", r.Name, indexer.RedactURLError(sErr)))
+				msg := indexer.RedactURLError(sErr).Error()
+				warnings = append(warnings, fmt.Sprintf("%s: %s", r.Name, msg))
+				statuses[idx].State = "error"
+				statuses[idx].Error = msg
 			} else {
 				all = append(all, hits...)
+				statuses[idx].State = "done"
+				statuses[idx].HitCount = len(hits)
+				statuses[idx].Phase = ""
 			}
+			completed++
+			emitLocked(true)
 			mu.Unlock()
 			return nil
 		})
 	}
 	_ = eg.Wait()
 
-	return all, warnings
+	return all, warnings, statuses
 }
 
 func (s *Service) loadSeriesForSearch(ctx context.Context, seriesID uuid.UUID) (*ent.Series, error) {
@@ -679,7 +995,7 @@ func (s *Service) buildIndexerClient(ctx context.Context, row *ent.Indexer) (ind
 		}
 		def := loaded.Def
 		if strings.TrimSpace(row.BaseURL) != "" {
-			def.BaseURL = strings.TrimRight(strings.TrimSpace(row.BaseURL), "/")
+			def = def.WithActiveDomain(row.BaseURL)
 		}
 		if row.UseFlaresolverr {
 			def.UseFlareSolver = true
@@ -690,10 +1006,18 @@ func (s *Service) buildIndexerClient(ctx context.Context, row *ent.Indexer) (ind
 			Def:         def,
 			Engine:      s.engine,
 			Flare:       s.buildFlareClient(ctx),
+			CDP:         s.buildCDPClient(ctx),
 		}, nil
 
 	default:
 		return nil, fmt.Errorf("%w: unsupported indexer kind %q", domain.ErrInvalidInput, row.Kind)
+	}
+}
+
+func (s *Service) buildBrowserProxies(ctx context.Context) scanlator.BrowserProxies {
+	return scanlator.BrowserProxies{
+		Flare: s.buildFlareClient(ctx),
+		CDP:   s.buildCDPClient(ctx),
 	}
 }
 
@@ -705,6 +1029,18 @@ func (s *Service) buildFlareClient(ctx context.Context) *indexer.FlareSolverrCli
 
 	return &indexer.FlareSolverrClient{
 		Endpoint:   gs.FlareSolverrURL,
+		HTTPClient: s.localHTTP,
+	}
+}
+
+func (s *Service) buildCDPClient(ctx context.Context) *indexer.CDPClient {
+	gs, err := s.GetGlobalSettings(ctx)
+	if err != nil || gs.BrowserCDPURL == "" {
+		return nil
+	}
+
+	return &indexer.CDPClient{
+		Endpoint:   gs.BrowserCDPURL,
 		HTTPClient: s.localHTTP,
 	}
 }

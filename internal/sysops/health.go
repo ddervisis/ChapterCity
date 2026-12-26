@@ -348,19 +348,8 @@ func (s *Service) probeExternalServices(ctx context.Context) []HealthIssue {
 		}
 	}
 
-	// Check configured FlareSolverr proxy if set.
-	if row, err := s.store.ReadClient().AppSetting.Query().
-		Where(appsetting.SingletonKeyEQ(defaultSingletonKey)).
-		Only(probeCtx); err == nil {
-		if flareURL := strings.TrimSpace(row.FlaresolverrURL); flareURL != "" {
-			if err := s.probeHTTPReachable(probeCtx, flareURL); err != nil {
-				issues = append(issues, HealthIssue{
-					Severity: healthSeverityWarn,
-					Source:   "FlareSolverr",
-					Message:  fmt.Sprintf("Unreachable at %s (%v).", flareURL, err),
-				})
-			}
-		}
+	if issue := s.probeFlareSolverrIssue(probeCtx); issue != nil {
+		issues = append(issues, *issue)
 	}
 
 	s.probeMu.Lock()
@@ -369,6 +358,33 @@ func (s *Service) probeExternalServices(ctx context.Context) []HealthIssue {
 	s.probeMu.Unlock()
 
 	return issues
+}
+
+func (s *Service) probeFlareSolverrIssue(ctx context.Context) *HealthIssue {
+	flareNeeded, err := s.store.ReadClient().Indexer.Query().
+		Where(entindexer.EnabledEQ(true), entindexer.UseFlaresolverrEQ(true)).
+		Exist(ctx)
+	if err != nil || !flareNeeded {
+		return nil
+	}
+	row, err := s.store.ReadClient().AppSetting.Query().
+		Where(appsetting.SingletonKeyEQ(defaultSingletonKey)).
+		Only(ctx)
+	if err != nil {
+		return nil
+	}
+	flareURL := strings.TrimSpace(row.FlaresolverrURL)
+	if flareURL == "" {
+		return nil
+	}
+	if err := s.probeHTTPReachable(ctx, flareURL); err != nil {
+		return &HealthIssue{
+			Severity: healthSeverityWarn,
+			Source:   "FlareSolverr",
+			Message:  fmt.Sprintf("Unreachable at %s (%v).", flareURL, err),
+		}
+	}
+	return nil
 }
 
 func buildClientProbeURL(cl *ent.DownloadClient) string {

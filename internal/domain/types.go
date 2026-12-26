@@ -9,6 +9,12 @@ import (
 // BotUserAgent identifies Chapter City on polite outbound HTTP requests.
 const BotUserAgent = "ChapterCity/1.0 (+https://github.com/ddervisis/ChapterCity)"
 
+// DefaultFlareSolverrURL is the default Docker Compose FlareSolverr endpoint.
+const DefaultFlareSolverrURL = "http://flaresolverr:8191/v1"
+
+// DefaultBrowserCDPURL is the default Docker Compose Headless Browser (CDP) endpoint.
+const DefaultBrowserCDPURL = "http://browser:9222"
+
 // ThemeChoice represents the user's selected UI color scheme.
 type ThemeChoice string
 

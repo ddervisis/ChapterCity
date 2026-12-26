@@ -1,4 +1,4 @@
-h1:Qh9sifzITg5xuezgeM0OV7NSxxhfUu0AWZ8/VQprohE=
+h1:jIP1TXfCbiwblMaogC0j7IwDER3KhLDESNFpWw+RrDY=
 20261223220109_init_auth_settings.sql h1:yRXIIzZpmH2fuoAi0gzoAHsXvizRXAfUBykkl+/B19I=
 20261223222841_m1_core_entities.sql h1:AqwrPivS95lXicK++Fspih0ZKbbEQCl/7XVDg+hny7U=
 20261223222900_series_fts5.sql h1:6HdkKvOVp5vfo/r/lKCpkpUlZzp/c76d0raH+4Vh1Jw=
@@ -7,3 +7,6 @@ h1:Qh9sifzITg5xuezgeM0OV7NSxxhfUu0AWZ8/VQprohE=
 20261224170000_m3_yaml_sources_and_sync.sql h1:NrKRULlCtHlCc8B+hEjm2WQcF2mHHbpTf04txLyw/s4=
 20261224194500_release_profile_size_limits.sql h1:UmMrvBOoWvcHAE8ktDsF0H2O9RUGXlxc67fpyft7Ma0=
 20261225210000_appsetting_cbz_image_format.sql h1:DNrroHLBMbxreepSFGlQOCNJSrMsE0skFneIAsNqOwE=
+20261226140000_appsetting_default_flaresolverr.sql h1:77qTEg1qqIeJNxBboGDEn8wlO/4pFltzDrZSlUFeIo4=
+20261226163000_appsetting_browser_cdp_url.sql h1:ZLQH1EIlFs1Xc29/h7f/Vjena9tfpvcOHDswV6vvWp4=
+20261226163500_appsetting_default_browser_cdp.sql h1:/Z2QILDfGqMF5e8uXzZDayPgcRGTKxXdK/JE1gHxEto=

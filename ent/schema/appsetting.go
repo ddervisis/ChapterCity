@@ -37,7 +37,9 @@ func (AppSetting) Fields() []ent.Field {
 		field.Bool("nsfw_enabled").
 			Default(false),
 		field.String("flaresolverr_url").
-			Default(""),
+			Default(domain.DefaultFlareSolverrURL),
+		field.String("browser_cdp_url").
+			Default(domain.DefaultBrowserCDPURL),
 		field.String("source_manifest_url").
 			Default(""),
 		field.String("recycle_bin_path").
