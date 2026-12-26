@@ -45,12 +45,6 @@ func MarshalComicInfo(ci ComicInfo) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// UnmarshalComicInfo parses ComicInfo.xml from r with a strict 1 MiB byte cap.
-func UnmarshalComicInfo(r io.Reader) (*ComicInfo, error) {
-	ci, _, err := UnmarshalComicInfoLimited(r, maxComicInfoBytes)
-	return ci, err
-}
-
 // UnmarshalComicInfoLimited parses ComicInfo.xml from r enforcing maxBytes (clamped to 1 MiB)
 // and returning the exact number of bytes read.
 func UnmarshalComicInfoLimited(r io.Reader, maxBytes int64) (*ComicInfo, int64, error) {

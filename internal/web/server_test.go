@@ -765,9 +765,9 @@ func assertManageFilesManualMapping(t *testing.T, srv *web.Server, libSvc *libra
 		t.Fatalf("PackageCBZ unmatched: %v", err)
 	}
 
-	rescanRec := postSameOriginForm(t, srv, seriesPath+"/rescan", url.Values{})
+	rescanRec := postSameOriginForm(t, srv, seriesPath+"/refresh", url.Values{})
 	if rescanRec.Code != http.StatusSeeOther {
-		t.Fatalf("rescan = %d, want 303", rescanRec.Code)
+		t.Fatalf("refresh = %d, want 303", rescanRec.Code)
 	}
 	assertGETContains(t, srv, seriesPath+"?tab=files", "1 unmatched", "UnparseableSpecial.cbz")
 
@@ -798,10 +798,10 @@ func assertManageFilesManualMapping(t *testing.T, srv *web.Server, libSvc *libra
 	}
 	assertGETContains(t, srv, seriesPath+"?tab=files", "Files on Disk (2)", "2 / 2 Owned", "100%", "Manual", "SampleGroup")
 
-	// Rescan Disk must preserve the user's manual mapping (still 2 / 2 Owned and 100% Manual).
-	rescanAgain := postSameOriginForm(t, srv, seriesPath+"/rescan", url.Values{})
+	// Refresh & Scan must preserve the user's manual mapping (still 2 / 2 Owned and 100% Manual).
+	rescanAgain := postSameOriginForm(t, srv, seriesPath+"/refresh", url.Values{})
 	if rescanAgain.Code != http.StatusSeeOther {
-		t.Fatalf("second rescan = %d, want 303", rescanAgain.Code)
+		t.Fatalf("second refresh = %d, want 303", rescanAgain.Code)
 	}
 	assertGETContains(t, srv, seriesPath+"?tab=files", "Files on Disk (2)", "2 / 2 Owned", "100%", "Manual")
 

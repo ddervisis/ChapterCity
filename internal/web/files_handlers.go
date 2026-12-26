@@ -55,26 +55,6 @@ func formatFileMappingTarget(kind mappingTargetKind, id uuid.UUID) string {
 	return string(kind) + ":" + id.String()
 }
 
-func handleSeriesRescan(libSvc LibraryService) echo.HandlerFunc {
-	return func(c echo.Context) error {
-		id, err := uuid.Parse(c.Param("id"))
-		if err != nil {
-			return domain.ErrNotFound
-		}
-
-		res, err := libSvc.RescanSeriesDisk(c.Request().Context(), id)
-		if err != nil {
-			return redirectWithError(c, "/series/"+id.String(), "Disk scan failed: "+err.Error())
-		}
-
-		msg := fmt.Sprintf("Disk scan complete: %d file(s) found, %d chapter(s) matched.", res.FilesFound, res.ChaptersMatched)
-		if res.UnmatchedFiles > 0 {
-			msg = fmt.Sprintf("Disk scan complete: %d file(s) found, %d chapter(s) matched, %d unmatched — open Manage Files to map them.", res.FilesFound, res.ChaptersMatched, res.UnmatchedFiles)
-		}
-		return redirectWithNotice(c, "/series/"+id.String(), msg)
-	}
-}
-
 func handleSeriesManageFiles(libSvc LibraryService) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		id, err := uuid.Parse(c.Param("id"))
@@ -320,54 +300,5 @@ func applyMappingFormMeta(m *library.FileMapping, params map[string][]string, ra
 	if lVals := params["lang_"+rawID]; len(lVals) > 0 {
 		lang := lVals[0]
 		m.LanguageCode = &lang
-	}
-}
-
-func handleChapterDeleteFile(libSvc LibraryService) echo.HandlerFunc {
-	return func(c echo.Context) error {
-		SetVaryHTMX(c)
-		ctx := c.Request().Context()
-		id, err := uuid.Parse(c.Param("id"))
-		if err != nil {
-			return domain.ErrNotFound
-		}
-
-		target := seriesReturnPath(c.FormValue("series_id"))
-		if err := libSvc.DeleteChapterFile(ctx, id); err != nil {
-			if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrInvalidInput) {
-				if IsHTMXPartial(c.Request()) {
-					return err
-				}
-				return redirectWithError(c, target, err.Error())
-			}
-
-			return err
-		}
-
-		if detail, wanted, ok := loadDetailForHTMX(c, libSvc); ok {
-			chCol, chDir := parseChapterTableSort(c)
-			groups := mapVolumeGroupsWithActivity(detail)
-			sortVolumeGroupChapters(groups, chCol, chDir)
-			tablePrefs := ReadTablePrefs(c.Request(), tableKeyChapters, chaptersTableDialogID, target)
-			tablePrefs.SortCol = chCol
-			tablePrefs.SortDir = chDir
-			oob := view.ChapterSwapOOB{
-				WantedCount: wanted,
-				Owned:       detail.OwnedChapters,
-				Total:       detail.TotalChapters,
-				UpdateOwned: true,
-				ToastMsg:    "Chapter file removed.",
-			}
-			if grp, found := findVolumeGroupContainingChapter(groups, id.String()); found && grp.VolumeID != "" {
-				c.Response().Header().Set("HX-Retarget", "#volume-group-"+grp.VolumeID)
-				c.Response().Header().Set("HX-Reswap", "outerHTML")
-				return Render(c, http.StatusOK, pages.VolumeGroupSwapResponse(detail.Series.ID.String(), grp, tablePrefs, oob))
-			}
-			if row, found := findChapterRowView(groups, id.String()); found {
-				return Render(c, http.StatusOK, pages.ChapterRowSwapResponse(detail.Series.ID.String(), row, tablePrefs.Columns, oob))
-			}
-		}
-
-		return redirectWithNotice(c, target, "Chapter file removed.")
 	}
 }

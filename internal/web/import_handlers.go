@@ -46,7 +46,7 @@ func handleImportExistingGet(authSvc AuthService, libSvc LibraryService) echo.Ha
 			if libUUID, pErr := uuid.Parse(selectedID); pErr == nil {
 				folders, sErr := libSvc.ScanUnmappedFolders(ctx, libUUID)
 				if sErr != nil {
-					data.ScanError = "Failed scanning library folders: " + sErr.Error()
+					data.ScanError = "Failed scanning root folder: " + sErr.Error()
 				} else {
 					data.UnmappedFolders = mapUnmappedFoldersToView(folders)
 				}

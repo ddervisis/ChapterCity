@@ -270,14 +270,9 @@ func (s *Service) ReloadDefinitions() error {
 	return s.sources.Reload()
 }
 
-// ListDefinitions returns all loaded YAML definitions (custom > synced > embedded).
+// ListDefinitions returns all loaded YAML definitions (custom > synced).
 func (s *Service) ListDefinitions() []scanlator.LoadedDefinition {
 	return s.sources.List()
-}
-
-// GetDefinition returns one loaded YAML definition by ID.
-func (s *Service) GetDefinition(id string) (scanlator.LoadedDefinition, bool) {
-	return s.sources.Get(id)
 }
 
 // SaveCustomDefinition validates and saves rawYAML to /config/sources/custom/<id>.yaml via os.Root.

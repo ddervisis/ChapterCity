@@ -8,8 +8,6 @@ import (
 
 	"github.com/a-h/templ"
 	"github.com/labstack/echo/v4"
-
-	"github.com/ddervisis/ChapterCity/web/templates/components"
 )
 
 const boolTrue = "true"
@@ -24,13 +22,6 @@ func SetVaryHTMX(c echo.Context) {
 	c.Response().Header().Add("Vary", "HX-Request")
 }
 
-// SetPushURL instructs HTMX to synchronize the browser URL bar for shareable filtered views.
-func SetPushURL(c echo.Context, rawURL string) {
-	if rawURL != "" {
-		c.Response().Header().Set("HX-Push-Url", rawURL)
-	}
-}
-
 // Render renders a templ component into a buffer first so template errors do not corrupt partial responses.
 func Render(c echo.Context, status int, component templ.Component) error {
 	var buf bytes.Buffer
@@ -39,9 +30,4 @@ func Render(c echo.Context, status int, component templ.Component) error {
 	}
 
 	return c.HTMLBlob(status, buf.Bytes())
-}
-
-// RenderToastOOB renders a standalone HTMX out-of-band toast notification targeting #toast-region.
-func RenderToastOOB(c echo.Context, status int, message string) error {
-	return Render(c, status, components.ToastOOB(message))
 }

@@ -42,8 +42,8 @@ func TestPackageCBZInspectWebPAndComicInfo(t *testing.T) {
 		{Extension: ".png", Data: pngBytes},
 		{Extension: ".png", Data: pngBytes},
 	}, media.PackageOptions{
-		TranscodeWebP: true,
-		WebPQuality:   80,
+		ImageFormat:  domain.CBZImageFormatWebP,
+		ImageQuality: 80,
 		ComicInfo: &media.ComicInfo{
 			Series:      "Starlight Almanac: Paper Moon",
 			Number:      "1",

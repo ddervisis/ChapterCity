@@ -26,13 +26,11 @@ type PageInput struct {
 	Data      []byte
 }
 
-// PackageOptions controls optional image transcoding and ComicInfo.xml injection during CBZ assembly.
+// PackageOptions controls optional image conversion and ComicInfo.xml injection during CBZ assembly.
 type PackageOptions struct {
-	ImageFormat   domain.CBZImageFormat
-	ImageQuality  int
-	TranscodeWebP bool // legacy flag honored when ImageFormat is empty
-	WebPQuality   int  // legacy quality honored when ImageQuality is 0
-	ComicInfo     *ComicInfo
+	ImageFormat  domain.CBZImageFormat
+	ImageQuality int
+	ComicInfo    *ComicInfo
 }
 
 // SeriesSidecarMeta represents a Komga/Kavita/Mylar-compatible series.json sidecar payload.
@@ -47,12 +45,10 @@ type SeriesSidecarBody struct {
 	Description string `json:"description,omitempty"`
 	Year        int    `json:"year,omitempty"`
 	Status      string `json:"status,omitempty"`
-	Publisher   string `json:"publisher,omitempty"`
-	ComicID     string `json:"comicid,omitempty"`
 }
 
 // PackageCBZ assembles pages and optional ComicInfo.xml into a valid .cbz archive strictly inside dstRoot,
-// optionally transcoding images to pure-Go WebP when opts.TranscodeWebP is enabled.
+// applying optional image conversion per opts.ImageFormat.
 func PackageCBZ(dstRoot *os.Root, relPath string, pages []PageInput, opts PackageOptions) error {
 	cleanRel, err := ValidateArchiveEntryPath(relPath)
 	if err != nil {
@@ -141,16 +137,9 @@ func writeCBZPages(zw *zip.Writer, pages []PageInput, opts PackageOptions) error
 func resolvePackageImageSettings(opts PackageOptions) (domain.CBZImageFormat, int) {
 	format := opts.ImageFormat
 	if format == "" {
-		if opts.TranscodeWebP {
-			format = domain.CBZImageFormatWebP
-		} else {
-			format = domain.CBZImageFormatOriginal
-		}
+		format = domain.CBZImageFormatOriginal
 	}
 	quality := opts.ImageQuality
-	if quality == 0 {
-		quality = opts.WebPQuality
-	}
 	if quality < 50 || quality > 100 {
 		quality = 85
 	}

@@ -52,8 +52,8 @@ templ SeriesIndexPage(meta view.PageMeta, data view.SeriesIndexView) {
 					placeholder="Filter series by title or alias..."
 					class="h-10 min-w-44 flex-1 rounded-xl border-2 border-ink bg-paper px-3 text-sm font-semibold text-ink"
 				/>
-				<select name="library_id" aria-label="Filter by library" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-2.5 text-xs font-extrabold text-ink">
-					<option value="">All Libraries</option>
+				<select name="library_id" aria-label="Filter by root folder" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-2.5 text-xs font-extrabold text-ink">
+					<option value="">All Root Folders</option>
 					for _, lib := range data.Libraries {
 						<option value={ lib.ID } selected?={ data.LibraryID == lib.ID }>{ lib.Label }</option>
 					}
@@ -91,7 +91,7 @@ templ SeriesResultsFragment(data view.SeriesIndexView) {
 		<div class="surface rounded-[22px] border-2 border-dashed border-line bg-paper-soft p-10 text-center">
 			<p class="font-display text-xl font-black text-ink">No series in your library yet</p>
 			<p class="mt-1 text-sm font-semibold text-muted">
-				Create a Library in Settings, then search AniList, MangaDex, and MangaUpdates or import existing folders from disk.
+				Add a Root Folder in Settings → Media Management, then search AniList, MangaDex, and MangaUpdates or import existing folders from disk.
 			</p>
 			<div class="mt-5 flex flex-wrap justify-center gap-3">
 				<a href="/settings/media#root-folders" class="cap min-h-10 bg-paper px-4 text-sm text-ink">Settings → Media Management</a>
@@ -105,7 +105,7 @@ templ SeriesResultsFragment(data view.SeriesIndexView) {
 				<thead>
 					<tr class="border-b-2 border-ink bg-paper-deep font-display text-xs font-black text-ink uppercase">
 						@components.SortHeaderCell(seriesIndexSortHeader(data, "Title", "title", "asc", "px-4 py-3", false))
-						@components.SortHeaderCell(seriesIndexSortHeader(data, "Library", "library", "asc", "px-4 py-3", false))
+						@components.SortHeaderCell(seriesIndexSortHeader(data, "Root Folder", "library", "asc", "px-4 py-3", false))
 						@components.SortHeaderCell(seriesIndexSortHeader(data, "Format", "format", "asc", "px-4 py-3", false))
 						@components.SortHeaderCell(seriesIndexSortHeader(data, "Status", "status", "asc", "px-4 py-3", false))
 						@components.SortHeaderCell(seriesIndexSortHeader(data, "Monitored", "monitored", "desc", "px-4 py-3", false))

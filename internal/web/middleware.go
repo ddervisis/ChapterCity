@@ -95,7 +95,6 @@ type LibraryService interface {
 	UpdateMediaFilesBulk(ctx context.Context, seriesID uuid.UUID, fileIDs []uuid.UUID, upd library.BulkFileUpdate) (int, error)
 	DeleteMediaFiles(ctx context.Context, seriesID uuid.UUID, fileIDs []uuid.UUID) (int, error)
 	RefreshSeries(ctx context.Context, seriesID uuid.UUID) (*library.RefreshResult, error)
-	DeleteChapterFile(ctx context.Context, chapterID uuid.UUID) error
 	ScanUnmappedFolders(ctx context.Context, libraryID uuid.UUID) ([]library.UnmappedFolder, error)
 	ImportExistingFolder(ctx context.Context, in library.ImportExistingInput) (*ent.Series, *library.ScanResult, error)
 	CountMissingMonitored(ctx context.Context) (int, error)
@@ -150,7 +149,6 @@ type AcquisitionService interface {
 	TestBrowserCDP(ctx context.Context, rawURL string) error
 	ReloadDefinitions() error
 	ListDefinitions() []scanlator.LoadedDefinition
-	GetDefinition(id string) (scanlator.LoadedDefinition, bool)
 	SaveCustomDefinition(rawYAML []byte) (scanlator.Definition, error)
 	DeleteCustomDefinition(id string) error
 	SyncDefinitions(ctx context.Context) (*scanlator.SyncResult, error)
@@ -298,9 +296,6 @@ func webAuthMiddleware(authSvc AuthService) echo.MiddlewareFunc {
 	}
 }
 
-// apiKeyMiddleware enforces header-only X-Api-Key authentication on /api/v1/*.
-// Query-string API keys (?apikey= / ?api_key=) are explicitly rejected so credentials
-// never leak into proxy logs, browser history, or Referer headers.
 // openAPIAuthMiddleware allows /api/v1/openapi.json access with either a valid header-only X-Api-Key
 // or an authenticated Web UI session (so the Download openapi.json link on /api/v1/docs works in browsers).
 func openAPIAuthMiddleware(authSvc AuthService) echo.MiddlewareFunc {
@@ -329,6 +324,9 @@ func openAPIAuthMiddleware(authSvc AuthService) echo.MiddlewareFunc {
 	}
 }
 
+// apiKeyMiddleware enforces header-only X-Api-Key authentication on /api/v1/*.
+// Query-string API keys (?apikey= / ?api_key=) are explicitly rejected so credentials
+// never leak into proxy logs, browser history, or Referer headers.
 func apiKeyMiddleware(authSvc AuthService) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {

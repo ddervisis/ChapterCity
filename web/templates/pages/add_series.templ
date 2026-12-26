@@ -133,7 +133,7 @@ templ AddSeriesPage(meta view.PageMeta, data view.AddSeriesPageView) {
 											<input type="hidden" name="mangaupdates_id" value={ hit.MangaUpdatesID }/>
 											<input type="hidden" name="title_hint" value={ hit.TitleCanonical }/>
 											<div class="flex flex-col gap-1">
-												<label class="text-[11px] font-extrabold text-muted uppercase">Library</label>
+												<label class="text-[11px] font-extrabold text-muted uppercase">Root Folder</label>
 												<select name="library_id" required class="select-chevron h-9 rounded-lg border-2 border-ink bg-paper px-2.5 text-xs font-bold text-ink">
 													for _, opt := range data.Libraries {
 														<option value={ opt.ID }>{ opt.Label }</option>

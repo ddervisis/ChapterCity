@@ -27,23 +27,6 @@ type PageMeta struct {
 	FlashError            string
 }
 
-// WorkspaceSection describes a console section placeholder for upcoming milestones.
-type WorkspaceSection struct {
-	Eyebrow     string
-	Heading     string
-	Summary     string
-	Milestone   string
-	StatusLabel string
-	Checks      []StatusCheck
-}
-
-// StatusCheck represents a single system or bootstrap diagnostic tile.
-type StatusCheck struct {
-	Label  string
-	Value  string
-	Status string // "ok", "warn", "info"
-}
-
 // AuthFormView holds state for the Login and initial Setup forms.
 type AuthFormView struct {
 	Username string
@@ -79,10 +62,6 @@ type LibraryView struct {
 	QualityProfileName   string
 	ReleaseProfileID     string
 	ReleaseProfileName   string
-	NamingTemplate       string
-	VolumeNamingTemplate string
-	TranscodeWebP        bool
-	WebPQuality          int
 	WriteSidecarMetadata bool
 	SeriesCount          int
 	RootPathAccessible   bool

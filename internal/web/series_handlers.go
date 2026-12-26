@@ -258,7 +258,7 @@ func handleSeriesEdit(libSvc LibraryService) echo.HandlerFunc {
 
 		libID, err := uuid.Parse(strings.TrimSpace(c.FormValue("library_id")))
 		if err != nil {
-			return redirectWithError(c, "/series/"+id.String(), "Invalid library selected.")
+			return redirectWithError(c, "/series/"+id.String(), "Invalid root folder selected.")
 		}
 		qpID, err := uuid.Parse(strings.TrimSpace(c.FormValue("quality_profile_id")))
 		if err != nil {
@@ -394,18 +394,6 @@ func findVolumeGroupView(groups []view.VolumeGroupView, volumeID string) (view.V
 	for _, g := range groups {
 		if g.VolumeID == volumeID {
 			return g, true
-		}
-	}
-
-	return view.VolumeGroupView{}, false
-}
-
-func findVolumeGroupContainingChapter(groups []view.VolumeGroupView, chapterID string) (view.VolumeGroupView, bool) {
-	for _, g := range groups {
-		for _, ch := range g.Chapters {
-			if ch.ID == chapterID {
-				return g, true
-			}
 		}
 	}
 
