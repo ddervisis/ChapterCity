@@ -125,3 +125,57 @@ func TestEvaluateReleasesRankingAndRejections(t *testing.T) {
 		}
 	}
 }
+
+func TestEvaluateReleasesPrioritizesOfficialDirectOverFanScanlator(t *testing.T) {
+	t.Parallel()
+
+	qp := domain.QualityProfileSpec{
+		UpgradeAllowed: true,
+		CutoffTier:     domain.QualityTierOfficialDigitalVolume,
+		Tiers:          domain.DefaultQualityTierOrder(),
+	}
+	ch1 := 1.0
+	releases := []indexer.Release{
+		{
+			GUID:           "agg:fan-1",
+			Title:          "Starlight Almanac Ch.1 [AlphaGroup]",
+			IndexerID:      "idx-agg",
+			IndexerName:    "SampleAggregator",
+			Protocol:       domain.ProtocolDirect,
+			DownloadURL:    "https://agg.example/c/1-fan",
+			LanguageCode:   "en",
+			ScanlatorGroup: "AlphaGroup",
+			IsOfficial:     false,
+			ChapterNumber:  &ch1,
+		},
+		{
+			GUID:           "agg:off-1",
+			Title:          "Starlight Almanac Ch.1 [OfficialPub]",
+			IndexerID:      "idx-agg",
+			IndexerName:    "SampleAggregator",
+			Protocol:       domain.ProtocolDirect,
+			DownloadURL:    "https://agg.example/c/1-off",
+			LanguageCode:   "en",
+			ScanlatorGroup: "OfficialPub",
+			IsOfficial:     true,
+			ChapterNumber:  &ch1,
+		},
+	}
+
+	got := decision.EvaluateReleases(releases, decision.EvaluationContext{
+		QualityProfile: qp,
+		TargetChapter:  &ch1,
+	})
+	if len(got) != 2 {
+		t.Fatalf("len(got) = %d, want 2", len(got))
+	}
+	if got[0].Release.GUID != "agg:off-1" || got[0].Parsed.QualityTier != domain.QualityTierOfficialDigitalChapter {
+		t.Fatalf("rank 0 = %+v, want agg:off-1 as OfficialDigitalChapter", got[0])
+	}
+	if got[1].Release.GUID != "agg:fan-1" || got[1].Parsed.QualityTier != domain.QualityTierDirectWebChapter {
+		t.Fatalf("rank 1 = %+v, want agg:fan-1 as DirectWebChapter", got[1])
+	}
+	if got[0].Score.Score <= got[1].Score.Score {
+		t.Fatalf("official score %d should outrank fan score %d", got[0].Score.Score, got[1].Score.Score)
+	}
+}

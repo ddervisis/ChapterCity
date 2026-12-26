@@ -93,10 +93,7 @@ func indexerPriorityOrDefault(priorities map[string]int, indexerID string) int {
 	return 25
 }
 
-func evaluateOne(rel indexer.Release, ctx EvaluationContext, blockSet map[string]struct{}) EvaluatedRelease {
-	parsed := domain.ParseReleaseTitle(rel.Title)
-
-	// Merge structured metadata supplied directly by MangaDex / YAML scanlators.
+func applyDirectReleaseMetadata(parsed *domain.ParsedRelease, rel indexer.Release) {
 	if rel.ChapterNumber != nil && parsed.ChapterStart == nil {
 		v := *rel.ChapterNumber
 		parsed.ChapterStart = &v
@@ -114,8 +111,17 @@ func evaluateOne(rel indexer.Release, ctx EvaluationContext, blockSet map[string
 		parsed.ScanlatorGroup = rel.ScanlatorGroup
 	}
 	if rel.Protocol == domain.ProtocolDirect && !parsed.IsVolumePack {
-		parsed.QualityTier = domain.QualityTierDirectWebChapter
+		if rel.IsOfficial {
+			parsed.QualityTier = domain.QualityTierOfficialDigitalChapter
+		} else {
+			parsed.QualityTier = domain.QualityTierDirectWebChapter
+		}
 	}
+}
+
+func evaluateOne(rel indexer.Release, ctx EvaluationContext, blockSet map[string]struct{}) EvaluatedRelease {
+	parsed := domain.ParseReleaseTitle(rel.Title)
+	applyDirectReleaseMetadata(&parsed, rel)
 
 	_, blocked := blockSet[strings.ToLower(strings.TrimSpace(rel.Title))]
 	priority := 25

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/ddervisis/ChapterCity/internal/indexer"
@@ -126,9 +128,9 @@ func TestStoreThreeTierPrecedenceAndManifestSync(t *testing.T) {
 		t.Fatalf("NewStore: %v", err)
 	}
 
-	// Embedded examples load automatically.
-	if _, ok := store.Get("example-mangastream"); !ok {
-		t.Fatal("expected embedded example-mangastream definition")
+	// Fresh store starts empty with no embedded example templates.
+	if defs := store.List(); len(defs) != 0 {
+		t.Fatalf("fresh store len(List()) = %d, want 0", len(defs))
 	}
 
 	// Sync manifest verifies SHA-256 and skips tampered entry.
@@ -160,6 +162,448 @@ func TestStoreThreeTierPrecedenceAndManifestSync(t *testing.T) {
 	}
 	if noDedupeDef.Chapters.DedupeEnabled() || noDedupeDef.Pages.DedupeEnabled() {
 		t.Fatal("explicit dedupe: false was overwritten by preset default")
+	}
+}
+
+func newManifestTestServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	alphaYAML := []byte("schema_version: 1\nid: alpha-source\nname: Alpha Source\nbase_url: https://alpha.example\npreset: madara\n")
+	betaYAML := []byte("schema_version: 1\nid: beta-source\nname: Beta Source\nbase_url: https://beta.example\npreset: mangastream\n")
+	alphaSum := sha256.Sum256(alphaYAML)
+	betaSum := sha256.Sum256(betaYAML)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/manifest.json":
+			_ = json.NewEncoder(w).Encode(scanlator.Manifest{
+				SchemaVersion: 1,
+				Definitions: []scanlator.ManifestEntry{
+					{ID: "alpha-source", Name: "Alpha Source", Language: "en", BaseURL: "https://alpha.example", Preset: "madara", URL: "sources/alpha-source.yaml", SHA256: hex.EncodeToString(alphaSum[:])},
+					{ID: "beta-source", Name: "Beta Source", Language: "en", BaseURL: "https://beta.example", Preset: "mangastream", URL: "sources/beta-source.yaml", SHA256: hex.EncodeToString(betaSum[:])},
+				},
+			})
+		case "/sources/alpha-source.yaml":
+			_, _ = w.Write(alphaYAML)
+		case "/sources/beta-source.yaml":
+			_, _ = w.Write(betaYAML)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestManifestSelectionFiltering(t *testing.T) {
+	t.Parallel()
+
+	srv := newManifestTestServer(t)
+	store, err := scanlator.NewStore(t.TempDir(), srv.Client())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+
+	manifest, err := store.FetchManifest(t.Context(), srv.URL+"/manifest.json")
+	if err != nil || len(manifest.Definitions) != 2 || manifest.Definitions[0].DisplayName() != "Alpha Source" {
+		t.Fatalf("FetchManifest = %+v, err=%v", manifest, err)
+	}
+
+	// Default (no selected.json) syncs both sources.
+	res, err := store.SyncManifest(t.Context(), srv.URL+"/manifest.json")
+	if err != nil || res.Synced != 2 || res.Removed != 0 {
+		t.Fatalf("initial SyncManifest = %+v, err=%v", res, err)
+	}
+
+	// Narrow selection to alpha-source only -> beta-source pruned from synced/.
+	if err := store.SaveSelection([]string{"alpha-source"}); err != nil {
+		t.Fatalf("SaveSelection: %v", err)
+	}
+	res, err = store.SyncManifest(t.Context(), srv.URL+"/manifest.json")
+	if err != nil || res.Synced != 1 || res.Removed != 1 {
+		t.Fatalf("filtered SyncManifest = %+v, err=%v", res, err)
+	}
+	assertStoreDef(t, store, "alpha-source", scanlator.TierSynced, "Alpha Source")
+	if _, ok := store.Get("beta-source"); ok {
+		t.Fatal("expected beta-source to be pruned after deselection")
+	}
+}
+
+func TestHTMLInJSONChaptersExtraction(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/chapters-json" {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"rows_html": `<a class="row" href="/read/12" data-ch="Chapter 12">Ch 12</a>`,
+			})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+
+	def, err := scanlator.ParseDefinition([]byte(`
+schema_version: 1
+id: json-html-test
+name: JSON HTML Test
+base_url: ` + srv.URL + `
+preset: generic_html
+rate_limit_ms: 1
+chapters:
+  request:
+    method: GET
+    path: "{{series_url}}"
+  mode: html
+  html_json_path: rows_html
+  list_selector: "a.row"
+  number:
+    attr: data-ch
+    filters:
+      - name: parse_chapter_number
+  url:
+    attr: href
+    filters:
+      - name: url_resolve
+`))
+	if err != nil {
+		t.Fatalf("ParseDefinition(html_json_path): %v", err)
+	}
+	eng := scanlator.NewEngine(srv.Client())
+	chapters, err := eng.ListChapters(t.Context(), def, srv.URL+"/chapters-json", nil)
+	if err != nil || len(chapters) != 1 || chapters[0].NumberDisplay != "12" {
+		t.Fatalf("ListChapters(html_json_path) = %+v, err=%v", chapters, err)
+	}
+}
+
+func newAggregatorTestServer(t *testing.T, pageRequests, lastWait *int) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/flare":
+			var req struct {
+				URL           string `json:"url"`
+				WaitInSeconds int    `json:"waitInSeconds"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			*lastWait = req.WaitInSeconds
+			html := `<div class="row"><a class="ch" href="/c/1">Ch.1</a><a class="grp is-official">OfficialPub</a></div>`
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status":   "ok",
+				"solution": map[string]any{"status": 200, "response": html},
+			})
+		case "/series/starlight":
+			*pageRequests++
+			if r.URL.Query().Get("page") == "2" {
+				_, _ = w.Write([]byte(`<div class="row"><a class="ch" href="/c/8-off">Ch.8</a><a class="grp is-official">OfficialPub</a></div>`))
+				return
+			}
+			_, _ = w.Write([]byte(`
+				<div class="row"><a class="ch" href="/c/10-fan">Ch.10</a><a class="grp">AlphaGroup</a></div>
+				<div class="row"><a class="ch" href="/c/10-off">Ch.10</a><a class="grp is-official">OfficialPub</a></div>
+				<div class="row"><a class="ch" href="/c/9-fan">Ch.9</a><a class="grp">BetaGroup</a></div>
+			`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestAggregatorMultiGroupOfficialPaginationAndRenderJS(t *testing.T) {
+	t.Parallel()
+
+	var pageRequests, lastWait int
+	aggSrv := newAggregatorTestServer(t, &pageRequests, &lastWait)
+
+	def, err := scanlator.ParseDefinition([]byte(`
+schema_version: 1
+id: sample-aggregator
+name: Sample Aggregator
+base_url: ` + aggSrv.URL + `
+preset: generic_html
+rate_limit_ms: 1
+chapters:
+  request:
+    method: GET
+    path: "{{series_url}}"
+  mode: html
+  list_selector: "div.row"
+  number:
+    selector: "a.ch"
+    filters:
+      - name: parse_chapter_number
+  url:
+    selector: "a.ch"
+    attr: href
+    filters:
+      - name: url_resolve
+  group:
+    selector: "a.grp"
+    filters:
+      - name: trim
+  is_official_selector: "a.grp.is-official"
+  page_param: page
+  max_pages: 5
+`))
+	if err != nil {
+		t.Fatalf("ParseDefinition: %v", err)
+	}
+
+	eng := scanlator.NewEngine(aggSrv.Client())
+	targetCh10 := 10.0
+	entries, err := eng.ListChaptersForTarget(t.Context(), def, aggSrv.URL+"/series/starlight", &targetCh10, nil)
+	if err != nil {
+		t.Fatalf("ListChaptersForTarget(10): %v", err)
+	}
+	// Early-stop after page 1 (lowest ch on page 1 is 9 < 10); both AlphaGroup and OfficialPub for Ch.10 survive dedupe.
+	if pageRequests != 1 || len(entries) != 3 {
+		t.Fatalf("pageRequests=%d len(entries)=%d, want 1 and 3 (%+v)", pageRequests, len(entries), entries)
+	}
+	if !entries[1].IsOfficial || entries[1].Group != "OfficialPub" {
+		t.Fatalf("entries[1] = %+v, want OfficialPub IsOfficial=true", entries[1])
+	}
+
+	// RenderJS routes directly through FlareSolverr with waitInSeconds.
+	def.RenderJS = true
+	def.RenderWaitMS = 3500
+	flare := &indexer.FlareSolverrClient{Endpoint: aggSrv.URL + "/flare", HTTPClient: aggSrv.Client(), AllowPrivateTargets: true}
+	rendered, err := eng.ListChapters(t.Context(), def, aggSrv.URL+"/series/starlight", flare)
+	if err != nil || len(rendered) != 1 || !rendered[0].IsOfficial || lastWait != 4 {
+		t.Fatalf("RenderJS ListChapters = %+v, lastWait=%d, err=%v", rendered, lastWait, err)
+	}
+
+	// Production SSRF guard blocks loopback/private targets BEFORE forwarding to FlareSolverr or CDP.
+	prodFlare := &indexer.FlareSolverrClient{Endpoint: aggSrv.URL + "/flare", HTTPClient: aggSrv.Client()}
+	if _, err := eng.ListChapters(t.Context(), def, "http://127.0.0.1/internal", prodFlare); err == nil {
+		t.Fatal("expected SSRF guard to block loopback target before FlareSolverr")
+	}
+	prodCDP := &indexer.CDPClient{Endpoint: aggSrv.URL, HTTPClient: aggSrv.Client()}
+	if _, err := eng.ListChaptersWithProxies(t.Context(), def, "http://169.254.169.254/latest/meta-data", scanlator.BrowserProxies{CDP: prodCDP}); err == nil {
+		t.Fatal("expected SSRF guard to block cloud metadata target before CDP")
+	}
+}
+
+func TestPaginationInterpolationBinarySearchAndBoundaries(t *testing.T) {
+	t.Parallel()
+
+	// Simulate a 60-page descending aggregator (Ch. 120 down to Ch. 1, 2 chapters per page; Ch. 1 split across p.59 & p.60).
+	var requestedPages []int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := 1
+		if raw := r.URL.Query().Get("page"); raw != "" {
+			_, _ = json.Marshal(raw)
+			if parsed, err := parsePositiveIntForTest(raw); err == nil {
+				p = parsed
+			}
+		}
+		requestedPages = append(requestedPages, p)
+
+		var html string
+		switch p {
+		case 60:
+			html = `<div class="row"><a class="ch" href="/c/1-off">Ch.1</a><a class="grp is-official">OfficialPub</a></div>` +
+				`<div class="row"><a class="ch" href="/c/1-fan2">Ch.1</a><a class="grp">BetaGroup</a></div>`
+		case 59:
+			html = `<div class="row"><a class="ch" href="/c/2-fan">Ch.2</a><a class="grp">AlphaGroup</a></div>` +
+				`<div class="row"><a class="ch" href="/c/1-fan1">Ch.1</a><a class="grp">AlphaGroup</a></div>`
+		default:
+			hi := 121 - (p-1)*2
+			lo := max(hi-1, 2)
+			html = `<div class="row"><a class="ch" href="/c/` + itoaTest(hi) + `">Ch.` + itoaTest(hi) + `</a><a class="grp">AlphaGroup</a></div>` +
+				`<div class="row"><a class="ch" href="/c/` + itoaTest(lo) + `">Ch.` + itoaTest(lo) + `</a><a class="grp">AlphaGroup</a></div>`
+		}
+		html += `<span class="hint">Showing 1 to 2 of 120 items</span>`
+		_, _ = w.Write([]byte(html))
+	}))
+	t.Cleanup(srv.Close)
+
+	def, err := scanlator.ParseDefinition([]byte(`
+schema_version: 1
+id: paged-agg
+name: PagedAgg
+base_url: ` + srv.URL + `
+preset: generic_html
+rate_limit_ms: 1
+chapters:
+  request:
+    method: GET
+    path: "{{series_url}}"
+  mode: html
+  list_selector: "div.row"
+  number:
+    selector: "a.ch"
+    filters:
+      - name: parse_chapter_number
+  url:
+    selector: "a.ch"
+    attr: href
+    filters:
+      - name: url_resolve
+  group:
+    selector: "a.grp"
+  is_official_selector: "a.grp.is-official"
+  page_param: page
+  max_pages: 10
+  total_items_selector: "span.hint"
+  total_items_regex: 'of\s+(\d+)\s+items'
+`))
+	if err != nil {
+		t.Fatalf("ParseDefinition: %v", err)
+	}
+
+	eng := scanlator.NewEngine(srv.Client())
+	target1 := 1.0
+	entries, err := eng.ListChaptersForTarget(t.Context(), def, srv.URL+"/series/epic", &target1, nil)
+	if err != nil {
+		t.Fatalf("ListChaptersForTarget(1): %v", err)
+	}
+	// Should jump from page 1 -> page 60 (interpolation!) -> expand left to page 59 for split Ch.1 (3 requests total, NOT 60!).
+	if len(requestedPages) > 4 {
+		t.Fatalf("expected <=4 requests via interpolation+binary search, got %d (%v)", len(requestedPages), requestedPages)
+	}
+	ch1Count := 0
+	for _, ch := range entries {
+		if ch.NumberNumeric != nil && *ch.NumberNumeric == 1 {
+			ch1Count++
+		}
+	}
+	if ch1Count != 3 {
+		t.Fatalf("ch1Count = %d, want 3 (all groups across pages 59 & 60); entries=%+v", ch1Count, entries)
+	}
+}
+
+func parsePositiveIntForTest(s string) (int, error) {
+	var n int
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return 0, os.ErrInvalid
+		}
+		n = n*10 + int(r-'0')
+	}
+	return n, nil
+}
+
+func itoaTest(n int) string {
+	raw, _ := json.Marshal(n)
+	return string(raw)
+}
+
+func TestLocalManifestPathSyncAndTraversalGuard(t *testing.T) {
+	t.Parallel()
+
+	manifestDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(manifestDir, "sources"), 0o750); err != nil {
+		t.Fatalf("mkdir sources: %v", err)
+	}
+	localYAML := []byte("schema_version: 1\nid: local-source\nname: Local Source\nbase_url: https://local.example\npreset: madara\n")
+	if err := os.WriteFile(filepath.Join(manifestDir, "sources", "local-source.yaml"), localYAML, 0o600); err != nil {
+		t.Fatalf("write local yaml: %v", err)
+	}
+	sum := sha256.Sum256(localYAML)
+
+	manifestBytes, err := json.Marshal(scanlator.Manifest{
+		SchemaVersion: 1,
+		Definitions: []scanlator.ManifestEntry{
+			{ID: "local-source", Name: "Local Source", URL: "sources/local-source.yaml", SHA256: hex.EncodeToString(sum[:])},
+			{ID: "escape-source", Name: "Escape Attempt", URL: "../outside.yaml", SHA256: hex.EncodeToString(sum[:])},
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal manifest: %v", err)
+	}
+	manifestPath := filepath.Join(manifestDir, "manifest.json")
+	if err := os.WriteFile(manifestPath, manifestBytes, 0o600); err != nil {
+		t.Fatalf("write manifest.json: %v", err)
+	}
+
+	// Reject non-HTTP unknown schemes while accepting file:// and local paths.
+	if err := scanlator.ValidateManifestLocation("ftp://example.com/manifest.json"); err == nil {
+		t.Fatal("expected ftp:// manifest location to be rejected")
+	}
+
+	store, err := scanlator.NewStore(t.TempDir(), nil)
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+
+	// Sync via direct directory path (auto-appends manifest.json); os.Root blocks ../outside.yaml.
+	res, err := store.SyncManifest(t.Context(), manifestDir)
+	if err != nil || res.Synced != 1 || res.Skipped != 1 {
+		t.Fatalf("local dir SyncManifest = %+v, err=%v", res, err)
+	}
+	assertStoreDef(t, store, "local-source", scanlator.TierSynced, "Local Source")
+
+	// file:// URI also works identically.
+	m, err := store.FetchManifest(t.Context(), "file://"+manifestPath)
+	if err != nil || len(m.Definitions) != 2 {
+		t.Fatalf("FetchManifest(file://) = %+v, err=%v", m, err)
+	}
+}
+
+func TestAdapterMirrorFailoverOnSearchAndPages(t *testing.T) {
+	t.Parallel()
+
+	brokenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "mirror down", http.StatusBadGateway)
+	}))
+	t.Cleanup(brokenSrv.Close)
+
+	healthySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			_, _ = w.Write([]byte(`<div class="listupd"><div class="bs"><div class="bsx"><a href="/series/starlight" title="Starlight Almanac"><img src="/c.jpg"/></a></div></div></div>`))
+		case "/series/starlight":
+			_, _ = w.Write([]byte(`<ul id="chapterlist"><li data-num="1"><a href="/read/starlight-1"><span class="chapternum">Chapter 1</span></a></li></ul>`))
+		case "/read/starlight-1":
+			_, _ = w.Write([]byte(`<div id="readerarea"><img data-src="/img/01.webp"/></div>`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(healthySrv.Close)
+
+	def, err := scanlator.ParseDefinition([]byte(`
+schema_version: 1
+id: mirror-test
+name: MirrorTest
+base_url: ` + brokenSrv.URL + `
+mirrors:
+  - ` + healthySrv.URL + `
+  - ` + brokenSrv.URL + `/
+preset: mangastream
+rate_limit_ms: 1
+`))
+	if err != nil {
+		t.Fatalf("ParseDefinition: %v", err)
+	}
+	if len(def.Mirrors) != 1 || def.Mirrors[0] != healthySrv.URL {
+		t.Fatalf("deduped mirrors = %v, want [%s]", def.Mirrors, healthySrv.URL)
+	}
+
+	adapter := &scanlator.Adapter{
+		IndexerID:   "idx-mirror",
+		IndexerName: "MirrorTest",
+		Def:         def,
+		Engine:      scanlator.NewEngine(healthySrv.Client()),
+	}
+
+	var phases []string
+	releases, err := adapter.Search(t.Context(), indexer.SearchQuery{
+		SeriesTitle: "Starlight Almanac",
+		OnProgress:  func(p string) { phases = append(phases, p) },
+	})
+	if err != nil || len(releases) != 1 {
+		t.Fatalf("failover Search = %+v, err=%v", releases, err)
+	}
+	if len(phases) == 0 {
+		t.Fatal("expected progress phase callbacks during failover search")
+	}
+
+	// FetchChapterPages also fails over when chapter URL points at the broken mirror.
+	pages, err := adapter.FetchChapterPages(t.Context(), brokenSrv.URL+"/read/starlight-1")
+	if err != nil || len(pages) != 1 {
+		t.Fatalf("failover FetchChapterPages = %+v, err=%v", pages, err)
 	}
 }
 

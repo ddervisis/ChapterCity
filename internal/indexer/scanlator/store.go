@@ -3,7 +3,6 @@ package scanlator
 import (
 	"context"
 	"crypto/sha256"
-	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -27,12 +26,10 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/netutil"
 )
 
-//go:embed examples/*.yaml
-var embeddedExamplesFS embed.FS
-
 const (
 	maxManifestBytes     = 2 << 20 // 2 MiB manifest cap
 	maxSyncedDefinitions = 200
+	selectionFilename    = "selected.json"
 )
 
 // Manifest describes a remote HTTP index of verified YAML scanlator definitions (ADR 0009).
@@ -41,12 +38,34 @@ type Manifest struct {
 	Definitions   []ManifestEntry `json:"definitions" yaml:"definitions"`
 }
 
-// ManifestEntry describes one remote YAML file with its mandatory SHA-256 checksum.
+// ManifestEntry describes one remote YAML file with its mandatory SHA-256 checksum
+// and optional display metadata used by the Settings -> Indexers source picker.
 type ManifestEntry struct {
-	ID      string `json:"id" yaml:"id"`
-	Version string `json:"version,omitempty" yaml:"version,omitempty"`
-	URL     string `json:"url" yaml:"url"`
-	SHA256  string `json:"sha256" yaml:"sha256"`
+	ID          string `json:"id" yaml:"id"`
+	Name        string `json:"name,omitempty" yaml:"name,omitempty"`
+	Version     string `json:"version,omitempty" yaml:"version,omitempty"`
+	Language    string `json:"language,omitempty" yaml:"language,omitempty"`
+	NSFW        bool   `json:"nsfw,omitempty" yaml:"nsfw,omitempty"`
+	BaseURL     string `json:"base_url,omitempty" yaml:"base_url,omitempty"`
+	Preset      string `json:"preset,omitempty" yaml:"preset,omitempty"`
+	Description string `json:"description,omitempty" yaml:"description,omitempty"`
+	URL         string `json:"url" yaml:"url"`
+	SHA256      string `json:"sha256" yaml:"sha256"`
+}
+
+// DisplayName returns the entry's human-friendly name, falling back to its ID.
+func (e ManifestEntry) DisplayName() string {
+	if strings.TrimSpace(e.Name) != "" {
+		return strings.TrimSpace(e.Name)
+	}
+	return strings.TrimSpace(e.ID)
+}
+
+// SelectionConfig persists which remote manifest definition IDs should be synced.
+// When FilterEnabled is false (default before the user saves a selection), all entries sync.
+type SelectionConfig struct {
+	FilterEnabled bool     `json:"filter_enabled"`
+	SelectedIDs   []string `json:"selected_ids"`
 }
 
 // SyncResult summarizes one remote manifest synchronization run.
@@ -57,8 +76,8 @@ type SyncResult struct {
 	Warnings []string
 }
 
-// Store manages the 3-tier YAML scanlator definition hierarchy strictly confined under
-// `<configDir>/sources/{custom,synced}/` via os.Root: custom > synced > embedded examples.
+// Store manages the 2-tier YAML scanlator definition hierarchy strictly confined under
+// `<configDir>/sources/{custom,synced}/` via os.Root: custom > synced.
 type Store struct {
 	mu          sync.RWMutex
 	sourcesDir  string
@@ -91,26 +110,10 @@ func NewStore(configDir string, publicHTTP *http.Client) (*Store, error) {
 	return s, nil
 }
 
-// Reload rescans embedded examples, /config/sources/synced/, and /config/sources/custom/
-// with strict precedence: custom > synced > embedded.
+// Reload rescans /config/sources/synced/ and /config/sources/custom/
+// with strict precedence: custom > synced.
 func (s *Store) Reload() error {
 	loaded := make(map[string]LoadedDefinition)
-
-	// Tier 3 (lowest): embedded example templates.
-	if entries, rErr := fs.ReadDir(embeddedExamplesFS, "examples"); rErr == nil {
-		for _, d := range entries {
-			if d.IsDir() || !isYAMLFile(d.Name()) {
-				continue
-			}
-			raw, fErr := embeddedExamplesFS.ReadFile(path.Join("examples", d.Name()))
-			if fErr != nil {
-				continue
-			}
-			if def, pErr := ParseDefinition(raw); pErr == nil {
-				loaded[def.ID] = LoadedDefinition{Def: def, Tier: TierEmbedded, RawYAML: string(raw)}
-			}
-		}
-	}
 
 	root, err := os.OpenRoot(s.sourcesDir)
 	if err != nil {
@@ -118,7 +121,7 @@ func (s *Store) Reload() error {
 	}
 	defer func() { _ = root.Close() }()
 
-	// Tier 2: synced remote definitions.
+	// Tier 2: synced remote/local manifest definitions.
 	loadYAMLDirFromRoot(root, "synced", TierSynced, loaded)
 	// Tier 1 (highest): user custom overrides.
 	loadYAMLDirFromRoot(root, "custom", TierCustom, loaded)
@@ -246,31 +249,202 @@ func (s *Store) DeleteCustom(id string) error {
 	return s.Reload()
 }
 
-// SyncManifest downloads a remote JSON/YAML manifest via publicHTTP, verifies each entry's SHA-256 digest
-// and YAML schema, and atomically updates /config/sources/synced/ without touching /config/sources/custom/.
-// Transient download/checksum failures skip updating that file without pruning a previously valid synced copy.
-func (s *Store) SyncManifest(ctx context.Context, manifestURL string) (*SyncResult, error) {
-	cleanURL := strings.TrimSpace(manifestURL)
-	if err := domain.ValidateHTTPURL(cleanURL); err != nil {
-		return nil, err
-	}
-	u, err := url.Parse(cleanURL)
+// GetSelection reads /config/sources/selected.json via os.Root.
+// When the file does not exist yet, FilterEnabled is false so all manifest entries sync.
+func (s *Store) GetSelection() (SelectionConfig, error) {
+	root, err := os.OpenRoot(s.sourcesDir)
 	if err != nil {
-		return nil, fmt.Errorf("%w: invalid manifest URL", domain.ErrInvalidInput)
+		return SelectionConfig{}, fmt.Errorf("open sources root: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+
+	raw, err := root.ReadFile(selectionFilename)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return SelectionConfig{}, nil
+		}
+		return SelectionConfig{}, fmt.Errorf("read manifest selection: %w", err)
 	}
 
-	rawManifest, err := s.fetchBytes(ctx, cleanURL, maxManifestBytes)
+	var cfg SelectionConfig
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return SelectionConfig{}, fmt.Errorf("parse manifest selection: %w", err)
+	}
+
+	return cfg, nil
+}
+
+// SaveSelection atomically persists the user's chosen remote definition IDs under /config/sources/selected.json.
+func (s *Store) SaveSelection(ids []string) error {
+	seen := make(map[string]struct{}, len(ids))
+	clean := make([]string, 0, len(ids))
+	for _, rawID := range ids {
+		id := strings.TrimSpace(rawID)
+		if !validDefinitionIDRE.MatchString(id) {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		clean = append(clean, id)
+	}
+	slices.Sort(clean)
+
+	payload, err := json.MarshalIndent(SelectionConfig{
+		FilterEnabled: true,
+		SelectedIDs:   clean,
+	}, "", "  ")
 	if err != nil {
-		return nil, fmt.Errorf("fetch manifest: %w", err)
+		return fmt.Errorf("encode manifest selection: %w", err)
+	}
+
+	root, err := os.OpenRoot(s.sourcesDir)
+	if err != nil {
+		return fmt.Errorf("open sources root: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+
+	if err := media.WriteAtomicBytesRoot(root, selectionFilename, append(payload, '\n')); err != nil {
+		return fmt.Errorf("write manifest selection: %w", err)
+	}
+
+	return nil
+}
+
+// ValidateManifestLocation checks that raw is either a valid http(s) URL or a local filesystem path / file:// URI.
+func ValidateManifestLocation(raw string) error {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return fmt.Errorf("%w: manifest location is required", domain.ErrInvalidInput)
+	}
+	if _, _, isLocal, err := resolveLocalManifestPath(s); err != nil {
+		return err
+	} else if isLocal {
+		return nil
+	}
+	return domain.ValidateHTTPURL(s)
+}
+
+func parseLocalManifestCandidate(raw string) (pathStr string, isLocal bool, err error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", false, fmt.Errorf("%w: manifest location is required", domain.ErrInvalidInput)
+	}
+	lower := strings.ToLower(s)
+	if strings.HasPrefix(lower, "file://") {
+		u, pErr := url.Parse(s)
+		if pErr != nil || (u.Host != "" && !strings.EqualFold(u.Host, "localhost")) {
+			return "", true, fmt.Errorf("%w: invalid file:// manifest path", domain.ErrInvalidInput)
+		}
+		return u.Path, true, nil
+	}
+	if strings.Contains(s, "://") {
+		return "", false, nil
+	}
+	return s, true, nil
+}
+
+func resolveLocalManifestPath(raw string) (dir, file string, isLocal bool, err error) {
+	pathStr, isLocal, err := parseLocalManifestCandidate(raw)
+	if err != nil || !isLocal {
+		return "", "", isLocal, err
+	}
+	if strings.ContainsRune(pathStr, '\x00') {
+		return "", "", true, fmt.Errorf("%w: invalid manifest path", domain.ErrInvalidInput)
+	}
+	cleaned := filepath.Clean(pathStr)
+	if cleaned == "" || cleaned == "." {
+		return "", "", true, fmt.Errorf("%w: invalid manifest path", domain.ErrInvalidInput)
+	}
+	if info, sErr := os.Stat(cleaned); sErr == nil && info.IsDir() {
+		cleaned = filepath.Join(cleaned, "manifest.json")
+	}
+
+	return filepath.Dir(cleaned), filepath.Base(cleaned), true, nil
+}
+
+// FetchManifest downloads or reads (via os.Root for local paths) and parses a JSON/YAML manifest without mutating disk.
+func (s *Store) FetchManifest(ctx context.Context, manifestURL string) (Manifest, error) {
+	cleanLoc := strings.TrimSpace(manifestURL)
+	if err := ValidateManifestLocation(cleanLoc); err != nil {
+		return Manifest{}, err
+	}
+
+	rawManifest, err := s.readManifestBytes(ctx, cleanLoc)
+	if err != nil {
+		return Manifest{}, fmt.Errorf("fetch manifest: %w", err)
 	}
 
 	manifest, err := parseManifest(rawManifest)
 	if err != nil {
-		return nil, err
+		return Manifest{}, err
 	}
 	if len(manifest.Definitions) > maxSyncedDefinitions {
-		return nil, fmt.Errorf("%w: manifest exceeds max %d definitions", domain.ErrInvalidInput, maxSyncedDefinitions)
+		return Manifest{}, fmt.Errorf("%w: manifest exceeds max %d definitions", domain.ErrInvalidInput, maxSyncedDefinitions)
 	}
+
+	return manifest, nil
+}
+
+func (s *Store) readManifestBytes(ctx context.Context, cleanLoc string) ([]byte, error) {
+	dir, file, isLocal, err := resolveLocalManifestPath(cleanLoc)
+	if err != nil {
+		return nil, err
+	}
+	if !isLocal {
+		return s.fetchBytes(ctx, cleanLoc, maxManifestBytes)
+	}
+
+	manifestRoot, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, fmt.Errorf("open local manifest dir %q: %w", dir, err)
+	}
+	defer func() { _ = manifestRoot.Close() }()
+
+	return readRootBytesBounded(manifestRoot, file, maxManifestBytes)
+}
+
+func readRootBytesBounded(root *os.Root, relPath string, maxBytes int64) ([]byte, error) {
+	f, err := root.Open(relPath)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+
+	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxBytes {
+		return nil, fmt.Errorf("file exceeds %d byte cap", maxBytes)
+	}
+	return data, nil
+}
+
+// SyncManifest loads a remote HTTP(S) or local os.Root-confined JSON/YAML manifest, verifies each selected entry's
+// SHA-256 digest and YAML schema, and atomically updates /config/sources/synced/ without touching /config/sources/custom/.
+// Transient download/checksum failures skip updating that file without pruning a previously valid synced copy.
+func (s *Store) SyncManifest(ctx context.Context, manifestURL string) (*SyncResult, error) {
+	cleanLoc := strings.TrimSpace(manifestURL)
+	manifest, err := s.FetchManifest(ctx, cleanLoc)
+	if err != nil {
+		return nil, err
+	}
+
+	manifestBase, manifestRoot, err := openManifestSource(cleanLoc)
+	if err != nil {
+		return nil, err
+	}
+	if manifestRoot != nil {
+		defer func() { _ = manifestRoot.Close() }()
+	}
+
+	sel, err := s.GetSelection()
+	if err != nil {
+		return nil, err
+	}
+	allowed := makeSelectionSet(sel)
 
 	root, err := os.OpenRoot(s.sourcesDir)
 	if err != nil {
@@ -283,11 +457,16 @@ func (s *Store) SyncManifest(ctx context.Context, manifestURL string) (*SyncResu
 
 	for _, entry := range manifest.Definitions {
 		cleanID := strings.TrimSpace(entry.ID)
+		if sel.FilterEnabled {
+			if _, ok := allowed[cleanID]; !ok {
+				continue
+			}
+		}
 		if validDefinitionIDRE.MatchString(cleanID) {
-			// Retain existing synced file if declared in manifest so transient errors never delete healthy cached definitions.
+			// Retain existing synced file if declared and selected so transient errors never delete healthy cached definitions.
 			keep[cleanID+".yaml"] = struct{}{}
 		}
-		if err := s.syncOneEntry(ctx, root, u, entry, res); err != nil {
+		if err := s.syncOneEntry(ctx, root, manifestBase, manifestRoot, entry, res); err != nil {
 			res.Warnings = append(res.Warnings, fmt.Sprintf("%s: %v", entry.ID, err))
 			res.Skipped++
 		}
@@ -301,7 +480,37 @@ func (s *Store) SyncManifest(ctx context.Context, manifestURL string) (*SyncResu
 	return res, nil
 }
 
-func (s *Store) syncOneEntry(ctx context.Context, root *os.Root, manifestBase *url.URL, entry ManifestEntry, res *SyncResult) error {
+func openManifestSource(cleanLoc string) (*url.URL, *os.Root, error) {
+	dir, _, isLocal, err := resolveLocalManifestPath(cleanLoc)
+	if err != nil {
+		return nil, nil, err
+	}
+	if isLocal {
+		manifestRoot, oErr := os.OpenRoot(dir)
+		if oErr != nil {
+			return nil, nil, fmt.Errorf("open local manifest dir %q: %w", dir, oErr)
+		}
+		return nil, manifestRoot, nil
+	}
+	u, err := url.Parse(cleanLoc)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: invalid manifest URL", domain.ErrInvalidInput)
+	}
+	return u, nil, nil
+}
+
+func makeSelectionSet(sel SelectionConfig) map[string]struct{} {
+	if !sel.FilterEnabled {
+		return nil
+	}
+	allowed := make(map[string]struct{}, len(sel.SelectedIDs))
+	for _, id := range sel.SelectedIDs {
+		allowed[strings.TrimSpace(id)] = struct{}{}
+	}
+	return allowed
+}
+
+func (s *Store) syncOneEntry(ctx context.Context, root *os.Root, manifestBase *url.URL, manifestRoot *os.Root, entry ManifestEntry, res *SyncResult) error {
 	if !validDefinitionIDRE.MatchString(strings.TrimSpace(entry.ID)) {
 		return fmt.Errorf("invalid id %q", entry.ID)
 	}
@@ -311,8 +520,7 @@ func (s *Store) syncOneEntry(ctx context.Context, root *os.Root, manifestBase *u
 		return errors.New("missing or invalid sha256 digest")
 	}
 
-	entryURL := resolveRelativeURL(manifestBase.String(), entry.URL)
-	rawYAML, err := s.fetchBytes(ctx, entryURL, MaxDefinitionBytes)
+	rawYAML, err := s.readEntryBytes(ctx, manifestBase, manifestRoot, entry.URL)
 	if err != nil {
 		return err
 	}
@@ -338,6 +546,22 @@ func (s *Store) syncOneEntry(ctx context.Context, root *os.Root, manifestBase *u
 
 	res.Synced++
 	return nil
+}
+
+func (s *Store) readEntryBytes(ctx context.Context, manifestBase *url.URL, manifestRoot *os.Root, entryRef string) ([]byte, error) {
+	ref := strings.TrimSpace(entryRef)
+	lower := strings.ToLower(ref)
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+		return s.fetchBytes(ctx, ref, MaxDefinitionBytes)
+	}
+	if manifestRoot != nil {
+		rel := strings.TrimPrefix(ref, "./")
+		return readRootBytesBounded(manifestRoot, rel, MaxDefinitionBytes)
+	}
+	if manifestBase == nil {
+		return nil, errors.New("missing manifest base URL")
+	}
+	return s.fetchBytes(ctx, resolveRelativeURL(manifestBase.String(), ref), MaxDefinitionBytes)
 }
 
 func pruneRemovedSyncedFiles(root *os.Root, keep map[string]struct{}) int {
@@ -444,9 +668,7 @@ func tierOrder(t DefinitionTier) int {
 		return 0
 	case TierSynced:
 		return 1
-	case TierEmbedded:
-		return 2
 	default:
-		return 3
+		return 2
 	}
 }

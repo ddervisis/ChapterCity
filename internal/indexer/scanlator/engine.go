@@ -26,8 +26,10 @@ import (
 )
 
 const (
-	engineUserAgent = "ChapterCity/1.0 (+https://github.com/ddervisis/ChapterCity)"
-	maxTestChapters = 5
+	engineUserAgent   = "ChapterCity/1.0 (+https://github.com/ddervisis/ChapterCity)"
+	maxTestChapters   = 5
+	maxChapterPages   = 25
+	defaultRenderWait = 3 // seconds
 )
 
 var chapterNumFallbackRE = regexp.MustCompile(`(\d+(?:\.\d+)?)`)
@@ -43,8 +45,14 @@ type TestReport struct {
 	Error          string
 }
 
+// BrowserProxies bundles optional admin-configured external browser helpers (FlareSolverr & Headless Browser CDP).
+type BrowserProxies struct {
+	Flare *indexer.FlareSolverrClient
+	CDP   *indexer.CDPClient
+}
+
 // Engine executes declarative YAML scanlator definitions through the strict public SSRF-guarded HTTP client
-// with polite per-host rate limiting and optional admin-configured FlareSolverr fallback.
+// with polite per-host rate limiting and optional admin-configured FlareSolverr/CDP proxies.
 type Engine struct {
 	publicHTTP *http.Client
 	mu         sync.Mutex
@@ -65,11 +73,18 @@ func NewEngine(publicHTTP *http.Client) *Engine {
 
 // SearchSeries runs def.Search for queryText and returns matched series titles & URLs.
 func (e *Engine) SearchSeries(ctx context.Context, def Definition, queryText string, flare *indexer.FlareSolverrClient) ([]indexer.SeriesMatch, error) {
+	return e.SearchSeriesWithProxies(ctx, def, queryText, BrowserProxies{Flare: flare})
+}
+
+// SearchSeriesWithProxies runs def.Search for queryText using optional FlareSolverr/CDP proxies.
+func (e *Engine) SearchSeriesWithProxies(ctx context.Context, def Definition, queryText string, proxies BrowserProxies) ([]indexer.SeriesMatch, error) {
+	cleanQ := strings.TrimSpace(queryText)
 	vars := map[string]string{
 		varBaseURL: def.BaseURL,
-		"query":    url.QueryEscape(strings.TrimSpace(queryText)),
+		"query":    url.QueryEscape(cleanQ),
+		"query_js": jsonStringLiteral(cleanQ),
 	}
-	targetURL, body, err := e.executeRequest(ctx, def, def.Search.Request, vars, flare)
+	targetURL, body, err := e.executeRequest(ctx, def, def.Search.Request, vars, proxies)
 	if err != nil {
 		return nil, fmt.Errorf("search %s: %w", def.ID, err)
 	}
@@ -90,53 +105,134 @@ func (e *Engine) SearchSeries(ctx context.Context, def Definition, queryText str
 	}
 }
 
-// ListChapters runs def.Chapters for seriesURL and returns extracted chapter entries.
+// ListChapters runs def.Chapters for seriesURL (single page for smoke tests) and returns extracted chapter entries.
 func (e *Engine) ListChapters(ctx context.Context, def Definition, seriesURL string, flare *indexer.FlareSolverrClient) ([]indexer.ChapterEntry, error) {
-	vars := map[string]string{
-		varBaseURL:   def.BaseURL,
-		"series_url": strings.TrimSpace(seriesURL),
+	return e.ListChaptersWithProxies(ctx, def, seriesURL, BrowserProxies{Flare: flare})
+}
+
+// ListChaptersWithProxies runs def.Chapters for seriesURL (single page for smoke tests) using optional proxies.
+func (e *Engine) ListChaptersWithProxies(ctx context.Context, def Definition, seriesURL string, proxies BrowserProxies) ([]indexer.ChapterEntry, error) {
+	return e.listChaptersPaginated(ctx, def, seriesURL, nil, 1, proxies)
+}
+
+// ListChaptersForTarget runs def.Chapters for seriesURL with optional pagination (interpolation + binary search)
+// and boundary expansion for multi-group chapters.
+func (e *Engine) ListChaptersForTarget(
+	ctx context.Context,
+	def Definition,
+	seriesURL string,
+	targetChapter *float64,
+	flare *indexer.FlareSolverrClient,
+) ([]indexer.ChapterEntry, error) {
+	return e.ListChaptersForTargetWithProxies(ctx, def, seriesURL, targetChapter, BrowserProxies{Flare: flare})
+}
+
+// ListChaptersForTargetWithProxies runs def.Chapters for seriesURL using optional FlareSolverr/CDP proxies.
+func (e *Engine) ListChaptersForTargetWithProxies(
+	ctx context.Context,
+	def Definition,
+	seriesURL string,
+	targetChapter *float64,
+	proxies BrowserProxies,
+) ([]indexer.ChapterEntry, error) {
+	maxPages := 1
+	if strings.TrimSpace(def.Chapters.PageParam) != "" && def.Chapters.MaxPages > 1 {
+		maxPages = min(def.Chapters.MaxPages, maxChapterPages)
 	}
-	targetURL, body, err := e.executeRequest(ctx, def, def.Chapters.Request, vars, flare)
+	return e.listChaptersPaginated(ctx, def, seriesURL, targetChapter, maxPages, proxies)
+}
+
+func appendUniqueChapters(
+	dst *[]indexer.ChapterEntry,
+	seenURLs map[string]struct{},
+	pageEntries []indexer.ChapterEntry,
+	targetChapter *float64,
+) (added int, hitTarget bool) {
+	for _, ch := range pageEntries {
+		if _, dup := seenURLs[ch.URL]; dup {
+			continue
+		}
+		seenURLs[ch.URL] = struct{}{}
+		*dst = append(*dst, ch)
+		added++
+		if targetChapter != nil && ch.NumberNumeric != nil && *ch.NumberNumeric == *targetChapter {
+			hitTarget = true
+		}
+	}
+	return added, hitTarget
+}
+
+func (e *Engine) fetchChapterPageWithBody(
+	ctx context.Context,
+	def Definition,
+	pageSeriesURL string,
+	targetChapter *float64,
+	proxies BrowserProxies,
+) (chapterPageFetch, error) {
+	chStr := ""
+	if targetChapter != nil {
+		chStr = domain.FormatChapterNumber(*targetChapter)
+	}
+	vars := map[string]string{
+		varBaseURL:      def.BaseURL,
+		"series_url":    pageSeriesURL,
+		"series_url_js": jsonStringLiteral(pageSeriesURL),
+		"chapter":       chStr,
+		"chapter_js":    jsonStringLiteral(chStr),
+	}
+	targetURL, body, err := e.executeRequest(ctx, def, def.Chapters.Request, vars, proxies)
 	if err != nil {
-		return nil, fmt.Errorf("chapters %s: %w", def.ID, err)
+		return chapterPageFetch{}, fmt.Errorf("chapters %s: %w", def.ID, err)
 	}
 
-	var entries []indexer.ChapterEntry
+	var (
+		entries  []indexer.ChapterEntry
+		htmlBody = body
+	)
 	switch ExtractMode(strings.ToLower(string(def.Chapters.Mode))) {
 	case ModeJSON:
 		entries, err = extractChaptersFromJSON(body, targetURL, def)
 	case ModeNextData:
 		rawJSON, nErr := extractNextDataJSON(body)
 		if nErr != nil {
-			return nil, nErr
+			return chapterPageFetch{}, nErr
 		}
 		entries, err = extractChaptersFromJSON(rawJSON, targetURL, def)
 	case ModeHTML, ModeRegex, "":
-		entries, err = extractChaptersFromHTML(body, targetURL, def)
+		htmlBody, err = unwrapChaptersHTML(body, def.Chapters.HTMLJSONPath)
+		if err == nil {
+			entries, err = extractChaptersFromHTMLBytes(htmlBody, targetURL, def)
+		}
 	default:
-		entries, err = extractChaptersFromHTML(body, targetURL, def)
+		htmlBody, err = unwrapChaptersHTML(body, def.Chapters.HTMLJSONPath)
+		if err == nil {
+			entries, err = extractChaptersFromHTMLBytes(htmlBody, targetURL, def)
+		}
 	}
 	if err != nil {
-		return nil, err
+		return chapterPageFetch{}, err
 	}
-
-	if def.Chapters.Reverse {
-		slices.Reverse(entries)
-	}
-	if def.Chapters.DedupeEnabled() {
-		entries = dedupeChapterEntries(entries)
-	}
-
-	return entries, nil
+	return chapterPageFetch{entries: entries, body: htmlBody}, nil
 }
 
 // FetchPages runs def.Pages for chapterURL and returns ordered ChapterPage URLs + image headers.
 func (e *Engine) FetchPages(ctx context.Context, def Definition, chapterURL string, flare *indexer.FlareSolverrClient) ([]indexer.ChapterPage, error) {
+	return e.FetchPagesWithProxies(ctx, def, chapterURL, BrowserProxies{Flare: flare})
+}
+
+// FetchPagesWithProxies runs def.Pages for chapterURL using optional FlareSolverr/CDP proxies.
+func (e *Engine) FetchPagesWithProxies(ctx context.Context, def Definition, chapterURL string, proxies BrowserProxies) ([]indexer.ChapterPage, error) {
+	cleanURL := strings.TrimSpace(chapterURL)
 	vars := map[string]string{
-		varBaseURL:    def.BaseURL,
-		"chapter_url": strings.TrimSpace(chapterURL),
+		varBaseURL:       def.BaseURL,
+		"chapter_url":    cleanURL,
+		"chapter_url_js": jsonStringLiteral(cleanURL),
 	}
-	targetURL, body, err := e.executeRequest(ctx, def, def.Pages.Request, vars, flare)
+	reqSpec := def.Pages.Request
+	if def.Pages.ScrollAll {
+		reqSpec.ScrollAll = true
+	}
+	targetURL, body, err := e.executeRequest(ctx, def, reqSpec, vars, proxies)
 	if err != nil {
 		return nil, fmt.Errorf("pages %s: %w", def.ID, err)
 	}
@@ -200,7 +296,7 @@ func buildChapterPages(rawURLs []string, targetURL string, spec PagesSpec, vars 
 
 // RunTest executes an end-to-end search -> first series chapters -> first chapter pages smoke test.
 func (e *Engine) RunTest(ctx context.Context, def Definition, sampleQuery string, flare *indexer.FlareSolverrClient) TestReport {
-	return e.RunTestWithProgress(ctx, def, sampleQuery, flare, nil)
+	return e.RunTestWithProgress(ctx, def, sampleQuery, BrowserProxies{Flare: flare}, nil)
 }
 
 // RunTestWithProgress executes an end-to-end smoke test and invokes onProgress before each phase
@@ -209,7 +305,7 @@ func (e *Engine) RunTestWithProgress(
 	ctx context.Context,
 	def Definition,
 	sampleQuery string,
-	flare *indexer.FlareSolverrClient,
+	proxies BrowserProxies,
 	onProgress func(step string, partial TestReport),
 ) TestReport {
 	q := strings.TrimSpace(sampleQuery)
@@ -229,13 +325,13 @@ func (e *Engine) RunTestWithProgress(
 	}
 
 	notify("Step 1/3 · Searching series catalog…")
-	hits, err := e.SearchSeries(ctx, def, q, flare)
+	hits, err := e.SearchSeriesWithProxies(ctx, def, q, proxies)
 	if err != nil {
 		report.Error = err.Error()
 		return report
 	}
 	if len(hits) > 5 {
-		hits = hits[:5]
+		hits = prioritizeMatchingHits(hits, q)[:5]
 	}
 	report.SeriesHits = hits
 	if len(hits) == 0 || hits[0].URL == "" {
@@ -243,7 +339,7 @@ func (e *Engine) RunTestWithProgress(
 	}
 
 	notify("Step 2/3 · Fetching chapters for " + hits[0].Title + "…")
-	chapters, chErr := e.ListChapters(ctx, def, hits[0].URL, flare)
+	chapters, chErr := e.ListChaptersWithProxies(ctx, def, hits[0].URL, proxies)
 	if chErr != nil {
 		report.Error = "search ok, chapters failed: " + chErr.Error()
 		return report
@@ -258,7 +354,7 @@ func (e *Engine) RunTestWithProgress(
 	}
 
 	notify("Step 3/3 · Extracting pages from Ch. " + chapters[0].NumberDisplay + "…")
-	pages, pErr := e.FetchPages(ctx, def, chapters[0].URL, flare)
+	pages, pErr := e.FetchPagesWithProxies(ctx, def, chapters[0].URL, proxies)
 	if pErr != nil {
 		report.Error = "search & chapters ok, pages failed: " + pErr.Error()
 		return report
@@ -268,6 +364,23 @@ func (e *Engine) RunTestWithProgress(
 	return report
 }
 
+func prioritizeMatchingHits(hits []indexer.SeriesMatch, query string) []indexer.SeriesMatch {
+	qLower := strings.ToLower(strings.TrimSpace(query))
+	if qLower == "" {
+		return hits
+	}
+	matched := make([]indexer.SeriesMatch, 0, len(hits))
+	rest := make([]indexer.SeriesMatch, 0, len(hits))
+	for _, h := range hits {
+		if strings.Contains(strings.ToLower(h.Title), qLower) {
+			matched = append(matched, h)
+		} else {
+			rest = append(rest, h)
+		}
+	}
+	return append(matched, rest...)
+}
+
 // Adapter wraps Engine + a single Definition to satisfy indexer.Client and indexer.PageFetcher.
 type Adapter struct {
 	IndexerID   string
@@ -275,17 +388,47 @@ type Adapter struct {
 	Def         Definition
 	Engine      *Engine
 	Flare       *indexer.FlareSolverrClient
+	CDP         *indexer.CDPClient
+}
+
+func (a *Adapter) proxies() BrowserProxies {
+	return BrowserProxies{Flare: a.Flare, CDP: a.CDP}
 }
 
 // Test verifies the definition's base URL / search endpoint responds cleanly.
 func (a *Adapter) Test(ctx context.Context) error {
-	_, err := a.Engine.SearchSeries(ctx, a.Def, "a", a.Flare)
+	_, err := a.Engine.SearchSeriesWithProxies(ctx, a.Def, "a", a.proxies())
 	return err
 }
 
 // Search searches the YAML scanlator for q.SeriesTitle (falling back to q.Aliases if needed),
 // lists chapters for the best matching series, and returns normalized indexer.Release entries.
+// If the active domain fails and additional mirrors are defined, it automatically fails over in order.
 func (a *Adapter) Search(ctx context.Context, q indexer.SearchQuery) ([]indexer.Release, error) {
+	domains := a.Def.AllDomains()
+	var firstErr error
+	for i, dom := range domains {
+		if i > 0 {
+			if ctx.Err() != nil {
+				break
+			}
+			q.ReportProgress("Mirror failed, trying " + hostLabel(dom) + "…")
+		}
+		attempt := *a
+		attempt.Def = a.Def.WithActiveDomain(dom)
+		releases, err := attempt.searchOnActiveDomain(ctx, q)
+		if err == nil {
+			return releases, nil
+		}
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
+	return nil, firstErr
+}
+
+func (a *Adapter) searchOnActiveDomain(ctx context.Context, q indexer.SearchQuery) ([]indexer.Release, error) {
+	q.ReportProgress("Searching series catalog…")
 	hits, err := a.searchWithAliasFallback(ctx, q)
 	if err != nil || len(hits) == 0 {
 		return nil, err
@@ -296,7 +439,12 @@ func (a *Adapter) Search(ctx context.Context, q indexer.SearchQuery) ([]indexer.
 		return nil, nil
 	}
 
-	chapters, err := a.Engine.ListChapters(ctx, a.Def, best.URL, a.Flare)
+	if q.ChapterNumber != nil {
+		q.ReportProgress("Matched " + best.Title + ", finding Ch. " + domain.FormatChapterNumber(*q.ChapterNumber) + "…")
+	} else {
+		q.ReportProgress("Matched " + best.Title + ", fetching chapters…")
+	}
+	chapters, err := a.Engine.ListChaptersForTargetWithProxies(ctx, a.Def, best.URL, q.ChapterNumber, a.proxies())
 	if err != nil {
 		return nil, err
 	}
@@ -329,7 +477,7 @@ func (a *Adapter) searchWithAliasFallback(ctx context.Context, q indexer.SearchQ
 
 	var lastErr error
 	for _, queryText := range queries {
-		hits, err := a.Engine.SearchSeries(ctx, a.Def, queryText, a.Flare)
+		hits, err := a.Engine.SearchSeriesWithProxies(ctx, a.Def, queryText, a.proxies())
 		if err != nil {
 			lastErr = err
 			continue
@@ -374,6 +522,7 @@ func (a *Adapter) chapterToRelease(seriesTitle string, ch indexer.ChapterEntry) 
 		InfoURL:        ch.URL,
 		LanguageCode:   lang,
 		ScanlatorGroup: group,
+		IsOfficial:     ch.IsOfficial,
 		ChapterNumber:  ch.NumberNumeric,
 		VolumeNumber:   ch.VolumeNumber,
 		PublishedAt:    ch.ReleasedAt,
@@ -386,15 +535,66 @@ func (a *Adapter) RSS(_ context.Context, _ []int, _ int) ([]indexer.Release, err
 	return nil, nil
 }
 
-// FetchChapterPages extracts ordered image URLs for a direct chapter URL.
+// FetchChapterPages extracts ordered image URLs for a direct chapter URL, failing over across configured mirrors on error.
 func (a *Adapter) FetchChapterPages(ctx context.Context, chapterRef string) ([]indexer.ChapterPage, error) {
-	return a.Engine.FetchPages(ctx, a.Def, chapterRef, a.Flare)
+	domains := a.Def.AllDomains()
+	var firstErr error
+	for i, dom := range domains {
+		if i > 0 && ctx.Err() != nil {
+			break
+		}
+		def := a.Def.WithActiveDomain(dom)
+		ref := chapterRef
+		if i > 0 {
+			ref = rewriteURLDomain(chapterRef, dom)
+		}
+		pages, err := a.Engine.FetchPagesWithProxies(ctx, def, ref, a.proxies())
+		if err == nil {
+			return pages, nil
+		}
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
+	return nil, firstErr
 }
 
-func (e *Engine) executeRequest(ctx context.Context, def Definition, spec RequestSpec, vars map[string]string, flare *indexer.FlareSolverrClient) (string, []byte, error) {
+func hostLabel(rawURL string) string {
+	if u, err := url.Parse(rawURL); err == nil && u.Host != "" {
+		return u.Host
+	}
+	return rawURL
+}
+
+func rewriteURLDomain(rawURL, targetDomain string) string {
+	srcU, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || srcU.Host == "" {
+		return rawURL
+	}
+	dstU, err := url.Parse(strings.TrimSpace(targetDomain))
+	if err != nil || dstU.Scheme == "" || dstU.Host == "" {
+		return rawURL
+	}
+	srcU.Scheme = dstU.Scheme
+	srcU.Host = dstU.Host
+	return srcU.String()
+}
+
+func (e *Engine) executeRequest(ctx context.Context, def Definition, spec RequestSpec, vars map[string]string, proxies BrowserProxies) (string, []byte, error) {
+	if strings.TrimSpace(spec.BrowserEval) != "" {
+		if err := e.waitHostRate(ctx, def.BaseURL, def.RateLimitMS); err != nil {
+			return "", nil, err
+		}
+		return executeBrowserEval(ctx, def, spec, vars, proxies.CDP)
+	}
+
 	targetURL := buildRequestURL(def.BaseURL, spec.Path, vars)
 	if err := e.waitHostRate(ctx, targetURL, def.RateLimitMS); err != nil {
 		return "", nil, err
+	}
+
+	if shouldRenderJS(def, spec) {
+		return executeBrowserRender(ctx, def, spec, targetURL, proxies)
 	}
 
 	req, err := buildHTTPRequest(ctx, targetURL, def.Headers, spec, vars)
@@ -414,13 +614,76 @@ func (e *Engine) executeRequest(ctx context.Context, def Definition, spec Reques
 	}
 
 	if indexer.IsCloudflareChallenge(resp.StatusCode, resp.Header, body) {
-		return handleFlareFallback(ctx, def, req.Method, targetURL, flare)
+		return handleFlareFallback(ctx, def, req.Method, targetURL, proxies.Flare)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return "", nil, fmt.Errorf("HTTP %d from %s", resp.StatusCode, def.Name)
 	}
 
 	return targetURL, body, nil
+}
+
+func shouldRenderJS(def Definition, spec RequestSpec) bool {
+	if spec.RenderJS != nil {
+		return *spec.RenderJS
+	}
+	return def.RenderJS
+}
+
+func resolveWaitMS(def Definition, spec RequestSpec) int {
+	if spec.RenderWaitMS > 0 {
+		return spec.RenderWaitMS
+	}
+	return def.RenderWaitMS
+}
+
+func executeBrowserEval(ctx context.Context, def Definition, spec RequestSpec, vars map[string]string, cdp *indexer.CDPClient) (string, []byte, error) {
+	if cdp == nil {
+		return "", nil, fmt.Errorf("%s requires a Headless Browser URL (configure in Settings -> Indexers)", def.Name)
+	}
+	evalVars := maps.Clone(vars)
+	if evalVars == nil {
+		evalVars = make(map[string]string, 2)
+	}
+	evalVars["base_url_js"] = jsonStringLiteral(def.BaseURL)
+	script := applyTemplate(spec.BrowserEval, evalVars)
+	out, err := cdp.EvalJSON(ctx, def.BaseURL, script, resolveWaitMS(def, spec))
+	if err != nil {
+		return "", nil, err
+	}
+	return def.BaseURL, out, nil
+}
+
+func executeBrowserRender(ctx context.Context, def Definition, spec RequestSpec, targetURL string, proxies BrowserProxies) (string, []byte, error) {
+	waitMS := resolveWaitMS(def, spec)
+	if proxies.CDP != nil {
+		rendered, err := proxies.CDP.FetchHTML(ctx, targetURL, waitMS, spec.ScrollAll)
+		if err != nil {
+			return "", nil, err
+		}
+		return targetURL, rendered, nil
+	}
+
+	if proxies.Flare == nil {
+		return "", nil, fmt.Errorf("%s requires a Headless Browser or FlareSolverr URL (configure in Settings -> Indexers)", def.Name)
+	}
+	waitSec := defaultRenderWait
+	if waitMS > 0 {
+		waitSec = max((waitMS+999)/1000, 1)
+	}
+	rendered, err := proxies.Flare.FetchHTMLWithWait(ctx, targetURL, waitSec)
+	if err != nil {
+		return "", nil, err
+	}
+	return targetURL, rendered, nil
+}
+
+func jsonStringLiteral(s string) string {
+	raw, err := json.Marshal(s)
+	if err != nil {
+		return `""`
+	}
+	return string(raw)
 }
 
 func buildHTTPRequest(ctx context.Context, targetURL string, defHeaders map[string]string, spec RequestSpec, vars map[string]string) (*http.Request, error) {
@@ -546,17 +809,29 @@ func extractSearchFromJSON(body []byte, baseURL string, spec SearchSpec) ([]inde
 }
 
 type rawChapterFields struct {
-	numRaw   string
-	volRaw   string
-	title    string
-	href     string
-	dateRaw  string
-	group    string
-	language string
+	numRaw     string
+	volRaw     string
+	title      string
+	href       string
+	dateRaw    string
+	group      string
+	isOfficial bool
+	language   string
 }
 
-func extractChaptersFromHTML(body []byte, baseURL string, def Definition) ([]indexer.ChapterEntry, error) {
-	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(body))
+func unwrapChaptersHTML(body []byte, htmlJSONPath string) ([]byte, error) {
+	if strings.TrimSpace(htmlJSONPath) == "" {
+		return body, nil
+	}
+	var parsed any
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return nil, fmt.Errorf("parse chapters json wrapper: %w", err)
+	}
+	return []byte(stringifyJSON(jsonValueAtPath(parsed, htmlJSONPath))), nil
+}
+
+func extractChaptersFromHTMLBytes(htmlBytes []byte, baseURL string, def Definition) ([]indexer.ChapterEntry, error) {
+	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(htmlBytes))
 	if err != nil {
 		return nil, fmt.Errorf("parse chapters html: %w", err)
 	}
@@ -570,14 +845,19 @@ func extractChaptersFromHTML(body []byte, baseURL string, def Definition) ([]ind
 		if href == "" {
 			return
 		}
+		isOfficial := false
+		if strings.TrimSpace(def.Chapters.IsOfficialSelector) != "" {
+			isOfficial = sel.Find(def.Chapters.IsOfficialSelector).Length() > 0
+		}
 		entries = append(entries, buildChapterEntry(rawChapterFields{
-			numRaw:   extractHTMLField(sel, def.Chapters.Number, baseURL),
-			volRaw:   extractHTMLField(sel, def.Chapters.Volume, baseURL),
-			title:    extractHTMLField(sel, def.Chapters.Title, baseURL),
-			href:     href,
-			dateRaw:  extractHTMLField(sel, def.Chapters.ReleasedAt, baseURL),
-			group:    extractHTMLField(sel, def.Chapters.Group, baseURL),
-			language: extractHTMLField(sel, def.Chapters.Language, baseURL),
+			numRaw:     extractHTMLField(sel, def.Chapters.Number, baseURL),
+			volRaw:     extractHTMLField(sel, def.Chapters.Volume, baseURL),
+			title:      extractHTMLField(sel, def.Chapters.Title, baseURL),
+			href:       href,
+			dateRaw:    extractHTMLField(sel, def.Chapters.ReleasedAt, baseURL),
+			group:      extractHTMLField(sel, def.Chapters.Group, baseURL),
+			isOfficial: isOfficial,
+			language:   extractHTMLField(sel, def.Chapters.Language, baseURL),
 		}))
 	})
 
@@ -596,14 +876,19 @@ func extractChaptersFromJSON(body []byte, baseURL string, def Definition) ([]ind
 		if href == "" {
 			continue
 		}
+		isOfficial := false
+		if strings.TrimSpace(def.Chapters.IsOfficialJSONPath) != "" {
+			isOfficial = isTruthyJSON(jsonValueAtPath(it, def.Chapters.IsOfficialJSONPath))
+		}
 		entries = append(entries, buildChapterEntry(rawChapterFields{
-			numRaw:   extractJSONField(it, def.Chapters.Number, baseURL),
-			volRaw:   extractJSONField(it, def.Chapters.Volume, baseURL),
-			title:    extractJSONField(it, def.Chapters.Title, baseURL),
-			href:     href,
-			dateRaw:  extractJSONField(it, def.Chapters.ReleasedAt, baseURL),
-			group:    extractJSONField(it, def.Chapters.Group, baseURL),
-			language: extractJSONField(it, def.Chapters.Language, baseURL),
+			numRaw:     extractJSONField(it, def.Chapters.Number, baseURL),
+			volRaw:     extractJSONField(it, def.Chapters.Volume, baseURL),
+			title:      extractJSONField(it, def.Chapters.Title, baseURL),
+			href:       href,
+			dateRaw:    extractJSONField(it, def.Chapters.ReleasedAt, baseURL),
+			group:      extractJSONField(it, def.Chapters.Group, baseURL),
+			isOfficial: isOfficial,
+			language:   extractJSONField(it, def.Chapters.Language, baseURL),
 		}))
 	}
 
@@ -635,6 +920,7 @@ func buildChapterEntry(in rawChapterFields) indexer.ChapterEntry {
 		Title:         strings.TrimSpace(in.title),
 		URL:           in.href,
 		Group:         strings.TrimSpace(in.group),
+		IsOfficial:    in.isOfficial,
 		Language:      strings.TrimSpace(in.language),
 		ReleasedAt:    released,
 	}
@@ -968,6 +1254,13 @@ func dedupeChapterEntries(in []indexer.ChapterEntry) []indexer.ChapterEntry {
 		key := e.URL
 		if e.NumberNumeric != nil {
 			key = "n:" + domain.FormatChapterNumber(*e.NumberNumeric)
+			// Preserve distinct provider/group versions on multi-group aggregators.
+			if grp := strings.ToLower(strings.TrimSpace(e.Group)); grp != "" {
+				key += "|g:" + grp
+			}
+			if e.IsOfficial {
+				key += "|official"
+			}
 		}
 		if _, dup := seen[key]; dup {
 			continue
@@ -977,6 +1270,20 @@ func dedupeChapterEntries(in []indexer.ChapterEntry) []indexer.ChapterEntry {
 	}
 
 	return out
+}
+
+func isTruthyJSON(v any) bool {
+	switch val := v.(type) {
+	case bool:
+		return val
+	case float64:
+		return val != 0
+	case string:
+		s := strings.ToLower(strings.TrimSpace(val))
+		return s == "true" || s == "1" || s == "yes"
+	default:
+		return false
+	}
 }
 
 func pickBestSeriesHit(title string, aliases []string, hits []indexer.SeriesMatch) indexer.SeriesMatch {
