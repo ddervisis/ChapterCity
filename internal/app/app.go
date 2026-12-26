@@ -109,10 +109,18 @@ func provideCoreServices(ctx context.Context, injector do.Injector, getenv func(
 		return sysops.NewLogStore(cfg.ConfigDir)
 	})
 
+	do.Provide(injector, func(i do.Injector) (*slog.LevelVar, error) {
+		cfg := do.MustInvoke[*config.Config](i)
+		lv := new(slog.LevelVar)
+		lv.Set(cfg.LogLevel())
+		return lv, nil
+	})
+
 	do.Provide(injector, func(i do.Injector) (*slog.Logger, error) {
 		cfg := do.MustInvoke[*config.Config](i)
 		logStore := do.MustInvoke[*sysops.LogStore](i)
-		return newLogger(cfg, logStore), nil
+		levelVar := do.MustInvoke[*slog.LevelVar](i)
+		return newLogger(cfg, logStore, levelVar), nil
 	})
 
 	do.Provide(injector, func(i do.Injector) (*ccrypto.Cipher, error) {
@@ -255,6 +263,7 @@ func provideAppServices(ctx context.Context, injector do.Injector) {
 		return web.NewServer(web.ServerDeps{
 			Config:      do.MustInvoke[*config.Config](i),
 			Logger:      do.MustInvoke[*slog.Logger](i),
+			LogLevelVar: do.MustInvoke[*slog.LevelVar](i),
 			Auth:        do.MustInvokeAs[web.AuthService](i),
 			Health:      do.MustInvokeAs[web.HealthChecker](i),
 			Library:     do.MustInvokeAs[web.LibraryService](i),
@@ -324,9 +333,9 @@ func (a *App) Shutdown(ctx context.Context) error {
 	return nil
 }
 
-func newLogger(cfg *config.Config, logStore *sysops.LogStore) *slog.Logger {
+func newLogger(cfg *config.Config, logStore *sysops.LogStore, level slog.Leveler) *slog.Logger {
 	opts := &slog.HandlerOptions{
-		Level:       cfg.LogLevel(),
+		Level:       level,
 		ReplaceAttr: web.RedactAttr,
 	}
 

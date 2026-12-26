@@ -92,10 +92,18 @@ func handleIndexersGlobalPost(acq AcquisitionService) echo.HandlerFunc {
 		if acq == nil {
 			return domain.ErrNotFound
 		}
+		ctx := c.Request().Context()
+		params, _ := c.FormParams()
+		manifestURL := c.FormValue("source_manifest_url")
+		if !params.Has("source_manifest_url") {
+			if cur, gErr := acq.GetGlobalSettings(ctx); gErr == nil {
+				manifestURL = cur.SourceManifestURL
+			}
+		}
 
-		err := acq.UpdateGlobalSettings(c.Request().Context(), acquisition.GlobalSettings{
+		err := acq.UpdateGlobalSettings(ctx, acquisition.GlobalSettings{
 			FlareSolverrURL:   c.FormValue("flaresolverr_url"),
-			SourceManifestURL: c.FormValue("source_manifest_url"),
+			SourceManifestURL: manifestURL,
 		})
 		if err != nil {
 			if errors.Is(err, domain.ErrInvalidInput) {
@@ -281,7 +289,15 @@ func handleYAMLDefinitionDelete(acq AcquisitionService) echo.HandlerFunc {
 	}
 }
 
-func handleYAMLDefinitionTest(acq AcquisitionService) echo.HandlerFunc {
+func handleYAMLDefinitionTestReset() echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		defID := strings.TrimSpace(c.Param("id"))
+		return Render(c, http.StatusOK, pages.ScraperTestDialogBody(defID))
+	}
+}
+
+func handleYAMLDefinitionTest(acq AcquisitionService, tracker *scraperTestTracker) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		SetVaryHTMX(c)
 		if acq == nil {
@@ -290,39 +306,39 @@ func handleYAMLDefinitionTest(acq AcquisitionService) echo.HandlerFunc {
 
 		defID := strings.TrimSpace(c.Param("id"))
 		query := strings.TrimSpace(c.FormValue("sample_query"))
+		if IsHTMXPartial(c.Request()) && tracker != nil {
+			run := tracker.start(c.Request().Context(), acq, defID, query)
+			return Render(c, http.StatusOK, pages.ScraperTestFragment(run.snapshot()))
+		}
+
 		report, err := acq.TestDefinition(c.Request().Context(), defID, query)
 		if err != nil {
-			if IsHTMXPartial(c.Request()) {
-				return Render(c, http.StatusOK, pages.ScraperTestFragment(view.ScraperTestView{
-					DefinitionID: defID,
-					Error:        err.Error(),
-				}))
-			}
 			return redirectWithError(c, "/settings/indexers", err.Error())
 		}
-
-		v := view.ScraperTestView{
-			DefinitionID:   report.DefinitionID,
-			DefinitionName: report.DefinitionName,
-			Query:          report.Query,
-			SamplePages:    report.SamplePages,
-			Error:          report.Error,
-		}
-		for _, h := range report.SeriesHits {
-			v.SeriesHits = append(v.SeriesHits, h.Title)
-		}
-		for _, ch := range report.SampleChapters {
-			label := "Ch. " + ch.NumberDisplay
-			if ch.Title != "" {
-				label += " — " + ch.Title
-			}
-			v.SampleChapters = append(v.SampleChapters, label)
-		}
-
-		if IsHTMXPartial(c.Request()) {
-			return Render(c, http.StatusOK, pages.ScraperTestFragment(v))
-		}
+		v := scraperTestReportToView(report)
 		return redirectWithNotice(c, "/settings/indexers", fmt.Sprintf("Tested %s: %d series hit(s), %d sample chapter(s), %d page(s).", v.DefinitionName, len(v.SeriesHits), len(v.SampleChapters), v.SamplePages))
+	}
+}
+
+func handleYAMLDefinitionTestPoll(tracker *scraperTestTracker) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		defID := strings.TrimSpace(c.Param("id"))
+		runID := strings.TrimSpace(c.Param("runID"))
+		if tracker == nil {
+			return Render(c, http.StatusOK, pages.ScraperTestFragment(view.ScraperTestView{
+				DefinitionID: defID,
+				Error:        "test run expired; please run again",
+			}))
+		}
+		run, ok := tracker.get(defID, runID)
+		if !ok {
+			return Render(c, http.StatusOK, pages.ScraperTestFragment(view.ScraperTestView{
+				DefinitionID: defID,
+				Error:        "test run expired; please run again",
+			}))
+		}
+		return Render(c, http.StatusOK, pages.ScraperTestFragment(run.snapshot()))
 	}
 }
 

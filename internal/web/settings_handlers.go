@@ -3,6 +3,8 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -412,28 +414,258 @@ func handleReleaseProfileDelete(libSvc LibraryService) echo.HandlerFunc {
 	}
 }
 
-func handleGeneralSettingsGet(cfg *config.Config, authSvc AuthService, libSvc LibraryService) echo.HandlerFunc {
+func handleGeneralSettingsGet(_ *config.Config, authSvc AuthService, libSvc LibraryService) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		SetVaryHTMX(c)
-		nsfwEnabled, err := libSvc.GetNSFWEnabled(c.Request().Context())
+		ctx := c.Request().Context()
+
+		nsfwEnabled, err := libSvc.GetNSFWEnabled(ctx)
 		if err != nil {
 			return err
 		}
+		hasAdmin, err := authSvc.HasAdminUser(ctx)
+		if err != nil {
+			return err
+		}
+		backupIntervalDays, backupRetention, err := libSvc.GetBackupSettings(ctx)
+		if err != nil {
+			return err
+		}
+		snap := authSvc.BootstrapSnapshot()
 
 		data := view.GeneralSettingsView{
-			NSFWEnabled: nsfwEnabled,
-			Checks: []view.StatusCheck{
-				{Label: "Auth Mode", Value: string(cfg.Auth.Method), Status: "info"},
-				{Label: "Listen Address", Value: cfg.Server.Addr, Status: "ok"},
-				{Label: "Log Level", Value: cfg.Logging.Level, Status: "info"},
-				{Label: "Config File", Value: cfg.ConfigPath(), Status: "ok"},
-				{Label: "Database", Value: cfg.DBPath(), Status: "ok"},
-				{Label: "API Key", Value: "Configured (redacted)", Status: "ok"},
-			},
+			ListenAddr:           snap.ListenAddr,
+			BaseURL:              snap.BaseURL,
+			AuthMethod:           string(snap.AuthMethod),
+			AdminUsername:        authSvc.AdminUsername(ctx),
+			HasAdminUser:         hasAdmin,
+			LogLevel:             snap.LogLevel,
+			BackupIntervalDays:   backupIntervalDays,
+			BackupRetentionCount: backupRetention,
+			NSFWEnabled:          nsfwEnabled,
 		}
 
 		meta := buildPageMeta(c, authSvc, libSvc, "Settings — General", "settings", "general")
 		return Render(c, http.StatusOK, pages.GeneralSettingsPage(meta, data))
+	}
+}
+
+type validatedGeneralSettings struct {
+	authMethod      domain.AuthMethod
+	updateAdmin     bool
+	adminUsername   string
+	adminPassword   string
+	listenAddr      string
+	baseURL         string
+	logLevel        string
+	updateBackups   bool
+	backupInterval  int
+	backupRetention int
+	nsfwEnabled     bool
+}
+
+func validateGeneralSettingsForm(c echo.Context, authSvc AuthService, libSvc LibraryService) (validatedGeneralSettings, error) {
+	ctx := c.Request().Context()
+	params, _ := c.FormParams()
+	snap := authSvc.BootstrapSnapshot()
+
+	authMethod, err := domain.ParseAuthMethod(c.FormValue("auth_method"))
+	if err != nil {
+		return validatedGeneralSettings{}, err
+	}
+
+	adminUser := strings.TrimSpace(c.FormValue("admin_username"))
+	adminPass := c.FormValue("admin_password")
+	adminConfirm := c.FormValue("admin_password_confirm")
+	updateAdmin, resolvedUser, err := validateGeneralAdminCredentials(ctx, authSvc, authMethod, adminUser, adminPass, adminConfirm)
+	if err != nil {
+		return validatedGeneralSettings{}, err
+	}
+
+	listenAddr := snap.ListenAddr
+	if params.Has("listen_addr") {
+		listenAddr = c.FormValue("listen_addr")
+	}
+	logLevel := strings.ToLower(strings.TrimSpace(c.FormValue("log_level")))
+	if logLevel == "" {
+		logLevel = snap.LogLevel
+	}
+	baseURL := c.FormValue("base_url")
+	if err := authSvc.ValidateBootstrapSettings(listenAddr, baseURL, logLevel, authMethod); err != nil {
+		return validatedGeneralSettings{}, err
+	}
+
+	updateBackups := params.Has("backup_interval_days") || params.Has("backup_retention_count")
+	var backupInterval, backupRetention int
+	if updateBackups {
+		backupInterval, backupRetention, err = parseGeneralBackupFields(ctx, libSvc, c.FormValue("backup_interval_days"), c.FormValue("backup_retention_count"))
+		if err != nil {
+			return validatedGeneralSettings{}, err
+		}
+	}
+
+	return validatedGeneralSettings{
+		authMethod:      authMethod,
+		updateAdmin:     updateAdmin,
+		adminUsername:   resolvedUser,
+		adminPassword:   adminPass,
+		listenAddr:      listenAddr,
+		baseURL:         baseURL,
+		logLevel:        logLevel,
+		updateBackups:   updateBackups,
+		backupInterval:  backupInterval,
+		backupRetention: backupRetention,
+		nsfwEnabled:     c.FormValue("nsfw_enabled") == boolTrue,
+	}, nil
+}
+
+func handleGeneralSettingsPost(cfg *config.Config, logLevelVar *slog.LevelVar, authSvc AuthService, libSvc LibraryService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		v, err := validateGeneralSettingsForm(c, authSvc, libSvc)
+		if err != nil {
+			if errors.Is(err, domain.ErrInvalidInput) {
+				return redirectWithError(c, "/settings/general", err.Error())
+			}
+			return err
+		}
+
+		restartRequired, err := applyValidatedGeneralSettings(c.Request().Context(), cfg, logLevelVar, authSvc, libSvc, v)
+		if err != nil {
+			if errors.Is(err, domain.ErrInvalidInput) {
+				return redirectWithError(c, "/settings/general", err.Error())
+			}
+			return err
+		}
+
+		notice := "General settings saved."
+		if restartRequired {
+			notice = "General settings saved. Restart Chapter City for Host changes to take full effect."
+		}
+		return redirectWithNotice(c, "/settings/general", notice)
+	}
+}
+
+func applyValidatedGeneralSettings(ctx context.Context, cfg *config.Config, logLevelVar *slog.LevelVar, authSvc AuthService, libSvc LibraryService, v validatedGeneralSettings) (bool, error) {
+	if v.updateAdmin {
+		if err := authSvc.UpdateAdminCredentials(ctx, v.adminUsername, v.adminPassword); err != nil {
+			return false, err
+		}
+	}
+	if v.updateBackups {
+		if err := libSvc.UpdateBackupSettings(ctx, v.backupInterval, v.backupRetention); err != nil {
+			return false, err
+		}
+	}
+	if err := libSvc.SetNSFWEnabled(ctx, v.nsfwEnabled); err != nil {
+		return false, err
+	}
+
+	restartRequired, err := authSvc.UpdateBootstrapSettings(v.listenAddr, v.baseURL, v.logLevel, v.authMethod)
+	if err != nil {
+		return false, err
+	}
+	if logLevelVar != nil {
+		logLevelVar.Set(parseLogLevelValue(v.logLevel, cfg))
+	}
+	return restartRequired, nil
+}
+
+func parseLogLevelValue(level string, cfg *config.Config) slog.Level {
+	switch strings.ToLower(strings.TrimSpace(level)) {
+	case "debug":
+		return slog.LevelDebug
+	case "info":
+		return slog.LevelInfo
+	case "warn":
+		return slog.LevelWarn
+	case "error":
+		return slog.LevelError
+	default:
+		if cfg != nil {
+			return cfg.LogLevel()
+		}
+		return slog.LevelInfo
+	}
+}
+
+func validateGeneralAdminCredentials(ctx context.Context, authSvc AuthService, method domain.AuthMethod, username, password, confirm string) (bool, string, error) {
+	if password != "" && password != confirm {
+		return false, "", fmt.Errorf("%w: password confirmation does not match", domain.ErrInvalidInput)
+	}
+	existingUser := authSvc.AdminUsername(ctx)
+	if password == "" && (username == "" || username == existingUser) {
+		return false, "", ensureFormsAdminExists(ctx, authSvc, method)
+	}
+	if username == "" {
+		username = existingUser
+	}
+	if len(username) < 3 || len(username) > 64 {
+		return false, "", fmt.Errorf("%w: username must be 3-64 characters", domain.ErrInvalidInput)
+	}
+	if password != "" && len(password) < 10 {
+		return false, "", fmt.Errorf("%w: password must be at least 10 characters", domain.ErrInvalidInput)
+	}
+	return true, username, nil
+}
+
+func ensureFormsAdminExists(ctx context.Context, authSvc AuthService, method domain.AuthMethod) error {
+	if method != domain.AuthForms {
+		return nil
+	}
+	if hasAdmin, err := authSvc.HasAdminUser(ctx); err == nil && !hasAdmin {
+		return fmt.Errorf("%w: enter an admin username and password before enabling Forms authentication", domain.ErrInvalidInput)
+	}
+	return nil
+}
+
+func parseGeneralBackupFields(ctx context.Context, libSvc LibraryService, rawInterval, rawRetention string) (int, int, error) {
+	curInterval, curRetention, err := libSvc.GetBackupSettings(ctx)
+	if err != nil {
+		return 0, 0, err
+	}
+	intervalDays := curInterval
+	if s := strings.TrimSpace(rawInterval); s != "" {
+		n, convErr := strconv.Atoi(s)
+		if convErr != nil {
+			return 0, 0, fmt.Errorf("%w: backup interval must be a whole number of days", domain.ErrInvalidInput)
+		}
+		intervalDays = n
+	}
+	retention := curRetention
+	if s := strings.TrimSpace(rawRetention); s != "" {
+		n, convErr := strconv.Atoi(s)
+		if convErr != nil {
+			return 0, 0, fmt.Errorf("%w: backup retention must be a whole number", domain.ErrInvalidInput)
+		}
+		retention = n
+	}
+	if intervalDays < 1 || intervalDays > 365 {
+		return 0, 0, fmt.Errorf("%w: backup interval must be between 1 and 365 days", domain.ErrInvalidInput)
+	}
+	if retention < 1 || retention > 365 {
+		return 0, 0, fmt.Errorf("%w: backup retention must be between 1 and 365 backups", domain.ErrInvalidInput)
+	}
+	return intervalDays, retention, nil
+}
+
+func handleGeneralAPIKeyReveal(authSvc AuthService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		c.Response().Header().Set("Cache-Control", "no-store")
+		SetVaryHTMX(c)
+		if c.FormValue("hide") == boolTrue {
+			return Render(c, http.StatusOK, pages.APIKeyFieldFragment("", false))
+		}
+		return Render(c, http.StatusOK, pages.APIKeyFieldFragment(authSvc.APIKey(), true))
+	}
+}
+
+func handleGeneralAPIKeyRegenerate(authSvc AuthService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		c.Response().Header().Set("Cache-Control", "no-store")
+		if _, err := authSvc.RegenerateAPIKey(); err != nil {
+			return redirectWithError(c, "/settings/general", "Failed to regenerate API key.")
+		}
+		return redirectWithNotice(c, "/settings/general", "API key regenerated and saved to config.toml.")
 	}
 }
 
@@ -482,18 +714,33 @@ func handleMediaManagementGet(authSvc AuthService, libSvc LibraryService) echo.H
 
 func handleMediaManagementPost(libSvc LibraryService) echo.HandlerFunc {
 	return func(c echo.Context) error {
-		days, err := strconv.Atoi(strings.TrimSpace(c.FormValue("recycle_bin_cleanup_days")))
+		ctx := c.Request().Context()
+		params, _ := c.FormParams()
+		existing, err := libSvc.GetMediaManagementSettings(ctx)
 		if err != nil {
-			days = 7
-		}
-		imgQual, err := strconv.Atoi(strings.TrimSpace(c.FormValue("cbz_image_quality")))
-		if err != nil {
-			imgQual = 85
+			return err
 		}
 
-		err = libSvc.UpdateMediaManagementSettings(c.Request().Context(), library.MediaManagementSettings{
+		recyclePath := existing.RecycleBinPath
+		if params.Has("recycle_bin_path") {
+			recyclePath = c.FormValue("recycle_bin_path")
+		}
+		days := existing.RecycleBinCleanupDays
+		if params.Has("recycle_bin_cleanup_days") {
+			if n, pErr := strconv.Atoi(strings.TrimSpace(c.FormValue("recycle_bin_cleanup_days"))); pErr == nil {
+				days = n
+			}
+		}
+		imgQual := existing.CBZImageQuality
+		if params.Has("cbz_image_quality") {
+			if n, pErr := strconv.Atoi(strings.TrimSpace(c.FormValue("cbz_image_quality"))); pErr == nil {
+				imgQual = n
+			}
+		}
+
+		err = libSvc.UpdateMediaManagementSettings(ctx, library.MediaManagementSettings{
 			UseHardlinks:           c.FormValue("use_hardlinks") == boolTrue,
-			RecycleBinPath:         c.FormValue("recycle_bin_path"),
+			RecycleBinPath:         recyclePath,
 			RecycleBinCleanupDays:  days,
 			DefaultChapterTemplate: c.FormValue("chapter_template"),
 			DefaultVolumeTemplate:  c.FormValue("volume_template"),

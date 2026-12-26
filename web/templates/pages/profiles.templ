@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/ddervisis/ChapterCity/web/templates/components"
 	"github.com/ddervisis/ChapterCity/web/templates/layouts"
 	"github.com/ddervisis/ChapterCity/web/templates/view"
 )
@@ -11,6 +12,9 @@ import (
 // ProfilesPage renders Settings -> Profiles (Quality Profiles + Release Profiles).
 templ ProfilesPage(meta view.PageMeta, data view.ProfilesPageView) {
 	@layouts.AppShell(meta) {
+		<div class="surface flex flex-wrap items-center gap-2 border-b-2 border-ink bg-paper-soft px-4 py-2 md:px-6" role="toolbar" aria-label="Profile settings actions">
+			@components.SettingsAdvancedToggle(meta.ShowAdvanced, "/settings/profiles")
+		</div>
 		<section class="flex w-full flex-col gap-8 p-4 md:p-6">
 			<div class="surface rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
 				<p class="eyebrow text-ink">Settings</p>
@@ -190,7 +194,7 @@ templ ProfilesPage(meta view.PageMeta, data view.ProfilesPageView) {
 									</form>
 								</div>
 							</article>
-							@releaseProfileFormModal("edit-rp-"+rp.ID, "Edit — "+rp.Name, "/settings/profiles/release/"+rp.ID, rp, true)
+							@releaseProfileFormModal("edit-rp-"+rp.ID, "Edit — "+rp.Name, "/settings/profiles/release/"+rp.ID, rp, true, meta.ShowAdvanced)
 						}
 					</div>
 				} else {
@@ -207,7 +211,7 @@ templ ProfilesPage(meta view.PageMeta, data view.ProfilesPageView) {
 			@releaseProfileFormModal("add-release-profile-dialog", "Add Release Profile", "/settings/profiles/release", view.ReleaseProfileView{
 				PreferProtocol:     "any",
 				PreferredLanguages: []string{"en"},
-			}, false)
+			}, false, meta.ShowAdvanced)
 		</section>
 	}
 }
@@ -236,12 +240,9 @@ templ qualityProfileFormModal(id, title, action string, qp view.QualityProfileVi
 		role="dialog"
 		aria-label={ title }
 	>
-		<div class="flex items-center justify-between gap-2 border-b-2 border-line pb-3">
-			<div>
-				<p class="eyebrow text-ink">Quality Profile</p>
-				<h3 class="font-display text-xl font-black text-ink">{ title }</h3>
-			</div>
-			<button type="button" popovertarget={ id } popovertargetaction="hide" class="cap min-h-8 bg-paper px-3 text-xs text-ink">Close</button>
+		<div class="border-b-2 border-line pb-3">
+			<p class="eyebrow text-ink">Quality Profile</p>
+			<h3 class="font-display text-xl font-black text-ink">{ title }</h3>
 		</div>
 		<form method="post" action={ templ.SafeURL(action) } class="mt-4 flex flex-col gap-4">
 			<div class="grid gap-3 sm:grid-cols-2">
@@ -305,7 +306,7 @@ templ qualityProfileFormModal(id, title, action string, qp view.QualityProfileVi
 	</div>
 }
 
-templ releaseProfileFormModal(id, title, action string, rp view.ReleaseProfileView, isEdit bool) {
+templ releaseProfileFormModal(id, title, action string, rp view.ReleaseProfileView, isEdit, showAdvanced bool) {
 	<div
 		id={ id }
 		popover="auto"
@@ -313,29 +314,33 @@ templ releaseProfileFormModal(id, title, action string, rp view.ReleaseProfileVi
 		role="dialog"
 		aria-label={ title }
 	>
-		<div class="flex items-center justify-between gap-2 border-b-2 border-line pb-3">
-			<div>
-				<p class="eyebrow text-ink">Release Profile</p>
-				<h3 class="font-display text-xl font-black text-ink">{ title }</h3>
-			</div>
-			<button type="button" popovertarget={ id } popovertargetaction="hide" class="cap min-h-8 bg-paper px-3 text-xs text-ink">Close</button>
+		<div class="border-b-2 border-line pb-3">
+			<p class="eyebrow text-ink">Release Profile</p>
+			<h3 class="font-display text-xl font-black text-ink">{ title }</h3>
 		</div>
 		<form method="post" action={ templ.SafeURL(action) } class="mt-4 grid gap-3.5 md:grid-cols-2">
-			<div class="flex flex-col gap-1">
+			<div class={ "flex flex-col gap-1", templ.KV("md:col-span-2", !showAdvanced) }>
 				<label class="font-display text-xs font-extrabold text-ink uppercase" for={ id + "-name" }>Profile Name</label>
 				<input id={ id + "-name" } name="name" type="text" required value={ rp.Name } placeholder="English + French" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
 				<p class="text-[11px] font-semibold text-muted">Name shown when assigning this profile to a root folder or series.</p>
 			</div>
-			<div class="flex flex-col gap-1">
-				<label class="font-display text-xs font-extrabold text-ink uppercase" for={ id + "-proto" }>Preferred Protocol</label>
-				<select id={ id + "-proto" } name="prefer_protocol" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
-					<option value="any" selected?={ rp.PreferProtocol == "" || rp.PreferProtocol == "any" }>Any</option>
-					<option value="torrent" selected?={ rp.PreferProtocol == "torrent" }>Torrent</option>
-					<option value="usenet" selected?={ rp.PreferProtocol == "usenet" }>Usenet</option>
-					<option value="direct" selected?={ rp.PreferProtocol == "direct" }>Direct Scanlator</option>
-				</select>
-				<p class="text-[11px] font-semibold text-muted">Tie-breaker when two releases have the same score.</p>
-			</div>
+			if showAdvanced {
+				<div class="flex flex-col gap-1">
+					<label class="flex items-center gap-2 font-display text-xs font-extrabold text-ink uppercase" for={ id + "-proto" }>
+						<span>Preferred Protocol</span>
+						@components.AdvancedBadge()
+					</label>
+					<select id={ id + "-proto" } name="prefer_protocol" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
+						<option value="any" selected?={ rp.PreferProtocol == "" || rp.PreferProtocol == "any" }>Any</option>
+						<option value="torrent" selected?={ rp.PreferProtocol == "torrent" }>Torrent</option>
+						<option value="usenet" selected?={ rp.PreferProtocol == "usenet" }>Usenet</option>
+						<option value="direct" selected?={ rp.PreferProtocol == "direct" }>Direct Scanlator</option>
+					</select>
+					<p class="text-[11px] font-semibold text-muted">Tie-breaker when two releases have the same score.</p>
+				</div>
+			} else {
+				<input type="hidden" name="prefer_protocol" value={ rp.PreferProtocol }/>
+			}
 			<div class="flex flex-col gap-1">
 				<label class="font-display text-xs font-extrabold text-ink uppercase" for={ id + "-lang" }>Preferred Languages</label>
 				<input id={ id + "-lang" } name="preferred_languages" type="text" value={ strings.Join(rp.PreferredLanguages, ", ") } placeholder="en, ja, fr" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
@@ -346,31 +351,50 @@ templ releaseProfileFormModal(id, title, action string, rp view.ReleaseProfileVi
 				<input id={ id + "-pg" } name="preferred_groups" type="text" value={ strings.Join(rp.PreferredGroups, ", ") } placeholder="GroupA, GroupB" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
 				<p class="text-[11px] font-semibold text-muted">Scanlator groups given a score bonus (comma-separated).</p>
 			</div>
-			<div class="flex flex-col gap-1">
+			<div class={ "flex flex-col gap-1", templ.KV("md:col-span-2", !showAdvanced) }>
 				<label class="font-display text-xs font-extrabold text-ink uppercase" for={ id + "-ig" }>Ignored Groups</label>
 				<input id={ id + "-ig" } name="ignored_groups" type="text" value={ strings.Join(rp.IgnoredGroups, ", ") } placeholder="MTLGroup" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
 				<p class="text-[11px] font-semibold text-muted">Releases from these groups are automatically rejected.</p>
 			</div>
-			<div class="flex flex-col gap-1">
-				<label class="font-display text-xs font-extrabold text-ink uppercase" for={ id + "-mc" }>Must Contain Keywords</label>
-				<input id={ id + "-mc" } name="must_contain" type="text" value={ strings.Join(rp.MustContain, ", ") } placeholder="Digital" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
-				<p class="text-[11px] font-semibold text-muted">Title must include at least one of these terms (comma-separated).</p>
-			</div>
-			<div class="flex flex-col gap-1 md:col-span-2">
-				<label class="font-display text-xs font-extrabold text-ink uppercase" for={ id + "-mnc" }>Must Not Contain Keywords</label>
-				<input id={ id + "-mnc" } name="must_not_contain" type="text" value={ strings.Join(rp.MustNotContain, ", ") } placeholder="watermarked, lowres" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
-				<p class="text-[11px] font-semibold text-muted">Reject releases whose title includes any of these terms (comma-separated).</p>
-			</div>
-			<div class="flex flex-col gap-1">
-				<label class="font-display text-xs font-extrabold text-ink uppercase" for={ id + "-min" }>Minimum Release Size (MiB)</label>
-				<input id={ id + "-min" } name="min_size_mb" type="number" min="0" value={ fmt.Sprintf("%d", rp.MinSizeMB) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
-				<p class="text-[11px] font-semibold text-muted">0 = no minimum size.</p>
-			</div>
-			<div class="flex flex-col gap-1">
-				<label class="font-display text-xs font-extrabold text-ink uppercase" for={ id + "-max" }>Maximum Release Size (MiB)</label>
-				<input id={ id + "-max" } name="max_size_mb" type="number" min="0" value={ fmt.Sprintf("%d", rp.MaxSizeMB) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
-				<p class="text-[11px] font-semibold text-muted">0 = unlimited.</p>
-			</div>
+			if showAdvanced {
+				<div class="flex flex-col gap-1">
+					<label class="flex items-center gap-2 font-display text-xs font-extrabold text-ink uppercase" for={ id + "-mc" }>
+						<span>Must Contain Keywords</span>
+						@components.AdvancedBadge()
+					</label>
+					<input id={ id + "-mc" } name="must_contain" type="text" value={ strings.Join(rp.MustContain, ", ") } placeholder="Digital" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
+					<p class="text-[11px] font-semibold text-muted">Title must include at least one of these terms (comma-separated).</p>
+				</div>
+				<div class="flex flex-col gap-1 md:col-span-2">
+					<label class="flex items-center gap-2 font-display text-xs font-extrabold text-ink uppercase" for={ id + "-mnc" }>
+						<span>Must Not Contain Keywords</span>
+						@components.AdvancedBadge()
+					</label>
+					<input id={ id + "-mnc" } name="must_not_contain" type="text" value={ strings.Join(rp.MustNotContain, ", ") } placeholder="watermarked, lowres" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
+					<p class="text-[11px] font-semibold text-muted">Reject releases whose title includes any of these terms (comma-separated).</p>
+				</div>
+				<div class="flex flex-col gap-1">
+					<label class="flex items-center gap-2 font-display text-xs font-extrabold text-ink uppercase" for={ id + "-min" }>
+						<span>Minimum Release Size (MiB)</span>
+						@components.AdvancedBadge()
+					</label>
+					<input id={ id + "-min" } name="min_size_mb" type="number" min="0" value={ fmt.Sprintf("%d", rp.MinSizeMB) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
+					<p class="text-[11px] font-semibold text-muted">0 = no minimum size.</p>
+				</div>
+				<div class="flex flex-col gap-1">
+					<label class="flex items-center gap-2 font-display text-xs font-extrabold text-ink uppercase" for={ id + "-max" }>
+						<span>Maximum Release Size (MiB)</span>
+						@components.AdvancedBadge()
+					</label>
+					<input id={ id + "-max" } name="max_size_mb" type="number" min="0" value={ fmt.Sprintf("%d", rp.MaxSizeMB) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
+					<p class="text-[11px] font-semibold text-muted">0 = unlimited.</p>
+				</div>
+			} else {
+				<input type="hidden" name="must_contain" value={ strings.Join(rp.MustContain, ", ") }/>
+				<input type="hidden" name="must_not_contain" value={ strings.Join(rp.MustNotContain, ", ") }/>
+				<input type="hidden" name="min_size_mb" value={ fmt.Sprintf("%d", rp.MinSizeMB) }/>
+				<input type="hidden" name="max_size_mb" value={ fmt.Sprintf("%d", rp.MaxSizeMB) }/>
+			}
 			<div class="flex items-center justify-end gap-2 border-t-2 border-line pt-4 md:col-span-2">
 				<button type="button" popovertarget={ id } popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
 				<button type="submit" class="cap min-h-9 bg-leaf px-5 text-xs text-ink">

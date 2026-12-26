@@ -221,12 +221,9 @@ templ connectionModal(id, title, action string, cn view.ConnectionRowView, isEdi
 		role="dialog"
 		aria-label={ title }
 	>
-		<div class="flex items-center justify-between gap-2 border-b-2 border-line pb-3">
-			<div>
-				<p class="eyebrow text-ink">{ connectionKindEyebrow(cn.Kind) }</p>
-				<h2 class="font-display text-xl font-black text-ink">{ title }</h2>
-			</div>
-			<button type="button" popovertarget={ closeAllTarget(id, backTarget) } popovertargetaction="hide" class="cap min-h-8 bg-paper px-3 text-xs text-ink">Close</button>
+		<div class="border-b-2 border-line pb-3">
+			<p class="eyebrow text-ink">{ connectionKindEyebrow(cn.Kind) }</p>
+			<h2 class="font-display text-xl font-black text-ink">{ title }</h2>
 		</div>
 		<form method="post" action={ templ.SafeURL(action) } class="mt-4 flex flex-col gap-3.5">
 			<input type="hidden" name="kind" value={ cn.Kind }/>

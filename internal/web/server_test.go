@@ -1090,6 +1090,7 @@ func TestM3TasksIndexersYAMLAndInteractiveSearch(t *testing.T) {
 	if testDefRec.Code != http.StatusOK || !strings.Contains(testDefRec.Body.String(), "2 page(s) extracted") {
 		t.Fatalf("POST /definitions/test-direct/test = %d, body=%s", testDefRec.Code, testDefRec.Body.String())
 	}
+	assertGETContains(t, srv, "/settings/indexers/definitions/test-direct/test/reset", "Run Live Test", "Enter a search query")
 
 	addIdxRec := postSameOriginForm(t, srv, "/settings/indexers", url.Values{
 		testFormName:                {"Test Direct"},
@@ -1299,7 +1300,7 @@ func TestM6APIV1OpenAPISystemStatusBackupAndLogs(t *testing.T) {
 	assertGETContains(t, srv, "/system/status", "Status &amp; Health", "Disk Space", "API Docs")
 	assertGETContains(t, srv, "/system/backup", "Backups", "Backup Now")
 	assertGETContains(t, srv, "/system/logs", "Logs", "Download Log")
-	assertGETContains(t, srv, "/api/v1/docs", "OpenAPI 3.0.3", "/api/v1/openapi.json")
+	assertGETContains(t, srv, "/api/v1/docs", "OpenAPI 3.0.3", "/api/v1/openapi.json", "root_folder_id", "delete_files", "release_title")
 
 	// Trigger on-demand VACUUM INTO backup via Web UI.
 	bkRec := postSameOriginForm(t, srv, "/system/backup/now", url.Values{})
@@ -1326,7 +1327,7 @@ func TestM6APIV1OpenAPISystemStatusBackupAndLogs(t *testing.T) {
 	}
 
 	// Browser Download openapi.json link works under UI auth while query-string apikey is still rejected.
-	assertGETContains(t, srv, "/api/v1/openapi.json", `"openapi":"3.0.3"`, `"ErrorResponse"`)
+	assertGETContains(t, srv, "/api/v1/openapi.json", `"openapi":"3.0.3"`, `"ApiResponseError"`, `"ApiSystemStatusBody"`)
 	qRec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(qRec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/openapi.json?apikey=leak", nil))
 	if qRec.Code != http.StatusUnauthorized {
@@ -1334,14 +1335,79 @@ func TestM6APIV1OpenAPISystemStatusBackupAndLogs(t *testing.T) {
 	}
 
 	apiGET("/api/v1/openapi.json", http.StatusOK, `"openapi":"3.0.3"`, `"ApiKeyAuth"`, `"/api/v1/series"`)
-	apiGET("/api/v1/series/not-a-uuid", http.StatusNotFound, `"code":"not_found"`, `"message"`)
+	apiGET("/api/v1/series/not-a-uuid", http.StatusNotFound, `"code":"not_found"`, `"message"`, `"request_id"`)
 	apiGET("/api/v1/system/status", http.StatusOK, `"app":"Chapter City"`, `"db_size_bytes"`)
 	apiGET("/api/v1/system/health", http.StatusOK, `"issues"`)
 	apiGET("/api/v1/system/backups", http.StatusOK, `"chaptercity_backup_`)
-	apiGET("/api/v1/libraries", http.StatusOK, `"libraries"`)
+	apiGET("/api/v1/root-folders", http.StatusOK, `"root_folders"`)
 	apiGET("/api/v1/series", http.StatusOK, `"series"`)
 	apiGET("/api/v1/queue", http.StatusOK, `"queue"`)
 	apiGET("/api/v1/history", http.StatusOK, `"history"`)
 	apiGET("/api/v1/wanted/missing", http.StatusOK, `"items"`)
 	apiGET("/api/v1/tasks", http.StatusOK, `"scheduled"`)
+
+	assertGeneralAPIKeyUI(t, srv, cfg)
+	apiGET("/api/v1/system/status", http.StatusOK, `"app":"Chapter City"`)
+}
+
+func assertGeneralAPIKeyUI(t *testing.T, srv *web.Server, cfg *config.Config) {
+	t.Helper()
+	ctx := t.Context()
+
+	genRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(genRec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/settings/general", nil))
+	if genRec.Code != http.StatusOK || strings.Contains(genRec.Body.String(), cfg.Auth.APIKey) {
+		t.Fatalf("GET /settings/general leaked API key or failed: %d", genRec.Code)
+	}
+	revRec := postSameOriginForm(t, srv, "/settings/general/api-key/reveal", url.Values{})
+	if revRec.Code != http.StatusOK || revRec.Header().Get("Cache-Control") != "no-store" || !strings.Contains(revRec.Body.String(), cfg.Auth.APIKey) {
+		t.Fatalf("POST /settings/general/api-key/reveal = %d (cc=%q)", revRec.Code, revRec.Header().Get("Cache-Control"))
+	}
+	hideRec := postSameOriginForm(t, srv, "/settings/general/api-key/reveal", url.Values{"hide": {"true"}})
+	if hideRec.Code != http.StatusOK || strings.Contains(hideRec.Body.String(), cfg.Auth.APIKey) {
+		t.Fatalf("POST /settings/general/api-key/reveal(hide=true) = %d", hideRec.Code)
+	}
+	oldKey := cfg.Auth.APIKey
+	rotRec := postSameOriginForm(t, srv, "/settings/general/api-key/regenerate", url.Values{})
+	if rotRec.Code != http.StatusSeeOther || cfg.Auth.APIKey == oldKey {
+		t.Fatalf("POST /settings/general/api-key/regenerate = %d, key unchanged=%t", rotRec.Code, cfg.Auth.APIKey == oldKey)
+	}
+
+	assertGeneralAdvancedAndSave(t, srv, cfg)
+}
+
+func assertGeneralAdvancedAndSave(t *testing.T, srv *web.Server, cfg *config.Config) {
+	t.Helper()
+	ctx := t.Context()
+
+	// Show/Hide Advanced cookie toggles advanced fields on Settings -> General.
+	advRec := postSameOriginForm(t, srv, "/preferences/advanced", url.Values{
+		"show_advanced": {"1"},
+		"return_to":     {"/settings/general"},
+	})
+	if advRec.Code != http.StatusSeeOther || advRec.Header().Get("Location") != "/settings/general" {
+		t.Fatalf("POST /preferences/advanced = %d (%q)", advRec.Code, advRec.Header().Get("Location"))
+	}
+	advReq := httptest.NewRequestWithContext(ctx, http.MethodGet, "/settings/general", nil)
+	for _, ck := range advRec.Result().Cookies() {
+		advReq.AddCookie(ck)
+	}
+	advGet := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(advGet, advReq)
+	if advGet.Code != http.StatusOK || !strings.Contains(advGet.Body.String(), "Hide Advanced") || !strings.Contains(advGet.Body.String(), "backup_interval_days") {
+		t.Fatalf("GET /settings/general with Show Advanced = %d, missing advanced sections", advGet.Code)
+	}
+
+	// Save General settings (Application URL, Log Level, Backups, Content Policy).
+	saveRec := postSameOriginForm(t, srv, "/settings/general", url.Values{
+		"auth_method":            {"none"},
+		"base_url":               {"https://manga.example.test"},
+		"log_level":              {"debug"},
+		"backup_interval_days":   {"14"},
+		"backup_retention_count": {"15"},
+		"nsfw_enabled":           {"true"},
+	})
+	if saveRec.Code != http.StatusSeeOther || cfg.Server.BaseURL != "https://manga.example.test" || cfg.Logging.Level != "debug" {
+		t.Fatalf("POST /settings/general = %d (baseURL=%q, logLevel=%q)", saveRec.Code, cfg.Server.BaseURL, cfg.Logging.Level)
+	}
 }

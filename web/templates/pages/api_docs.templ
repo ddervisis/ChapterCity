@@ -1,11 +1,13 @@
 package pages
 
 import (
+	"fmt"
+
 	"github.com/ddervisis/ChapterCity/web/templates/layouts"
 	"github.com/ddervisis/ChapterCity/web/templates/view"
 )
 
-// APIDocsPage renders the self-hosted, zero-CDN OpenAPI 3.0.3 reference page at /api/v1/docs.
+// APIDocsPage renders the self-hosted, zero-JS OpenAPI 3.0.3 reference page at /api/v1/docs.
 templ APIDocsPage(meta view.PageMeta, data view.APIDocsPageView) {
 	@layouts.AppShell(meta) {
 		<section class="flex w-full flex-col gap-6 p-4 md:p-6">
@@ -28,25 +30,118 @@ templ APIDocsPage(meta view.PageMeta, data view.APIDocsPageView) {
 			for _, grp := range data.Groups {
 				<section class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
 					<h2 class="border-b-2 border-line pb-3 font-display text-xl font-black text-ink">{ grp.Tag }</h2>
-					<div class="mt-4 overflow-x-auto rounded-xl border-2 border-ink bg-paper">
-						<table class="w-full border-collapse text-left text-xs">
-							<thead>
-								<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
-									<th class="w-24 px-3.5 py-2.5">Method</th>
-									<th class="px-3 py-2.5">Endpoint</th>
-									<th class="px-3.5 py-2.5">Description</th>
-								</tr>
-							</thead>
-							<tbody class="divide-y divide-line">
-								for _, ep := range grp.Endpoints {
-									<tr>
-										<td class="px-3.5 py-2.5"><span class={ apiMethodBadgeClass(ep.Method) }>{ ep.Method }</span></td>
-										<td class="px-3 py-2.5 font-mono text-[11px] font-bold text-ink">{ ep.Path }</td>
-										<td class="px-3.5 py-2.5 font-semibold text-ink-soft">{ ep.Summary }</td>
-									</tr>
-								}
-							</tbody>
-						</table>
+					<div class="mt-4 divide-y divide-line overflow-hidden rounded-xl border-2 border-ink bg-paper">
+						for _, ep := range grp.Endpoints {
+							<details class="group">
+								<summary class="flex cursor-pointer list-none flex-wrap items-center gap-3 px-4 py-3 text-xs transition-colors select-none hover:bg-paper-soft">
+									<span class="w-16 shrink-0"><span class={ apiMethodBadgeClass(ep.Method) }>{ ep.Method }</span></span>
+									<code class="min-w-52 font-mono text-[11px] font-bold text-ink">{ ep.Path }</code>
+									<span class="flex-1 font-semibold text-ink-soft">{ ep.Summary }</span>
+									<span class="inline-flex items-center gap-1.5 whitespace-nowrap">
+										if len(ep.Params) > 0 {
+											<span class="chip tabular-nums">{ fmt.Sprintf("%d param(s)", len(ep.Params)) }</span>
+										}
+										if len(ep.BodyFields) > 0 {
+											<span class="chip">JSON body</span>
+										}
+										<span class="chip font-mono tabular-nums">{ ep.StatusCode }</span>
+										<svg class="size-3.5 shrink-0 text-muted transition-transform group-open:rotate-180" aria-hidden="true">
+											<use href="/static/icons.svg#chevron-down"></use>
+										</svg>
+									</span>
+								</summary>
+								<div class="flex flex-col gap-4 border-t border-line bg-paper-soft px-4 py-3.5 text-xs">
+									if len(ep.Params) > 0 {
+										<div>
+											<p class="mb-2 font-display text-[11px] font-black text-muted uppercase">Parameters</p>
+											<div class="overflow-x-auto rounded-lg border border-line bg-paper">
+												<table class="w-full border-collapse text-left text-xs">
+													<thead>
+														<tr class="border-b border-line bg-paper-deep font-display text-[10px] font-black text-ink uppercase">
+															<th class="px-3 py-1.5">Name</th>
+															<th class="px-3 py-1.5">In</th>
+															<th class="px-3 py-1.5">Type</th>
+															<th class="px-3 py-1.5">Description</th>
+														</tr>
+													</thead>
+													<tbody class="divide-y divide-line">
+														for _, p := range ep.Params {
+															<tr>
+																<td class="px-3 py-1.5 font-mono text-[11px] font-bold whitespace-nowrap text-ink">
+																	{ p.Name }
+																	if p.Required {
+																		<span class="ml-1 text-[10px] font-black text-danger">*</span>
+																	}
+																</td>
+																<td class="px-3 py-1.5 whitespace-nowrap"><span class="chip uppercase">{ p.In }</span></td>
+																<td class="px-3 py-1.5 font-mono text-[11px] font-semibold whitespace-nowrap text-muted">
+																	{ p.Type }
+																	if p.Default != "" {
+																		<span class="ml-1 text-[10px]">(default: { p.Default })</span>
+																	}
+																</td>
+																<td class="px-3 py-1.5 font-semibold text-ink-soft">{ p.Description }</td>
+															</tr>
+														}
+													</tbody>
+												</table>
+											</div>
+										</div>
+									}
+									if len(ep.BodyFields) > 0 {
+										<div>
+											<p class="mb-2 font-display text-[11px] font-black text-muted uppercase">Request Body (application/json)</p>
+											<div class="overflow-x-auto rounded-lg border border-line bg-paper">
+												<table class="w-full border-collapse text-left text-xs">
+													<thead>
+														<tr class="border-b border-line bg-paper-deep font-display text-[10px] font-black text-ink uppercase">
+															<th class="px-3 py-1.5">Field</th>
+															<th class="px-3 py-1.5">Type</th>
+															<th class="px-3 py-1.5">Description</th>
+														</tr>
+													</thead>
+													<tbody class="divide-y divide-line">
+														for _, f := range ep.BodyFields {
+															<tr>
+																<td class="px-3 py-1.5 font-mono text-[11px] font-bold whitespace-nowrap text-ink">
+																	{ f.Name }
+																	if f.Required {
+																		<span class="ml-1 text-[10px] font-black text-danger">*</span>
+																	}
+																</td>
+																<td class="px-3 py-1.5 font-mono text-[11px] font-semibold whitespace-nowrap text-muted">{ f.Type }</td>
+																<td class="px-3 py-1.5 font-semibold text-ink-soft">
+																	if f.Description != "" {
+																		{ f.Description }
+																	} else if f.Required {
+																		Required
+																	} else {
+																		Optional
+																	}
+																</td>
+															</tr>
+														}
+													</tbody>
+												</table>
+											</div>
+										</div>
+									}
+									if len(ep.Responses) > 0 {
+										<div>
+											<p class="mb-2 font-display text-[11px] font-black text-muted uppercase">Responses</p>
+											<div class="flex flex-wrap gap-2">
+												for _, r := range ep.Responses {
+													<span class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-paper px-2.5 py-1 text-[11px] font-semibold text-ink">
+														<code class="font-mono font-black">{ r.Code }</code>
+														<span class="text-ink-soft">{ r.Description }</span>
+													</span>
+												}
+											</div>
+										</div>
+									}
+								</div>
+							</details>
+						}
 					</div>
 				</section>
 			}

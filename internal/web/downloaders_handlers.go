@@ -54,7 +54,9 @@ func handleDownloadClientsGet(authSvc AuthService, libSvc LibraryService, acq Ac
 		}
 
 		meta := buildPageMeta(c, authSvc, libSvc, "Settings — Download Clients", "settings", "downloaders")
-		return Render(c, http.StatusOK, pages.DownloadClientsPage(meta, view.DownloadClientsPageView{Clients: items}))
+		return Render(c, http.StatusOK, pages.DownloadClientsPage(meta, view.DownloadClientsPageView{
+			Clients: items,
+		}))
 	}
 }
 

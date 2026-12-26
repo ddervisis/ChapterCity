@@ -226,7 +226,6 @@ func badgeIDAttrs(withIDs bool, id string) templ.Attributes {
 
 templ sidebarNav(meta view.PageMeta, withIDs bool) {
 	<nav class="flex flex-1 flex-col gap-1 p-3 pb-28" aria-label="Primary">
-		<p class="eyebrow px-3 pt-1 pb-1.5">Console</p>
 		<div>
 			<a href="/" class={ navLinkClass(meta.ActiveNav == "series" || meta.ActiveNav == "add") } if meta.ActiveNav == "series" { aria-current="page" }>
 				<span class="inline-flex items-center gap-2.5">

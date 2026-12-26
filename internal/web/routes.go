@@ -34,16 +34,18 @@ const (
 
 // Server wraps the Echo HTTP server and its lifecycle hooks.
 type Server struct {
-	cfg     *config.Config
-	echo    *echo.Echo
-	httpSrv *http.Server
-	logger  *slog.Logger
+	cfg      *config.Config
+	echo     *echo.Echo
+	httpSrv  *http.Server
+	logger   *slog.Logger
+	bgCancel context.CancelFunc
 }
 
 // ServerDeps bundles all dependencies injected into the Echo HTTP server.
 type ServerDeps struct {
 	Config      *config.Config
 	Logger      *slog.Logger
+	LogLevelVar *slog.LevelVar
 	Auth        AuthService
 	Health      HealthChecker
 	Library     LibraryService
@@ -110,12 +112,16 @@ func NewServer(deps ServerDeps) *Server {
 	// Public Web UI routes (CSRF-protected; theme + auth forms).
 	publicWeb := e.Group("", csrfMiddleware(cfg))
 	publicWeb.POST("/preferences/theme", handleSetTheme(cfg))
+	publicWeb.POST("/preferences/advanced", handleSetShowAdvanced(cfg))
 	publicWeb.POST("/preferences/table", handleTablePrefsPost(cfg))
 	publicWeb.GET("/login", handleLoginGet(authSvc))
 	publicWeb.POST("/login", handleLoginPost(cfg, authSvc))
 	publicWeb.POST("/logout", handleLogoutPost(cfg, authSvc))
 	publicWeb.GET("/setup", handleSetupGet(authSvc))
 	publicWeb.POST("/setup", handleSetupPost(cfg, authSvc))
+
+	// Versioned JSON API (/api/v1/*) via Huma v2 — strict header-only X-Api-Key auth + auto-generated OpenAPI 3.0.3.
+	api := registerAPIV1(e, authSvc, libSvc, tasks, acq, sysSvc)
 
 	// Protected Web UI routes (Servarr .app-shell console).
 	ui := e.Group("", csrfMiddleware(cfg), webAuthMiddleware(authSvc), func(next echo.HandlerFunc) echo.HandlerFunc {
@@ -126,19 +132,17 @@ func NewServer(deps ServerDeps) *Server {
 			return next(c)
 		}
 	})
+	scraperTests := newScraperTestTracker()
+
 	ui.GET("/ui/toast/clear", func(c echo.Context) error {
 		return c.HTML(http.StatusOK, "")
 	})
 	ui.GET("/media/covers/:key", handleCoverServe(covers))
-	ui.GET("/api/v1/docs", handleAPIDocsPage(authSvc, libSvc))
-	registerShellRoutes(ui, cfg, authSvc, libSvc, tasks, acq, notifySvc, sysSvc)
+	ui.GET("/api/v1/docs", handleAPIDocsPage(authSvc, libSvc, api))
+	registerShellRoutes(ui, cfg, deps.LogLevelVar, authSvc, libSvc, tasks, acq, notifySvc, sysSvc, scraperTests)
 
 	// OpenAPI 3.0.3 JSON spec accepts either header-only X-Api-Key or an authenticated Web UI session.
-	e.GET("/api/v1/openapi.json", handleOpenAPISpec(), openAPIAuthMiddleware(authSvc))
-
-	// Versioned JSON API (/api/v1/*) — strict header-only X-Api-Key auth.
-	apiV1 := e.Group("/api/v1", apiKeyMiddleware(authSvc))
-	registerAPIV1Routes(apiV1, authSvc, libSvc, tasks, acq, sysSvc)
+	e.GET("/api/v1/openapi.json", handleOpenAPISpec(api), openAPIAuthMiddleware(authSvc))
 
 	// OPDS v1.2 feed (/opds/*) — accepts X-Api-Key header or HTTP Basic auth.
 	opds := e.Group("/opds", opdsAuthMiddleware(authSvc))
@@ -164,10 +168,11 @@ func NewServer(deps ServerDeps) *Server {
 	}
 
 	return &Server{
-		cfg:     cfg,
-		echo:    e,
-		httpSrv: httpSrv,
-		logger:  logger,
+		cfg:      cfg,
+		echo:     e,
+		httpSrv:  httpSrv,
+		logger:   logger,
+		bgCancel: scraperTests.stopAll,
 	}
 }
 
@@ -189,12 +194,15 @@ func (s *Server) Start() error {
 
 // Shutdown implements do.ShutdownerWithContextAndError for graceful HTTP draining.
 func (s *Server) Shutdown(ctx context.Context) error {
+	if s.bgCancel != nil {
+		s.bgCancel()
+	}
 	return s.httpSrv.Shutdown(ctx)
 }
 
-func registerShellRoutes(g *echo.Group, cfg *config.Config, authSvc AuthService, libSvc LibraryService, tasks TaskQueueService, acq AcquisitionService, notifySvc NotifyService, sysSvc SystemOpsService) {
+func registerShellRoutes(g *echo.Group, cfg *config.Config, logLevelVar *slog.LevelVar, authSvc AuthService, libSvc LibraryService, tasks TaskQueueService, acq AcquisitionService, notifySvc NotifyService, sysSvc SystemOpsService, scraperTests *scraperTestTracker) {
 	registerConsoleRoutes(g, authSvc, libSvc, tasks, acq)
-	registerSettingsRoutes(g, cfg, authSvc, libSvc, acq, notifySvc)
+	registerSettingsRoutes(g, cfg, logLevelVar, authSvc, libSvc, acq, notifySvc, scraperTests)
 	registerSystemRoutes(g, authSvc, libSvc, tasks, sysSvc)
 }
 
@@ -239,7 +247,7 @@ func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibrarySer
 	g.GET("/calendar", handleCalendarGet(authSvc, libSvc))
 }
 
-func registerSettingsRoutes(g *echo.Group, cfg *config.Config, authSvc AuthService, libSvc LibraryService, acq AcquisitionService, notifySvc NotifyService) {
+func registerSettingsRoutes(g *echo.Group, cfg *config.Config, logLevelVar *slog.LevelVar, authSvc AuthService, libSvc LibraryService, acq AcquisitionService, notifySvc NotifyService, scraperTests *scraperTestTracker) {
 	g.GET("/settings", handleSettingsIndexGet(authSvc, libSvc))
 	g.POST("/settings/root-folders", handleLibrariesCreate(libSvc))
 	g.POST("/settings/root-folders/:id", handleLibrariesUpdate(libSvc))
@@ -269,7 +277,9 @@ func registerSettingsRoutes(g *echo.Group, cfg *config.Config, authSvc AuthServi
 	g.POST("/settings/indexers/:id/test", handleIndexersTest(acq))
 	g.POST("/settings/indexers/definitions", handleYAMLDefinitionSave(acq))
 	g.POST("/settings/indexers/definitions/:id/delete", handleYAMLDefinitionDelete(acq))
-	g.POST("/settings/indexers/definitions/:id/test", handleYAMLDefinitionTest(acq))
+	g.GET("/settings/indexers/definitions/:id/test/reset", handleYAMLDefinitionTestReset())
+	g.POST("/settings/indexers/definitions/:id/test", handleYAMLDefinitionTest(acq, scraperTests))
+	g.GET("/settings/indexers/definitions/:id/test/:runID", handleYAMLDefinitionTestPoll(scraperTests))
 
 	g.GET("/settings/downloaders", handleDownloadClientsGet(authSvc, libSvc, acq))
 	g.POST("/settings/downloaders", handleDownloadClientsCreate(acq))
@@ -278,7 +288,10 @@ func registerSettingsRoutes(g *echo.Group, cfg *config.Config, authSvc AuthServi
 	g.POST("/settings/downloaders/:id/test", handleDownloadClientsTest(acq))
 
 	g.GET("/settings/general", handleGeneralSettingsGet(cfg, authSvc, libSvc))
+	g.POST("/settings/general", handleGeneralSettingsPost(cfg, logLevelVar, authSvc, libSvc))
 	g.POST("/settings/general/nsfw", handleGeneralNSFWPost(libSvc))
+	g.POST("/settings/general/api-key/reveal", handleGeneralAPIKeyReveal(authSvc))
+	g.POST("/settings/general/api-key/regenerate", handleGeneralAPIKeyRegenerate(authSvc))
 
 	g.GET("/settings/connections", handleConnectionsGet(authSvc, libSvc, notifySvc))
 	g.POST("/settings/connections", handleConnectionsCreate(notifySvc))
@@ -330,6 +343,7 @@ func buildPageMeta(c echo.Context, authSvc AuthService, libSvc LibraryService, t
 		ActiveNav:             activeNav,
 		ActiveSubNav:          activeSub,
 		ThemeChoice:           ReadThemeChoice(c.Request()),
+		ShowAdvanced:          ReadShowAdvanced(c.Request()),
 		CurrentPath:           c.Request().URL.RequestURI(),
 		Username:              currentUsername(c),
 		AuthMethod:            authSvc.Method(),
@@ -355,6 +369,8 @@ func filterNoisyAccessLogs(c echo.Context) bool {
 	p := c.Request().URL.Path
 	switch {
 	case p == "/healthz", p == "/readyz", p == "/system/logs", strings.HasSuffix(p, "/chapters-poll"):
+		return false
+	case IsHTMXPartial(c.Request()) && strings.HasPrefix(p, "/settings/indexers/definitions/") && strings.Contains(p, "/test/"):
 		return false
 	case IsHTMXPartial(c.Request()) && (p == "/activity/queue" || p == "/system/tasks"):
 		return false

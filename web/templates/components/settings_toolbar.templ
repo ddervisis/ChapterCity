@@ -1,0 +1,26 @@
+package components
+
+// SettingsAdvancedToggle renders the Servarr-style Show/Hide Advanced toolbar button backed by cookie state.
+templ SettingsAdvancedToggle(showAdvanced bool, returnTo string) {
+	<form method="post" action="/preferences/advanced" class="inline-flex">
+		<input type="hidden" name="return_to" value={ returnTo }/>
+		if showAdvanced {
+			<input type="hidden" name="show_advanced" value="0"/>
+			<button type="submit" class="cap flex min-h-12 min-w-24 flex-col items-center justify-center gap-1 bg-butter px-3 py-1.5 text-[11px] leading-none text-ink" aria-pressed="true">
+				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
+				<span>Hide Advanced</span>
+			</button>
+		} else {
+			<input type="hidden" name="show_advanced" value="1"/>
+			<button type="submit" class="cap flex min-h-12 min-w-24 flex-col items-center justify-center gap-1 bg-paper px-3 py-1.5 text-[11px] leading-none text-ink hover:bg-powder-soft" aria-pressed="false">
+				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
+				<span>Show Advanced</span>
+			</button>
+		}
+	</form>
+}
+
+// AdvancedBadge marks an advanced-only setting field or section header.
+templ AdvancedBadge() {
+	<span class="rounded-full border border-ink bg-butter-soft px-2 py-0.5 font-display text-[10px] font-black text-ink uppercase">Advanced</span>
+}

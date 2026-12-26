@@ -17,6 +17,7 @@ type PageMeta struct {
 	ActiveNav             string // "series", "add", "wanted", "activity", "calendar", "settings", "system"
 	ActiveSubNav          string // optional sub-section highlight
 	ThemeChoice           domain.ThemeChoice
+	ShowAdvanced          bool
 	CurrentPath           string
 	Username              string
 	AuthMethod            domain.AuthMethod
@@ -52,8 +53,15 @@ type AuthFormView struct {
 
 // GeneralSettingsView backs Settings -> General.
 type GeneralSettingsView struct {
-	Checks      []StatusCheck
-	NSFWEnabled bool
+	ListenAddr           string
+	BaseURL              string
+	AuthMethod           string
+	AdminUsername        string
+	HasAdminUser         bool
+	LogLevel             string
+	BackupIntervalDays   int
+	BackupRetentionCount int
+	NSFWEnabled          bool
 }
 
 // SelectOption is a reusable ID/Label option for HTML <select> controls.
@@ -494,6 +502,9 @@ type YAMLDefinitionView struct {
 type ScraperTestView struct {
 	DefinitionID   string
 	DefinitionName string
+	RunID          string
+	Running        bool
+	StatusText     string
 	Query          string
 	SeriesHits     []string
 	SampleChapters []string
@@ -788,11 +799,39 @@ type SystemLogsPageView struct {
 	Entries     []LogRowView
 }
 
+// APIParamView describes one path or query parameter auto-extracted from OpenAPI.
+type APIParamView struct {
+	Name        string
+	In          string // "path" | "query"
+	Type        string
+	Required    bool
+	Default     string
+	Description string
+}
+
+// APIBodyFieldView describes one JSON request body property auto-extracted from OpenAPI.
+type APIBodyFieldView struct {
+	Name        string
+	Type        string
+	Required    bool
+	Description string
+}
+
+// APIResponseView describes one HTTP status code and description auto-extracted from OpenAPI.
+type APIResponseView struct {
+	Code        string
+	Description string
+}
+
 // APIEndpointView describes one /api/v1 endpoint on /api/v1/docs.
 type APIEndpointView struct {
-	Method  string
-	Path    string
-	Summary string
+	Method     string
+	Path       string
+	Summary    string
+	StatusCode string
+	Params     []APIParamView
+	BodyFields []APIBodyFieldView
+	Responses  []APIResponseView
 }
 
 // APIEndpointGroupView groups /api/v1 endpoints by tag on /api/v1/docs.

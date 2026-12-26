@@ -14,11 +14,15 @@ import (
 	"github.com/ddervisis/ChapterCity/web/templates/view"
 )
 
-type apiErrorResponse struct {
+type apiResponseError struct {
+	status    int
 	Code      string `json:"code"`
 	Message   string `json:"message"`
 	RequestID string `json:"request_id,omitempty"`
 }
+
+func (e *apiResponseError) Error() string  { return e.Message }
+func (e *apiResponseError) GetStatus() int { return e.status }
 
 func newHTTPErrorHandler(logger *slog.Logger) echo.HTTPErrorHandler {
 	return func(err error, c echo.Context) {
@@ -41,7 +45,7 @@ func newHTTPErrorHandler(logger *slog.Logger) echo.HTTPErrorHandler {
 		path := c.Request().URL.Path
 
 		if strings.HasPrefix(path, "/api/") {
-			_ = c.JSON(status, apiErrorResponse{
+			_ = c.JSON(status, apiResponseError{
 				Code:      code,
 				Message:   message,
 				RequestID: reqID,

@@ -14,6 +14,7 @@ import (
 	"github.com/labstack/echo/v4"
 
 	"github.com/ddervisis/ChapterCity/internal/acquisition"
+	"github.com/ddervisis/ChapterCity/internal/auth"
 	"github.com/ddervisis/ChapterCity/internal/config"
 	"github.com/ddervisis/ChapterCity/internal/domain"
 	"github.com/ddervisis/ChapterCity/internal/ent"
@@ -36,11 +37,18 @@ const (
 type AuthService interface {
 	Method() domain.AuthMethod
 	HasAdminUser(ctx context.Context) (bool, error)
+	AdminUsername(ctx context.Context) string
+	BootstrapSnapshot() auth.BootstrapSnapshot
+	ValidateBootstrapSettings(addr, baseURL, logLevel string, authMethod domain.AuthMethod) error
 	SetupAdmin(ctx context.Context, username, password string) error
+	UpdateAdminCredentials(ctx context.Context, username, password string) error
+	UpdateBootstrapSettings(addr, baseURL, logLevel string, authMethod domain.AuthMethod) (restartRequired bool, err error)
 	AuthenticateUser(ctx context.Context, clientIP, username, password, userAgent string) (string, error)
 	ValidateSession(ctx context.Context, rawToken string) (string, error)
 	DeleteSession(ctx context.Context, rawToken string) error
 	VerifyAPIKey(candidate string) bool
+	APIKey() string
+	RegenerateAPIKey() (string, error)
 	VerifyOPDSBasic(ctx context.Context, clientIP, username, password string) bool
 	IsLikelyPublicExposure(reqHost, xForwardedFor string) bool
 }
@@ -56,6 +64,8 @@ type LibraryService interface {
 	SetNSFWEnabled(ctx context.Context, enabled bool) error
 	GetMediaManagementSettings(ctx context.Context) (library.MediaManagementSettings, error)
 	UpdateMediaManagementSettings(ctx context.Context, in library.MediaManagementSettings) error
+	GetBackupSettings(ctx context.Context) (intervalDays, retentionCount int, err error)
+	UpdateBackupSettings(ctx context.Context, intervalDays, retentionCount int) error
 	ListQualityProfiles(ctx context.Context) ([]*ent.QualityProfile, error)
 	CreateQualityProfile(ctx context.Context, in library.QualityProfileInput) (*ent.QualityProfile, error)
 	UpdateQualityProfile(ctx context.Context, id uuid.UUID, in library.QualityProfileInput) (*ent.QualityProfile, error)
@@ -144,6 +154,7 @@ type AcquisitionService interface {
 	DeleteCustomDefinition(id string) error
 	SyncDefinitions(ctx context.Context) (*scanlator.SyncResult, error)
 	TestDefinition(ctx context.Context, defID, sampleQuery string) (scanlator.TestReport, error)
+	TestDefinitionWithProgress(ctx context.Context, defID, sampleQuery string, onProgress func(step string, partial scanlator.TestReport)) (scanlator.TestReport, error)
 	ListIndexers(ctx context.Context) ([]acquisition.IndexerSummary, error)
 	CreateIndexer(ctx context.Context, in acquisition.IndexerInput) (*ent.Indexer, error)
 	UpdateIndexer(ctx context.Context, id uuid.UUID, in acquisition.IndexerInput) (*ent.Indexer, error)

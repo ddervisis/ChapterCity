@@ -1,9 +1,14 @@
 package web
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/labstack/echo/v4"
 
 	"github.com/ddervisis/ChapterCity/web/templates/pages"
@@ -11,228 +16,384 @@ import (
 )
 
 const (
-	oaKeyDescription   = "description"
-	oaKeyType          = "type"
-	oaKeyProperties    = "properties"
-	oaKeySchema        = "schema"
-	oaKeyContent       = "content"
-	oaMediaJSON        = "application/json"
-	oaTypeString       = "string"
-	oaInPath           = "path"
-	oaInQuery          = "query"
-	oaTagSystem        = "System"
-	oaTagLibrarySeries = "Libraries & Series"
-	oaTagAcquisition   = "Search, Queue, History & Wanted"
-	oaDescSeriesUUID   = "Series UUID"
+	apiTagSystem            = "System"
+	apiTagRootFoldersSeries = "Root Folders & Series"
+	apiTagAcquisition       = "Search, Queue, History & Wanted"
+	apiTagTasks             = "Tasks"
 )
 
-type apiParamSpec struct {
-	Name        string
-	In          string // "path" | "query"
-	Required    bool
-	Description string
+var apiTagOrder = map[string]int{
+	apiTagSystem:            1,
+	apiTagRootFoldersSeries: 2,
+	apiTagAcquisition:       3,
+	apiTagTasks:             4,
 }
 
-type apiEndpointSpec struct {
-	Tag        string
-	Method     string
-	Path       string
-	Summary    string
-	StatusCode string
-	Params     []apiParamSpec
-	BodyFields []string // top-level JSON string property names when POST accepts JSON
+type apiReqMetaContextKey struct{}
+
+type apiRequestMeta struct {
+	Host      string
+	XFF       string
+	RequestID string
 }
 
-// apiEndpointSpecs is the single source of truth for both /api/v1/docs and /api/v1/openapi.json.
-var apiEndpointSpecs = []apiEndpointSpec{
-	{Tag: oaTagSystem, Method: http.MethodGet, Path: "/api/v1/system/status", Summary: "Runtime info, database size, disk spaces, and active health issues", StatusCode: "200"},
-	{Tag: oaTagSystem, Method: http.MethodGet, Path: "/api/v1/system/health", Summary: "Active health checks and exposure warnings", StatusCode: "200"},
-	{Tag: oaTagSystem, Method: http.MethodGet, Path: "/api/v1/system/backups", Summary: "List saved backup ZIPs", StatusCode: "200"},
-	{Tag: oaTagSystem, Method: http.MethodPost, Path: "/api/v1/system/backups", Summary: "Create a new backup ZIP immediately", StatusCode: "201"},
-	{Tag: oaTagSystem, Method: http.MethodGet, Path: "/api/v1/openapi.json", Summary: "Download the OpenAPI 3.0.3 JSON specification", StatusCode: "200"},
-
-	{Tag: oaTagLibrarySeries, Method: http.MethodGet, Path: "/api/v1/libraries", Summary: "List configured Libraries / Root Folders", StatusCode: "200"},
-	{Tag: oaTagLibrarySeries, Method: http.MethodPost, Path: "/api/v1/libraries", Summary: "Create a Library / Root Folder", StatusCode: "201", BodyFields: []string{"name", "root_path", "default_quality_profile_id"}},
-	{Tag: oaTagLibrarySeries, Method: http.MethodGet, Path: "/api/v1/series", Summary: "List tracked Series (?q=, ?library_id=, ?status=, ?sort=)", StatusCode: "200", Params: []apiParamSpec{
-		{Name: "q", In: oaInQuery, Description: "Full-text search query"},
-		{Name: "library_id", In: oaInQuery, Description: "Filter by Library UUID"},
-		{Name: "status", In: oaInQuery, Description: "Filter by publication status"},
-		{Name: "sort", In: oaInQuery, Description: "Sort column"},
-	}},
-	{Tag: oaTagLibrarySeries, Method: http.MethodGet, Path: "/api/v1/series/{id}", Summary: "Get Series metadata and chapter counts", StatusCode: "200", Params: []apiParamSpec{
-		{Name: "id", In: oaInPath, Required: true, Description: oaDescSeriesUUID},
-	}},
-	{Tag: oaTagLibrarySeries, Method: http.MethodPost, Path: "/api/v1/series/{id}/refresh", Summary: "Refresh Series metadata from AniList/MangaDex/MangaUpdates", StatusCode: "200", Params: []apiParamSpec{
-		{Name: "id", In: oaInPath, Required: true, Description: oaDescSeriesUUID},
-	}},
-	{Tag: oaTagLibrarySeries, Method: http.MethodDelete, Path: "/api/v1/series/{id}", Summary: "Remove Series (?delete_files=true to also remove files on disk)", StatusCode: "204", Params: []apiParamSpec{
-		{Name: "id", In: oaInPath, Required: true, Description: oaDescSeriesUUID},
-		{Name: "delete_files", In: oaInQuery, Description: "Set true to also delete library files on disk"},
-	}},
-	{Tag: oaTagLibrarySeries, Method: http.MethodGet, Path: "/api/v1/series/{id}/chapters", Summary: "List canonical Chapters for a Series", StatusCode: "200", Params: []apiParamSpec{
-		{Name: "id", In: oaInPath, Required: true, Description: oaDescSeriesUUID},
-	}},
-	{Tag: oaTagLibrarySeries, Method: http.MethodPost, Path: "/api/v1/chapters/{id}/monitor", Summary: "Toggle monitored flag on a Chapter", StatusCode: "200", Params: []apiParamSpec{
-		{Name: "id", In: oaInPath, Required: true, Description: "Chapter UUID"},
-	}},
-
-	{Tag: oaTagAcquisition, Method: http.MethodGet, Path: "/api/v1/series/{id}/search", Summary: "Run Interactive Search (?chapter_id= or ?volume_id= optional)", StatusCode: "200", Params: []apiParamSpec{
-		{Name: "id", In: oaInPath, Required: true, Description: oaDescSeriesUUID},
-		{Name: "chapter_id", In: oaInQuery, Description: "Optional Chapter UUID"},
-		{Name: "volume_id", In: oaInQuery, Description: "Optional Volume UUID"},
-	}},
-	{Tag: oaTagAcquisition, Method: http.MethodPost, Path: "/api/v1/series/{id}/grab", Summary: "Grab a candidate release and dispatch to a Download Client", StatusCode: "202", Params: []apiParamSpec{
-		{Name: "id", In: oaInPath, Required: true, Description: oaDescSeriesUUID},
-	}, BodyFields: []string{"release_title", "protocol", "download_url", "chapter_id", "volume_id", "indexer_id"}},
-	{Tag: oaTagAcquisition, Method: http.MethodGet, Path: "/api/v1/queue", Summary: "List active and pending downloads", StatusCode: "200"},
-	{Tag: oaTagAcquisition, Method: http.MethodDelete, Path: "/api/v1/queue/{id}", Summary: "Cancel download (?blocklist=true&reason=... to blocklist)", StatusCode: "204", Params: []apiParamSpec{
-		{Name: "id", In: oaInPath, Required: true, Description: "TrackedDownload UUID"},
-		{Name: "blocklist", In: oaInQuery, Description: "Set true to add release to blocklist"},
-		{Name: "reason", In: oaInQuery, Description: "Optional blocklist reason"},
-	}},
-	{Tag: oaTagAcquisition, Method: http.MethodGet, Path: "/api/v1/history", Summary: "List recent History events (?event=grabbed|imported|upgraded&limit=50)", StatusCode: "200", Params: []apiParamSpec{
-		{Name: "event", In: oaInQuery, Description: "Filter by event type"},
-		{Name: "limit", In: oaInQuery, Description: "Max rows (1..200)"},
-	}},
-	{Tag: oaTagAcquisition, Method: http.MethodGet, Path: "/api/v1/wanted/missing", Summary: "List monitored missing chapters (?page=1&filter=monitored|all&sort=&dir=)", StatusCode: "200", Params: []apiParamSpec{
-		{Name: "page", In: oaInQuery, Description: "Page number (1-based)"},
-		{Name: "filter", In: oaInQuery, Description: "monitored (default) or all"},
-	}},
-	{Tag: oaTagAcquisition, Method: http.MethodGet, Path: "/api/v1/wanted/cutoff", Summary: "List cutoff-unmet upgradeable chapters", StatusCode: "200", Params: []apiParamSpec{
-		{Name: "page", In: oaInQuery, Description: "Page number (1-based)"},
-		{Name: "filter", In: oaInQuery, Description: "monitored (default) or all"},
-	}},
-
-	{Tag: "Tasks", Method: http.MethodGet, Path: "/api/v1/tasks", Summary: "List scheduled tasks and recent command executions", StatusCode: "200"},
-	{Tag: "Tasks", Method: http.MethodPost, Path: "/api/v1/tasks/run", Summary: "Trigger a named scheduled task immediately (body: {\"task\":\"RssSync\"})", StatusCode: "202", BodyFields: []string{"task"}},
-}
-
-func handleOpenAPISpec() echo.HandlerFunc {
-	return func(c echo.Context) error {
-		return c.JSON(http.StatusOK, buildOpenAPISpec())
+// apiRequestMetaMiddleware captures Echo's r.Host, X-Forwarded-For, and generated X-Request-ID
+// response header into the request context for Huma handlers and error formatting.
+func apiRequestMetaMiddleware() echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			req := c.Request()
+			meta := apiRequestMeta{
+				Host:      req.Host,
+				XFF:       req.Header.Get("X-Forwarded-For"),
+				RequestID: c.Response().Header().Get(echo.HeaderXRequestID),
+			}
+			c.SetRequest(req.WithContext(context.WithValue(req.Context(), apiReqMetaContextKey{}, meta)))
+			return next(c)
+		}
 	}
 }
 
-func handleAPIDocsPage(authSvc AuthService, libSvc LibraryService) echo.HandlerFunc {
+func apiReqMetaFromContext(ctx context.Context) apiRequestMeta {
+	if ctx == nil {
+		return apiRequestMeta{}
+	}
+	meta, _ := ctx.Value(apiReqMetaContextKey{}).(apiRequestMeta)
+	return meta
+}
+
+func init() {
+	buildErr := func(reqID string, status int, msg string, errs ...error) huma.StatusError {
+		message := msg
+		if len(errs) > 0 && errs[0] != nil {
+			if se, ok := errors.AsType[huma.StatusError](errs[0]); ok {
+				message = se.Error()
+			} else if msg == "" {
+				message = errs[0].Error()
+			}
+		}
+		return &apiResponseError{
+			status:    status,
+			Code:      statusToCode(status),
+			Message:   message,
+			RequestID: reqID,
+		}
+	}
+	huma.NewError = func(status int, msg string, errs ...error) huma.StatusError {
+		return buildErr("", status, msg, errs...)
+	}
+	huma.NewErrorWithContext = func(ctx huma.Context, status int, msg string, errs ...error) huma.StatusError {
+		reqID := ""
+		if ctx != nil {
+			reqID = apiReqMetaFromContext(ctx.Context()).RequestID
+		}
+		return buildErr(reqID, status, msg, errs...)
+	}
+}
+
+func newHumaConfig() huma.Config {
+	cfg := huma.DefaultConfig("Chapter City API", "1.0.0")
+	// Serve OpenAPI JSON & zero-JS docs through our authenticated routes instead of Huma's default public paths.
+	cfg.OpenAPIPath = ""
+	cfg.DocsPath = ""
+	cfg.SchemasPath = ""
+	cfg.Info.Description = "Self-hosted *arr-style Manga, Manhwa, and Manhua automation API. Authenticate requests using the header-only X-Api-Key header."
+	cfg.Servers = []*huma.Server{
+		{URL: "/", Description: "Current Chapter City instance"},
+	}
+	cfg.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
+		"ApiKeyAuth": {
+			Type:        "apiKey",
+			In:          "header",
+			Name:        "X-Api-Key",
+			Description: "Header-only API key from Settings -> General (query strings are rejected).",
+		},
+	}
+	cfg.Security = []map[string][]string{{"ApiKeyAuth": {}}}
+	return cfg
+}
+
+func toHumaError(ctx context.Context, err error) error {
+	if err == nil {
+		return nil
+	}
+	reqID := apiReqMetaFromContext(ctx).RequestID
+	if se, ok := errors.AsType[*apiResponseError](err); ok {
+		if se.RequestID == "" {
+			se.RequestID = reqID
+		}
+		return se
+	}
+	if _, ok := errors.AsType[huma.StatusError](err); ok {
+		return err
+	}
+	status, code, msg := classifyError(err)
+	return &apiResponseError{
+		status:    status,
+		Code:      code,
+		Message:   msg,
+		RequestID: reqID,
+	}
+}
+
+func newAPIStatusError(ctx context.Context, status int, msg string) error {
+	return &apiResponseError{
+		status:    status,
+		Code:      statusToCode(status),
+		Message:   msg,
+		RequestID: apiReqMetaFromContext(ctx).RequestID,
+	}
+}
+
+func handleOpenAPISpec(api huma.API) echo.HandlerFunc {
+	// Pre-render the auto-generated OpenAPI 3.0.3 JSON once at startup (immutable after route registration).
+	specBytes, err := api.OpenAPI().Downgrade()
+	return func(c echo.Context) error {
+		if err != nil {
+			return echo.NewHTTPError(http.StatusInternalServerError, "failed to render OpenAPI specification")
+		}
+		return c.Blob(http.StatusOK, "application/json; charset=utf-8", specBytes)
+	}
+}
+
+func handleAPIDocsPage(authSvc AuthService, libSvc LibraryService, api huma.API) echo.HandlerFunc {
+	docsView := buildAPIDocsViewFromOpenAPI(api.OpenAPI())
 	return func(c echo.Context) error {
 		SetVaryHTMX(c)
 		meta := buildPageMeta(c, authSvc, libSvc, "API v1 — OpenAPI Reference", "system", "status")
-		return Render(c, http.StatusOK, pages.APIDocsPage(meta, buildAPIDocsView()))
+		return Render(c, http.StatusOK, pages.APIDocsPage(meta, docsView))
 	}
 }
 
-func buildAPIDocsView() view.APIDocsPageView {
+func buildAPIDocsViewFromOpenAPI(oa *huma.OpenAPI) view.APIDocsPageView {
+	type flatOp struct {
+		tag string
+		ep  view.APIEndpointView
+	}
+
+	var ops []flatOp
+	for p, pi := range oa.Paths {
+		for _, pair := range pathOperations(pi) {
+			tag := "General"
+			if len(pair.op.Tags) > 0 {
+				tag = pair.op.Tags[0]
+			}
+			ops = append(ops, flatOp{
+				tag: tag,
+				ep: view.APIEndpointView{
+					Method:     pair.method,
+					Path:       p,
+					Summary:    pair.op.Summary,
+					StatusCode: extractSuccessStatus(pair.op),
+					Params:     extractParamViews(pair.op),
+					BodyFields: extractBodyFieldViews(oa, pair.op),
+					Responses:  extractResponseViews(pair.op),
+				},
+			})
+		}
+	}
+
+	slices.SortStableFunc(ops, func(a, b flatOp) int {
+		ta, tb := apiTagOrder[a.tag], apiTagOrder[b.tag]
+		if ta == 0 {
+			ta = 99
+		}
+		if tb == 0 {
+			tb = 99
+		}
+		if ta != tb {
+			return ta - tb
+		}
+		if a.tag != b.tag {
+			return strings.Compare(a.tag, b.tag)
+		}
+		if a.ep.Path != b.ep.Path {
+			return strings.Compare(a.ep.Path, b.ep.Path)
+		}
+		return strings.Compare(a.ep.Method, b.ep.Method)
+	})
+
 	var groups []view.APIEndpointGroupView
 	groupIdx := make(map[string]int)
-	for _, ep := range apiEndpointSpecs {
-		idx, ok := groupIdx[ep.Tag]
+	for _, op := range ops {
+		idx, ok := groupIdx[op.tag]
 		if !ok {
 			idx = len(groups)
-			groupIdx[ep.Tag] = idx
-			groups = append(groups, view.APIEndpointGroupView{Tag: ep.Tag})
+			groupIdx[op.tag] = idx
+			groups = append(groups, view.APIEndpointGroupView{Tag: op.tag})
 		}
-		groups[idx].Endpoints = append(groups[idx].Endpoints, view.APIEndpointView{
-			Method:  ep.Method,
-			Path:    ep.Path,
-			Summary: ep.Summary,
-		})
+		groups[idx].Endpoints = append(groups[idx].Endpoints, op.ep)
+	}
+
+	version := "1.0.0"
+	if oa.Info != nil && oa.Info.Version != "" {
+		version = oa.Info.Version
 	}
 	return view.APIDocsPageView{
-		Version: "1.0.0",
+		Version: version,
 		SpecURL: "/api/v1/openapi.json",
 		Groups:  groups,
 	}
 }
 
-func buildOpenAPISpec() map[string]any {
-	errRespRef := map[string]any{
-		oaKeyDescription: "Error",
-		oaKeyContent: map[string]any{
-			oaMediaJSON: map[string]any{
-				oaKeySchema: map[string]string{"$ref": "#/components/schemas/ErrorResponse"},
-			},
-		},
+func extractSuccessStatus(op *huma.Operation) string {
+	var codes []string
+	for code := range op.Responses {
+		if strings.HasPrefix(code, "2") {
+			codes = append(codes, code)
+		}
+	}
+	if len(codes) == 0 {
+		return "200"
+	}
+	slices.Sort(codes)
+	return codes[0]
+}
+
+func extractResponseViews(op *huma.Operation) []view.APIResponseView {
+	if len(op.Responses) == 0 {
+		return nil
+	}
+	codes := make([]string, 0, len(op.Responses))
+	for code := range op.Responses {
+		codes = append(codes, code)
+	}
+	slices.Sort(codes)
+
+	out := make([]view.APIResponseView, 0, len(codes))
+	for _, code := range codes {
+		desc := ""
+		if r := op.Responses[code]; r != nil {
+			desc = r.Description
+		}
+		if desc == "" {
+			desc = code
+		}
+		out = append(out, view.APIResponseView{
+			Code:        code,
+			Description: desc,
+		})
+	}
+	return out
+}
+
+func extractParamViews(op *huma.Operation) []view.APIParamView {
+	var params []view.APIParamView
+	for _, p := range op.Parameters {
+		if p == nil || p.In == "header" {
+			continue
+		}
+		typ := "string"
+		defVal := ""
+		if p.Schema != nil {
+			if p.Schema.Type != "" {
+				typ = p.Schema.Type
+			}
+			if p.Schema.Default != nil {
+				defVal = fmt.Sprintf("%v", p.Schema.Default)
+			}
+		}
+		params = append(params, view.APIParamView{
+			Name:        p.Name,
+			In:          p.In,
+			Type:        typ,
+			Required:    p.Required,
+			Default:     defVal,
+			Description: p.Description,
+		})
+	}
+	return params
+}
+
+func requestBodyJSONSchema(oa *huma.OpenAPI, op *huma.Operation) *huma.Schema {
+	if op.RequestBody == nil || op.RequestBody.Content == nil {
+		return nil
+	}
+	mt, ok := op.RequestBody.Content["application/json"]
+	if !ok || mt == nil || mt.Schema == nil {
+		return nil
+	}
+	return resolveSchema(oa, mt.Schema)
+}
+
+func extractBodyFieldViews(oa *huma.OpenAPI, op *huma.Operation) []view.APIBodyFieldView {
+	sc := requestBodyJSONSchema(oa, op)
+	if sc == nil || len(sc.Properties) == 0 {
+		return nil
 	}
 
-	paths := make(map[string]map[string]any, len(apiEndpointSpecs))
-	for _, ep := range apiEndpointSpecs {
-		if paths[ep.Path] == nil {
-			paths[ep.Path] = make(map[string]any)
-		}
-		op := map[string]any{
-			"tags":     []string{ep.Tag},
-			"summary":  ep.Summary,
-			"security": []map[string][]string{{"ApiKeyAuth": {}}},
-			"responses": map[string]any{
-				ep.StatusCode: map[string]any{oaKeyDescription: "Success"},
-				"400":         errRespRef,
-				"401":         errRespRef,
-				"404":         errRespRef,
-			},
-		}
-		if len(ep.Params) > 0 {
-			params := make([]map[string]any, 0, len(ep.Params))
-			for _, p := range ep.Params {
-				params = append(params, map[string]any{
-					jsonKeyName:      p.Name,
-					"in":             p.In,
-					"required":       p.Required,
-					oaKeyDescription: p.Description,
-					oaKeySchema:      map[string]string{oaKeyType: oaTypeString},
-				})
-			}
-			op["parameters"] = params
-		}
-		if len(ep.BodyFields) > 0 {
-			props := make(map[string]any, len(ep.BodyFields))
-			for _, f := range ep.BodyFields {
-				props[f] = map[string]string{oaKeyType: oaTypeString}
-			}
-			op["requestBody"] = map[string]any{
-				"required": true,
-				oaKeyContent: map[string]any{
-					oaMediaJSON: map[string]any{
-						oaKeySchema: map[string]any{
-							oaKeyType:       "object",
-							oaKeyProperties: props,
-						},
-					},
-				},
-			}
-		}
-		paths[ep.Path][strings.ToLower(ep.Method)] = op
+	reqSet := make(map[string]struct{}, len(sc.Required))
+	for _, r := range sc.Required {
+		reqSet[r] = struct{}{}
 	}
 
-	return map[string]any{
-		"openapi": "3.0.3",
-		"info": map[string]any{
-			"title":          "Chapter City API",
-			"version":        "1.0.0",
-			oaKeyDescription: "Self-hosted *arr-style Manga, Manhwa, and Manhua automation API. Authenticate requests using the header-only X-Api-Key header.",
-		},
-		"servers": []map[string]string{
-			{"url": "/", oaKeyDescription: "Current Chapter City instance"},
-		},
-		"components": map[string]any{
-			"securitySchemes": map[string]any{
-				"ApiKeyAuth": map[string]any{
-					oaKeyType:        "apiKey",
-					"in":             "header",
-					jsonKeyName:      "X-Api-Key",
-					oaKeyDescription: "Header-only API key from Settings -> General (query strings are rejected).",
-				},
-			},
-			"schemas": map[string]any{
-				"ErrorResponse": map[string]any{
-					oaKeyType: "object",
-					oaKeyProperties: map[string]any{
-						"code":       map[string]string{oaKeyType: oaTypeString},
-						"message":    map[string]string{oaKeyType: oaTypeString},
-						"request_id": map[string]string{oaKeyType: oaTypeString},
-					},
-				},
-			},
-		},
-		"paths": paths,
+	fields := make([]view.APIBodyFieldView, 0, len(sc.Properties))
+	for name, prop := range sc.Properties {
+		if prop == nil {
+			continue
+		}
+		resolved := resolveSchema(oa, prop)
+		typ := "string"
+		desc := prop.Description
+		if resolved != nil {
+			if resolved.Type != "" {
+				typ = resolved.Type
+			}
+			if desc == "" {
+				desc = resolved.Description
+			}
+		}
+		_, isReq := reqSet[name]
+		fields = append(fields, view.APIBodyFieldView{
+			Name:        name,
+			Type:        typ,
+			Required:    isReq,
+			Description: desc,
+		})
 	}
+	slices.SortStableFunc(fields, func(a, b view.APIBodyFieldView) int {
+		if a.Required != b.Required {
+			if a.Required {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+	return fields
+}
+
+func resolveSchema(oa *huma.OpenAPI, sc *huma.Schema) *huma.Schema {
+	if sc == nil || sc.Ref == "" || oa == nil || oa.Components == nil || oa.Components.Schemas == nil {
+		return sc
+	}
+	if resolved := oa.Components.Schemas.SchemaFromRef(sc.Ref); resolved != nil {
+		return resolved
+	}
+	return sc
+}
+
+type methodOpPair struct {
+	method string
+	op     *huma.Operation
+}
+
+func pathOperations(pi *huma.PathItem) []methodOpPair {
+	if pi == nil {
+		return nil
+	}
+	candidates := []methodOpPair{
+		{http.MethodGet, pi.Get},
+		{http.MethodPost, pi.Post},
+		{http.MethodPut, pi.Put},
+		{http.MethodPatch, pi.Patch},
+		{http.MethodDelete, pi.Delete},
+	}
+	var out []methodOpPair
+	for _, c := range candidates {
+		if c.op != nil {
+			out = append(out, c)
+		}
+	}
+	return out
 }

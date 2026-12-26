@@ -3,6 +3,7 @@ package pages
 import (
 	"fmt"
 
+	"github.com/ddervisis/ChapterCity/web/templates/components"
 	"github.com/ddervisis/ChapterCity/web/templates/layouts"
 	"github.com/ddervisis/ChapterCity/web/templates/view"
 )
@@ -10,6 +11,9 @@ import (
 // DownloadClientsPage renders Settings -> Download Clients (/settings/downloaders).
 templ DownloadClientsPage(meta view.PageMeta, data view.DownloadClientsPageView) {
 	@layouts.AppShell(meta) {
+		<div class="surface flex flex-wrap items-center gap-2 border-b-2 border-ink bg-paper-soft px-4 py-2 md:px-6" role="toolbar" aria-label="Download client settings actions">
+			@components.SettingsAdvancedToggle(meta.ShowAdvanced, "/settings/downloaders")
+		</div>
 		<section class="flex w-full flex-col gap-6 p-4 md:p-6">
 			<div class="surface flex flex-wrap items-center justify-between gap-4 rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
 				<div>
@@ -90,7 +94,7 @@ templ DownloadClientsPage(meta view.PageMeta, data view.DownloadClientsPageView)
 						</table>
 					</div>
 					for _, cl := range data.Clients {
-						@downloaderFormModal("edit-dl-"+cl.ID, "Edit — "+cl.Name, "/settings/downloaders/"+cl.ID, cl, true, "")
+						@downloaderFormModal("edit-dl-"+cl.ID, "Edit — "+cl.Name, "/settings/downloaders/"+cl.ID, cl, true, "", meta.ShowAdvanced)
 					}
 				}
 			</section>
@@ -102,21 +106,21 @@ templ DownloadClientsPage(meta view.PageMeta, data view.DownloadClientsPageView)
 				MaxConcurrentDownloads: 2,
 				PageDelayMS:            400,
 				Enabled:                true,
-			}, false, "add-downloader-picker")
+			}, false, "add-downloader-picker", meta.ShowAdvanced)
 			@downloaderFormModal("add-dl-qbittorrent", "Add qBittorrent", "/settings/downloaders", view.DownloadClientRowView{
 				Kind:     "qbittorrent",
 				Port:     8080,
 				Category: "chaptercity",
 				Priority: 1,
 				Enabled:  true,
-			}, false, "add-downloader-picker")
+			}, false, "add-downloader-picker", meta.ShowAdvanced)
 			@downloaderFormModal("add-dl-sabnzbd", "Add SABnzbd", "/settings/downloaders", view.DownloadClientRowView{
 				Kind:     "sabnzbd",
 				Port:     8080,
 				Category: "chaptercity",
 				Priority: 1,
 				Enabled:  true,
-			}, false, "add-downloader-picker")
+			}, false, "add-downloader-picker", meta.ShowAdvanced)
 		</section>
 	}
 }
@@ -181,41 +185,56 @@ templ addDownloaderPickerDialog() {
 	</div>
 }
 
-templ downloaderFormModal(id, title, action string, cl view.DownloadClientRowView, isEdit bool, backTarget string) {
+templ downloaderFormModal(id, title, action string, cl view.DownloadClientRowView, isEdit bool, backTarget string, showAdvanced bool) {
 	<div id={ id } popover="auto" class={ "site-dialog surface w-[min(36rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg", templ.KV("type-form-dialog", backTarget != "") } role="dialog" aria-label={ title }>
-		<div class="flex items-center justify-between gap-2 border-b-2 border-line pb-3">
-			<div>
-				<p class="eyebrow text-ink">{ downloaderKindEyebrow(cl.Kind) }</p>
-				<h3 class="font-display text-xl font-black text-ink">{ title }</h3>
-			</div>
-			<button type="button" popovertarget={ closeAllTarget(id, backTarget) } popovertargetaction="hide" class="cap min-h-8 bg-paper px-3 text-xs text-ink">Close</button>
+		<div class="border-b-2 border-line pb-3">
+			<p class="eyebrow text-ink">{ downloaderKindEyebrow(cl.Kind) }</p>
+			<h3 class="font-display text-xl font-black text-ink">{ title }</h3>
 		</div>
 		<form method="post" action={ templ.SafeURL(action) } class="mt-4 flex flex-col gap-3.5">
 			<input type="hidden" name="kind" value={ cl.Kind }/>
-			<div class="grid gap-3 sm:grid-cols-2">
+			<div class={ "grid gap-3", templ.KV("sm:grid-cols-2", showAdvanced) }>
 				<div class="flex flex-col gap-1">
 					<label class="font-display text-xs font-extrabold text-ink uppercase">Name</label>
 					<input name="name" type="text" required value={ cl.Name } placeholder={ downloaderNamePlaceholder(cl.Kind) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
 				</div>
-				<div class="flex flex-col gap-1">
-					<label class="font-display text-xs font-extrabold text-ink uppercase">Priority (1–50)</label>
-					<input name="priority" type="number" min="1" max="50" value={ fmt.Sprintf("%d", cl.Priority) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
-					<p class="text-[11px] font-semibold text-muted">Lower number is preferred when multiple clients match.</p>
-				</div>
+				if showAdvanced {
+					<div class="flex flex-col gap-1">
+						<label class="flex items-center gap-2 font-display text-xs font-extrabold text-ink uppercase">
+							<span>Priority (1–50)</span>
+							@components.AdvancedBadge()
+						</label>
+						<input name="priority" type="number" min="1" max="50" value={ fmt.Sprintf("%d", cl.Priority) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
+						<p class="text-[11px] font-semibold text-muted">Lower number is preferred when multiple clients match.</p>
+					</div>
+				} else {
+					<input type="hidden" name="priority" value={ fmt.Sprintf("%d", cl.Priority) }/>
+				}
 			</div>
 			if cl.Kind == "builtin_cbz" {
-				<div class="grid gap-3 sm:grid-cols-2">
-					<div class="flex flex-col gap-1">
-						<label class="font-display text-xs font-extrabold text-ink uppercase">Max Parallel Chapters</label>
-						<input name="max_concurrent_downloads" type="number" min="1" max="10" value={ fmt.Sprintf("%d", cl.MaxConcurrentDownloads) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
-						<p class="text-[11px] font-semibold text-muted">How many chapters download simultaneously.</p>
+				if showAdvanced {
+					<div class="grid gap-3 sm:grid-cols-2">
+						<div class="flex flex-col gap-1">
+							<label class="flex items-center gap-2 font-display text-xs font-extrabold text-ink uppercase">
+								<span>Max Parallel Chapters</span>
+								@components.AdvancedBadge()
+							</label>
+							<input name="max_concurrent_downloads" type="number" min="1" max="10" value={ fmt.Sprintf("%d", cl.MaxConcurrentDownloads) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
+							<p class="text-[11px] font-semibold text-muted">How many chapters download simultaneously.</p>
+						</div>
+						<div class="flex flex-col gap-1">
+							<label class="flex items-center gap-2 font-display text-xs font-extrabold text-ink uppercase">
+								<span>Page Delay (ms)</span>
+								@components.AdvancedBadge()
+							</label>
+							<input name="page_delay_ms" type="number" min="0" max="30000" value={ fmt.Sprintf("%d", cl.PageDelayMS) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
+							<p class="text-[11px] font-semibold text-muted">Pause between page requests to avoid scanlator rate limits.</p>
+						</div>
 					</div>
-					<div class="flex flex-col gap-1">
-						<label class="font-display text-xs font-extrabold text-ink uppercase">Page Delay (ms)</label>
-						<input name="page_delay_ms" type="number" min="0" max="30000" value={ fmt.Sprintf("%d", cl.PageDelayMS) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
-						<p class="text-[11px] font-semibold text-muted">Pause between page requests to avoid scanlator rate limits.</p>
-					</div>
-				</div>
+				} else {
+					<input type="hidden" name="max_concurrent_downloads" value={ fmt.Sprintf("%d", cl.MaxConcurrentDownloads) }/>
+					<input type="hidden" name="page_delay_ms" value={ fmt.Sprintf("%d", cl.PageDelayMS) }/>
+				}
 			} else {
 				<div class="grid gap-3 sm:grid-cols-3">
 					<div class="flex flex-col gap-1 sm:col-span-2">
@@ -271,18 +290,29 @@ templ downloaderFormModal(id, title, action string, cl view.DownloadClientRowVie
 						</div>
 					</div>
 				}
-				<div class="grid gap-3 sm:grid-cols-2">
-					<div class="flex flex-col gap-1">
-						<label class="font-display text-xs font-extrabold text-ink uppercase">Remote Path (Optional)</label>
-						<input name="remote_path_from" type="text" value={ cl.RemotePathFrom } placeholder="/downloads/complete" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
-						<p class="text-[11px] font-semibold text-muted">Path reported by this client (leave blank if both share /data).</p>
+				if showAdvanced {
+					<div class="grid gap-3 sm:grid-cols-2">
+						<div class="flex flex-col gap-1">
+							<label class="flex items-center gap-2 font-display text-xs font-extrabold text-ink uppercase">
+								<span>Remote Path (Optional)</span>
+								@components.AdvancedBadge()
+							</label>
+							<input name="remote_path_from" type="text" value={ cl.RemotePathFrom } placeholder="/downloads/complete" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+							<p class="text-[11px] font-semibold text-muted">Path reported by this client (leave blank if both share /data).</p>
+						</div>
+						<div class="flex flex-col gap-1">
+							<label class="flex items-center gap-2 font-display text-xs font-extrabold text-ink uppercase">
+								<span>Local Path (Optional)</span>
+								@components.AdvancedBadge()
+							</label>
+							<input name="remote_path_to" type="text" value={ cl.RemotePathTo } placeholder="/data/downloads" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+							<p class="text-[11px] font-semibold text-muted">Matching path visible inside Chapter City.</p>
+						</div>
 					</div>
-					<div class="flex flex-col gap-1">
-						<label class="font-display text-xs font-extrabold text-ink uppercase">Local Path (Optional)</label>
-						<input name="remote_path_to" type="text" value={ cl.RemotePathTo } placeholder="/data/downloads" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
-						<p class="text-[11px] font-semibold text-muted">Matching path visible inside Chapter City.</p>
-					</div>
-				</div>
+				} else {
+					<input type="hidden" name="remote_path_from" value={ cl.RemotePathFrom }/>
+					<input type="hidden" name="remote_path_to" value={ cl.RemotePathTo }/>
+				}
 			}
 			<div class="flex flex-col gap-2 rounded-xl border-2 border-line bg-paper p-3">
 				<label class="flex cursor-pointer items-center justify-between gap-3 py-0.5">
