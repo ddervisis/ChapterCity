@@ -4,11 +4,13 @@
 package netutil
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"syscall"
 	"time"
 
@@ -67,9 +69,49 @@ func NewPublicHTTPClient(timeout time.Duration) *http.Client {
 }
 
 // NewLocalIntegrationHTTPClient builds an SSRF-hardened client for user-configured local/Docker services
-// (qBittorrent, SABnzbd, Prowlarr, FlareSolverr, Komga, Kavita) that still blocks cloud metadata IPs.
+// (qBittorrent, SABnzbd, Prowlarr, FlareSolverr, Headless Browser CDP, Komga, Kavita) that still blocks cloud metadata IPs.
 func NewLocalIntegrationHTTPClient(timeout time.Duration) *http.Client {
 	return newHTTPClient(PolicyLocalIntegration, timeout)
+}
+
+// NewLocalIntegrationDialer returns a net.Dialer enforcing PolicyLocalIntegration at the socket Control level.
+func NewLocalIntegrationDialer() *net.Dialer {
+	return newPolicyDialer(PolicyLocalIntegration)
+}
+
+// ValidatePublicURL resolves rawURL's host and verifies every resolved IP satisfies PolicyPublic.
+// Use this before forwarding an untrusted/YAML target URL to an external proxy such as FlareSolverr or CDP.
+func ValidatePublicURL(ctx context.Context, rawURL string) error {
+	if err := domain.ValidateHTTPURL(rawURL); err != nil {
+		return err
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return fmt.Errorf("%w: invalid URL", domain.ErrInvalidInput)
+	}
+	host := u.Hostname()
+	if host == "" {
+		return fmt.Errorf("%w: URL host is required", domain.ErrInvalidInput)
+	}
+	if ip, pErr := netip.ParseAddr(host); pErr == nil {
+		return ValidateDialAddr(PolicyPublic, ip)
+	}
+
+	resolveCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	addrs, err := net.DefaultResolver.LookupNetIP(resolveCtx, "ip", host)
+	if err != nil {
+		return fmt.Errorf("resolve host %q: %w", host, err)
+	}
+	if len(addrs) == 0 {
+		return fmt.Errorf("%w (no addresses for %q)", ErrBlockedIP, host)
+	}
+	for _, addr := range addrs {
+		if err := ValidateDialAddr(PolicyPublic, addr); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ValidateDialAddr checks whether addr is permitted under policy after unmapping IPv4-in-IPv6 addresses.
@@ -99,12 +141,8 @@ func ValidateDialAddr(policy Policy, addr netip.Addr) error {
 	return nil
 }
 
-func newHTTPClient(policy Policy, timeout time.Duration) *http.Client {
-	if timeout <= 0 {
-		timeout = 20 * time.Second
-	}
-
-	dialer := &net.Dialer{
+func newPolicyDialer(policy Policy) *net.Dialer {
+	return &net.Dialer{
 		Timeout:   10 * time.Second,
 		KeepAlive: 30 * time.Second,
 		Control: func(_ string, address string, _ syscall.RawConn) error {
@@ -121,6 +159,14 @@ func newHTTPClient(policy Policy, timeout time.Duration) *http.Client {
 			return ValidateDialAddr(policy, addr)
 		},
 	}
+}
+
+func newHTTPClient(policy Policy, timeout time.Duration) *http.Client {
+	if timeout <= 0 {
+		timeout = 20 * time.Second
+	}
+
+	dialer := newPolicyDialer(policy)
 
 	transport := &http.Transport{
 		DialContext:           dialer.DialContext,

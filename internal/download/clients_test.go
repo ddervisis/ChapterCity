@@ -8,9 +8,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ddervisis/ChapterCity/internal/download"
 	"github.com/ddervisis/ChapterCity/internal/indexer"
@@ -182,6 +184,84 @@ func TestDownloadChapterCBZWithRetryAndComicInfo(t *testing.T) {
 	info, err := media.InspectArchive(stageRoot, res.OutputRelPath, media.DefaultArchiveLimits())
 	if err != nil || info.PageCount != 2 || info.ComicInfo == nil || info.ComicInfo.Series != "Starlight Almanac" {
 		t.Fatalf("InspectArchive assembled CBZ = %+v, err=%v", info, err)
+	}
+}
+
+func makeTestPNGBytes(t *testing.T) []byte {
+	t.Helper()
+	var pngBuf bytes.Buffer
+	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
+	img.Set(0, 0, color.RGBA{R: 50, G: 100, B: 150, A: 255})
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatalf("encode png: %v", err)
+	}
+	return pngBuf.Bytes()
+}
+
+func TestChapterCBZResumeSkipsCachedDelaysAndNeverRegressesProgress(t *testing.T) {
+	t.Parallel()
+
+	pngBytes := makeTestPNGBytes(t)
+	var requested []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requested = append(requested, r.URL.Path)
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(pngBytes)
+	}))
+	t.Cleanup(srv.Close)
+
+	stageDir := t.TempDir()
+	stageRoot, err := os.OpenRoot(stageDir)
+	if err != nil {
+		t.Fatalf("OpenRoot: %v", err)
+	}
+	t.Cleanup(func() { _ = stageRoot.Close() })
+
+	// Pre-populate valid cached pages 1..3 as if a prior download was interrupted after 3/5 pages.
+	if err := stageRoot.MkdirAll("job-resume/pages", 0o750); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	for _, name := range []string{"0001.png", "0002.png", "0003.png"} {
+		if err := media.WriteAtomicBytesRoot(stageRoot, "job-resume/pages/"+name, pngBytes); err != nil {
+			t.Fatalf("seed %s: %v", name, err)
+		}
+	}
+
+	var progress []int
+	started := time.Now()
+	res, err := download.ChapterCBZ(t.Context(), download.CBZDownloadRequest{
+		StagingRoot:   stageRoot,
+		OutputRelPath: "job-resume/chapter.cbz",
+		Pages: []indexer.ChapterPage{
+			{Index: 1, URL: srv.URL + "/p1.png"},
+			{Index: 2, URL: srv.URL + "/p2.png"},
+			{Index: 3, URL: srv.URL + "/p3.png"},
+			{Index: 4, URL: srv.URL + "/p4.png"},
+			{Index: 5, URL: srv.URL + "/p5.png"},
+		},
+		PageDelayMS: 150,
+		PublicHTTP:  srv.Client(),
+		OnProgress: func(done, _ int) {
+			progress = append(progress, done)
+		},
+	})
+	elapsed := time.Since(started)
+	if err != nil {
+		t.Fatalf("ChapterCBZ resume: %v", err)
+	}
+	if res.PageCount != 5 {
+		t.Fatalf("PageCount = %d, want 5", res.PageCount)
+	}
+	// Progress must start at cached count 3 and increase strictly monotonically: [3, 4, 5].
+	if !slices.Equal(progress, []int{3, 4, 5}) {
+		t.Fatalf("progress sequence = %v, want [3 4 5]", progress)
+	}
+	// Only pages 4 & 5 should be fetched over HTTP (1 delay between them, not 4 delays).
+	if !slices.Equal(requested, []string{"/p4.png", "/p5.png"}) {
+		t.Fatalf("requested HTTP pages = %v, want [/p4.png /p5.png]", requested)
+	}
+	if elapsed >= 500*time.Millisecond {
+		t.Fatalf("resumed download took %v; expected cached pages to skip polite delay", elapsed)
 	}
 }
 

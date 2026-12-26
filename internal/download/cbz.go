@@ -118,33 +118,53 @@ func ChapterCBZ(ctx context.Context, req CBZDownloadRequest) (*CBZDownloadResult
 func downloadAllPages(ctx context.Context, client *http.Client, req CBZDownloadRequest, pagesDir string) ([]media.PageInput, error) {
 	delay := time.Duration(max(req.PageDelayMS, 0)) * time.Millisecond
 	total := len(req.Pages)
-	pageInputs := make([]media.PageInput, 0, total)
+	pageInputs := make([]media.PageInput, total)
 
+	// Pass 1: pre-load already-cached valid pages from disk so resumed downloads start
+	// from the true cached count and never regress progress or waste polite-delay sleeps.
+	doneCount := 0
+	for i := range req.Pages {
+		if data, ext, ok := loadCachedPage(req.StagingRoot, pagesDir, i+1); ok {
+			pageInputs[i] = media.PageInput{Extension: ext, Data: data}
+			doneCount++
+		}
+	}
+	if doneCount > 0 && req.OnProgress != nil {
+		req.OnProgress(doneCount, total)
+	}
+
+	// Pass 2: download only missing pages with polite delay strictly between outbound HTTP requests.
+	fetchedCount := 0
 	for i, page := range req.Pages {
+		if len(pageInputs[i].Data) > 0 {
+			continue
+		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		if i > 0 && delay > 0 {
+		if fetchedCount > 0 && delay > 0 {
 			if err := sleepCtx(ctx, delay); err != nil {
 				return nil, err
 			}
 		}
 
-		data, ext, dlErr := fetchOrResumePage(ctx, client, req.StagingRoot, pagesDir, i+1, page)
+		data, ext, dlErr := fetchPageWithRetries(ctx, client, req.StagingRoot, pagesDir, i+1, page)
 		if dlErr != nil {
 			return nil, fmt.Errorf("download page %d/%d: %w", i+1, total, dlErr)
 		}
 
-		pageInputs = append(pageInputs, media.PageInput{Extension: ext, Data: data})
+		pageInputs[i] = media.PageInput{Extension: ext, Data: data}
+		fetchedCount++
+		doneCount++
 		if req.OnProgress != nil {
-			req.OnProgress(i+1, total)
+			req.OnProgress(doneCount, total)
 		}
 	}
 
 	return pageInputs, nil
 }
 
-func fetchOrResumePage(ctx context.Context, client *http.Client, root *os.Root, pagesDir string, idx int, page indexer.ChapterPage) ([]byte, string, error) {
+func loadCachedPage(root *os.Root, pagesDir string, idx int) ([]byte, string, bool) {
 	// Check if a previously downloaded page file already exists for resume, validating integrity before reuse.
 	for _, ext := range []string{extWebP, extJPG, extPNG, extGIF, extAVIF} {
 		candidate := path.Join(pagesDir, fmt.Sprintf("%04d%s", idx, ext))
@@ -153,12 +173,15 @@ func fetchOrResumePage(ctx context.Context, client *http.Client, root *os.Root, 
 			continue
 		}
 		if validExt, vErr := media.ValidateImageBytes(data); vErr == nil {
-			return data, validExt, nil
+			return data, validExt, true
 		}
-		// Corrupt or non-image cached file from an interrupted attempt: remove and re-fetch.
+		// Corrupt or non-image cached file from an interrupted attempt: remove so pass 2 re-fetches.
 		_ = root.Remove(candidate)
 	}
+	return nil, "", false
+}
 
+func fetchPageWithRetries(ctx context.Context, client *http.Client, root *os.Root, pagesDir string, idx int, page indexer.ChapterPage) ([]byte, string, error) {
 	var lastErr error
 	for attempt := 1; attempt <= maxPageRetries; attempt++ {
 		if ctx.Err() != nil {

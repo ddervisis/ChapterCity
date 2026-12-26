@@ -37,6 +37,14 @@ type SearchQuery struct {
 	ChapterNumber *float64
 	Categories    []int
 	Limit         int
+	OnProgress    func(phase string) // Optional live progress callback for Interactive Search UI.
+}
+
+// ReportProgress invokes OnProgress when configured.
+func (q SearchQuery) ReportProgress(phase string) {
+	if q.OnProgress != nil {
+		q.OnProgress(phase)
+	}
 }
 
 // Release represents a single candidate returned by any Torznab, Newznab, MangaDex, or YAML scanlator source.
@@ -53,6 +61,7 @@ type Release struct {
 	Peers          int
 	LanguageCode   string
 	ScanlatorGroup string
+	IsOfficial     bool
 	ChapterNumber  *float64
 	VolumeNumber   *float64
 	PublishedAt    *time.Time
@@ -83,6 +92,7 @@ type ChapterEntry struct {
 	Title         string
 	URL           string
 	Group         string
+	IsOfficial    bool
 	Language      string
 	ReleasedAt    *time.Time
 }
@@ -101,14 +111,16 @@ type PageFetcher interface {
 
 // FlareSolverrClient optionally solves Cloudflare JS/Turnstile challenges via an external FlareSolverr instance.
 type FlareSolverrClient struct {
-	Endpoint   string
-	HTTPClient *http.Client
+	Endpoint            string
+	HTTPClient          *http.Client
+	AllowPrivateTargets bool // Test-only override; production always enforces netutil.ValidatePublicURL.
 }
 
 type flareSolverrReq struct {
-	Cmd        string `json:"cmd"`
-	URL        string `json:"url"`
-	MaxTimeout int    `json:"maxTimeout"`
+	Cmd           string `json:"cmd"`
+	URL           string `json:"url"`
+	MaxTimeout    int    `json:"maxTimeout"`
+	WaitInSeconds int    `json:"waitInSeconds,omitempty"`
 }
 
 type flareSolverrResp struct {
@@ -123,24 +135,39 @@ type flareSolverrResp struct {
 
 // FetchHTML fetches targetURL via FlareSolverr (local integration HTTP client).
 func (f *FlareSolverrClient) FetchHTML(ctx context.Context, targetURL string) ([]byte, error) {
+	return f.FetchHTMLWithWait(ctx, targetURL, 0)
+}
+
+func (f *FlareSolverrClient) httpClientForFetch() *http.Client {
+	const flareHTTPTimeout = 60 * time.Second
+	if f.HTTPClient == nil {
+		return netutil.NewLocalIntegrationHTTPClient(flareHTTPTimeout)
+	}
+	cloned := *f.HTTPClient
+	if cloned.Timeout < flareHTTPTimeout {
+		cloned.Timeout = flareHTTPTimeout
+	}
+	return &cloned
+}
+
+// FetchHTMLWithWait fetches targetURL via FlareSolverr, optionally waiting waitSeconds after load
+// for client-side JavaScript SPAs to populate the DOM.
+func (f *FlareSolverrClient) FetchHTMLWithWait(ctx context.Context, targetURL string, waitSeconds int) ([]byte, error) {
 	if f == nil || strings.TrimSpace(f.Endpoint) == "" {
 		return nil, fmt.Errorf("%w: FlareSolverr URL not configured", ErrCloudflareChallenge)
 	}
-
-	const flareHTTPTimeout = 60 * time.Second
-	client := netutil.NewLocalIntegrationHTTPClient(flareHTTPTimeout)
-	if f.HTTPClient != nil {
-		cloned := *f.HTTPClient
-		if cloned.Timeout < flareHTTPTimeout {
-			cloned.Timeout = flareHTTPTimeout
+	if !f.AllowPrivateTargets {
+		if err := netutil.ValidatePublicURL(ctx, targetURL); err != nil {
+			return nil, err
 		}
-		client = &cloned
 	}
 
+	client := f.httpClientForFetch()
 	payload, err := json.Marshal(flareSolverrReq{
-		Cmd:        "request.get",
-		URL:        targetURL,
-		MaxTimeout: 45000,
+		Cmd:           "request.get",
+		URL:           targetURL,
+		MaxTimeout:    45000,
+		WaitInSeconds: max(0, min(waitSeconds, 15)),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("marshal flaresolverr request: %w", err)
