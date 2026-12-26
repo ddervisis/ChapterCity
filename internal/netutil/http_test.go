@@ -3,9 +3,17 @@ package netutil_test
 import (
 	"context"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -92,4 +100,135 @@ func TestHTTPClientsEnforceDialerSSRFPolicy(t *testing.T) {
 	if resp2.StatusCode != http.StatusOK {
 		t.Fatalf("localClient status = %d, want 200", resp2.StatusCode)
 	}
+}
+
+func TestOutboundHTTPUsesNetutil(t *testing.T) {
+	t.Parallel()
+
+	repoRoot := filepath.Join("..", "..")
+	scanDirs := []string{
+		filepath.Join(repoRoot, "cmd"),
+		filepath.Join(repoRoot, "internal"),
+	}
+
+	var violations []string
+	for _, root := range scanDirs {
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			rel, err := filepath.Rel(repoRoot, path)
+			if err != nil {
+				return err
+			}
+			relSlash := filepath.ToSlash(rel)
+			if d.IsDir() {
+				if relSlash == "internal/netutil" || relSlash == "internal/ent" {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if !strings.HasSuffix(d.Name(), ".go") || strings.HasSuffix(d.Name(), "_test.go") {
+				return nil
+			}
+
+			fileViolations, err := checkFileOutboundHTTP(path, relSlash)
+			if err != nil {
+				return err
+			}
+			violations = append(violations, fileViolations...)
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("walk %s: %v", root, err)
+		}
+	}
+
+	if len(violations) > 0 {
+		t.Fatalf("outbound HTTP must use internal/netutil constructors (NewPublicHTTPClient / NewLocalIntegrationHTTPClient):\n%s",
+			strings.Join(violations, "\n"))
+	}
+}
+
+func checkFileOutboundHTTP(path, relSlash string) ([]string, error) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, path, nil, 0)
+	if err != nil {
+		return nil, err
+	}
+
+	httpAliases := collectHTTPImportAliases(file)
+	if len(httpAliases) == 0 {
+		return nil, nil
+	}
+
+	var violations []string
+	ast.Inspect(file, func(n ast.Node) bool {
+		if msg := inspectOutboundHTTPNode(n, httpAliases); msg != "" {
+			pos := fset.Position(n.Pos())
+			violations = append(violations, relSlash+":"+strconv.Itoa(pos.Line)+": "+msg)
+		}
+		return true
+	})
+
+	return violations, nil
+}
+
+func collectHTTPImportAliases(file *ast.File) map[string]struct{} {
+	aliases := map[string]struct{}{}
+	for _, imp := range file.Imports {
+		importPath, err := strconv.Unquote(imp.Path.Value)
+		if err != nil || importPath != "net/http" {
+			continue
+		}
+		if imp.Name == nil {
+			aliases["http"] = struct{}{}
+			continue
+		}
+		if imp.Name.Name != "_" {
+			aliases[imp.Name.Name] = struct{}{}
+		}
+	}
+	return aliases
+}
+
+func inspectOutboundHTTPNode(n ast.Node, aliases map[string]struct{}) string {
+	switch node := n.(type) {
+	case *ast.CompositeLit:
+		if name, ok := matchHTTPSelector(node.Type, aliases, "Client", "Transport"); ok {
+			return "forbidden literal " + name + "{}"
+		}
+	case *ast.SelectorExpr:
+		if name, ok := matchHTTPSelector(node, aliases, "DefaultClient", "DefaultTransport"); ok {
+			return "forbidden " + name
+		}
+	case *ast.CallExpr:
+		if name, ok := matchHTTPSelector(node.Fun, aliases, "Get", "Post", "PostForm", "Head"); ok {
+			return "forbidden " + name + "()"
+		}
+		if ident, ok := node.Fun.(*ast.Ident); ok && ident.Name == "new" && len(node.Args) == 1 {
+			if name, ok := matchHTTPSelector(node.Args[0], aliases, "Client", "Transport"); ok {
+				return "forbidden new(" + name + ")"
+			}
+		}
+	}
+	return ""
+}
+
+func matchHTTPSelector(expr ast.Expr, aliases map[string]struct{}, names ...string) (string, bool) {
+	sel, ok := expr.(*ast.SelectorExpr)
+	if !ok {
+		return "", false
+	}
+	ident, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return "", false
+	}
+	if _, ok := aliases[ident.Name]; !ok {
+		return "", false
+	}
+	if !slices.Contains(names, sel.Sel.Name) {
+		return "", false
+	}
+	return ident.Name + "." + sel.Sel.Name, true
 }
