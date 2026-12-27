@@ -1485,8 +1485,8 @@
     gap: 0.2rem;
     min-width: 4rem;
     max-width: 5.25rem;
-    min-height: 2.85rem;
-    padding: 0.25rem 0.375rem;
+    height: 3.35rem;
+    padding: 0.375rem 0.375rem 0.25rem;
     border: 0;
     border-radius: 0.5rem;
     background: transparent;
@@ -1542,5 +1542,26 @@
 
   .toolbar-action--danger:hover:not(:disabled) > svg {
     color: #e11d48;
+  }
+
+  /* Borderless Servarr-style sidebar navigation links (text/icon color shift on hover & active) */
+  .sidebar-nav-link {
+    color: var(--color-ink);
+    transition: color 120ms ease;
+  }
+
+  .sidebar-nav-link:hover,
+  .sidebar-nav-link--active {
+    color: #6c5ce7;
+  }
+
+  .sidebar-sub-link {
+    color: var(--color-ink-soft);
+    transition: color 120ms ease;
+  }
+
+  .sidebar-sub-link:hover,
+  .sidebar-sub-link--active {
+    color: #6c5ce7;
   }
 }

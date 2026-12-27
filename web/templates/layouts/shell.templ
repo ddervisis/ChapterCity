@@ -36,21 +36,28 @@ func pageTitle(title string) string {
 }
 
 func navLinkClass(active bool) string {
-	base := "app-shell-item flex min-h-10 items-center justify-between gap-2 rounded-xl border-2 px-3 py-1.5 font-display text-sm font-extrabold no-underline transition-colors"
+	base := "app-shell-item sidebar-nav-link flex min-h-9 items-center justify-between gap-2 px-3 py-1.5 font-display text-sm font-extrabold no-underline"
 	if active {
-		return base + " border-ink bg-powder-soft text-ink shadow-key-sm"
+		return base + " sidebar-nav-link--active"
 	}
 
-	return base + " border-transparent text-ink hover:border-line hover:bg-paper"
+	return base
+}
+
+func navSectionClass(active bool) string {
+	if active {
+		return "border-l-[3px] border-[#6c5ce7] -ml-3 pl-2.5"
+	}
+	return ""
 }
 
 func subNavLinkClass(active bool) string {
-	base := "flex min-h-9 items-center rounded-lg px-3 py-1 text-xs font-bold no-underline transition-colors"
+	base := "sidebar-sub-link flex min-h-8 items-center px-3 py-1 text-xs font-bold no-underline"
 	if active {
-		return base + " bg-ink text-paper-soft"
+		return base + " sidebar-sub-link--active font-extrabold"
 	}
 
-	return base + " text-ink-soft hover:bg-paper hover:text-ink"
+	return base
 }
 
 // AppShell renders the main Servarr-style sidebar application shell with Toonkit styling.
@@ -225,29 +232,31 @@ func badgeIDAttrs(withIDs bool, id string) templ.Attributes {
 }
 
 templ sidebarNav(meta view.PageMeta, withIDs bool) {
-	<nav class="flex flex-1 flex-col gap-1 p-3 pb-28" aria-label="Primary">
-		<div>
-			<a href="/" class={ navLinkClass(meta.ActiveNav == "series" || meta.ActiveNav == "add") } if meta.ActiveNav == "series" { aria-current="page" }>
+	<nav class="flex flex-1 flex-col gap-0.5 p-3 pb-28" aria-label="Primary">
+		<div class={ navSectionClass(meta.ActiveNav == "series" || meta.ActiveNav == "add") }>
+			<a href="/" class={ navLinkClass(meta.ActiveNav == "series") } if meta.ActiveNav == "series" { aria-current="page" }>
 				<span class="inline-flex items-center gap-2.5">
 					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#grid"></use></svg>
 					<span class="app-shell-label">Series</span>
 				</span>
 			</a>
 			if meta.ActiveNav == "series" || meta.ActiveNav == "add" {
-				<div class="mt-1 ml-4 flex flex-col gap-0.5 border-l-2 border-line pl-2.5">
+				<div class="mt-0.5 ml-4 flex flex-col gap-0.5 pl-2.5">
 					<a href="/add" class={ subNavLinkClass(meta.ActiveNav == "add" && meta.ActiveSubNav != "import") } if meta.ActiveNav == "add" && meta.ActiveSubNav != "import" { aria-current="page" }>Add New</a>
 					<a href="/add/import" class={ subNavLinkClass(meta.ActiveNav == "add" && meta.ActiveSubNav == "import") } if meta.ActiveNav == "add" && meta.ActiveSubNav == "import" { aria-current="page" }>Library Import</a>
 				</div>
 			}
 		</div>
-		<a href="/calendar" class={ navLinkClass(meta.ActiveNav == "calendar") } if meta.ActiveNav == "calendar" { aria-current="page" }>
-			<span class="inline-flex items-center gap-2.5">
-				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#card"></use></svg>
-				<span class="app-shell-label">Calendar</span>
-			</span>
-		</a>
-		<div>
-			<a href="/activity/queue" class={ navLinkClass(meta.ActiveNav == "activity") } if meta.ActiveNav == "activity" && meta.ActiveSubNav == "queue" { aria-current="page" }>
+		<div class={ navSectionClass(meta.ActiveNav == "calendar") }>
+			<a href="/calendar" class={ navLinkClass(meta.ActiveNav == "calendar") } if meta.ActiveNav == "calendar" { aria-current="page" }>
+				<span class="inline-flex items-center gap-2.5">
+					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#card"></use></svg>
+					<span class="app-shell-label">Calendar</span>
+				</span>
+			</a>
+		</div>
+		<div class={ navSectionClass(meta.ActiveNav == "activity") }>
+			<a href="/activity/queue" class={ navLinkClass(meta.ActiveNav == "activity" && meta.ActiveSubNav == "") } if meta.ActiveNav == "activity" && meta.ActiveSubNav == "queue" { aria-current="page" }>
 				<span class="inline-flex items-center gap-2.5">
 					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#clock"></use></svg>
 					<span class="app-shell-label">Activity</span>
@@ -259,15 +268,15 @@ templ sidebarNav(meta view.PageMeta, withIDs bool) {
 				</span>
 			</a>
 			if meta.ActiveNav == "activity" {
-				<div class="mt-1 ml-4 flex flex-col gap-0.5 border-l-2 border-line pl-2.5">
+				<div class="mt-0.5 ml-4 flex flex-col gap-0.5 pl-2.5">
 					<a href="/activity/queue" class={ subNavLinkClass(meta.ActiveSubNav == "queue") } if meta.ActiveSubNav == "queue" { aria-current="page" }>Queue</a>
 					<a href="/activity/history" class={ subNavLinkClass(meta.ActiveSubNav == "history") } if meta.ActiveSubNav == "history" { aria-current="page" }>History</a>
 					<a href="/activity/blocklist" class={ subNavLinkClass(meta.ActiveSubNav == "blocklist") } if meta.ActiveSubNav == "blocklist" { aria-current="page" }>Blocklist</a>
 				</div>
 			}
 		</div>
-		<div>
-			<a href="/wanted/missing" class={ navLinkClass(meta.ActiveNav == "wanted") } if meta.ActiveNav == "wanted" && meta.ActiveSubNav == "missing" { aria-current="page" }>
+		<div class={ navSectionClass(meta.ActiveNav == "wanted") }>
+			<a href="/wanted/missing" class={ navLinkClass(meta.ActiveNav == "wanted" && meta.ActiveSubNav == "") } if meta.ActiveNav == "wanted" && meta.ActiveSubNav == "missing" { aria-current="page" }>
 				<span class="inline-flex items-center gap-2.5">
 					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bolt"></use></svg>
 					<span class="app-shell-label">Wanted</span>
@@ -279,22 +288,22 @@ templ sidebarNav(meta view.PageMeta, withIDs bool) {
 				</span>
 			</a>
 			if meta.ActiveNav == "wanted" {
-				<div class="mt-1 ml-4 flex flex-col gap-0.5 border-l-2 border-line pl-2.5">
+				<div class="mt-0.5 ml-4 flex flex-col gap-0.5 pl-2.5">
 					<a href="/wanted/missing" class={ subNavLinkClass(meta.ActiveSubNav == "missing") } if meta.ActiveSubNav == "missing" { aria-current="page" }>Missing</a>
 					<a href="/wanted/cutoff" class={ subNavLinkClass(meta.ActiveSubNav == "cutoff") } if meta.ActiveSubNav == "cutoff" { aria-current="page" }>Cutoff Unmet</a>
 				</div>
 			}
 		</div>
 		<hr class="my-2 border-t-2 border-line"/>
-		<div>
-			<a href="/settings" class={ navLinkClass(meta.ActiveNav == "settings") } if meta.ActiveNav == "settings" && meta.ActiveSubNav == "" { aria-current="page" }>
+		<div class={ navSectionClass(meta.ActiveNav == "settings") }>
+			<a href="/settings" class={ navLinkClass(meta.ActiveNav == "settings" && meta.ActiveSubNav == "") } if meta.ActiveNav == "settings" && meta.ActiveSubNav == "" { aria-current="page" }>
 				<span class="inline-flex items-center gap-2.5">
 					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
 					<span class="app-shell-label">Settings</span>
 				</span>
 			</a>
 			if meta.ActiveNav == "settings" {
-				<div class="mt-1 ml-4 flex flex-col gap-0.5 border-l-2 border-line pl-2.5">
+				<div class="mt-0.5 ml-4 flex flex-col gap-0.5 pl-2.5">
 					<a href="/settings/media" class={ subNavLinkClass(meta.ActiveSubNav == "media") } if meta.ActiveSubNav == "media" { aria-current="page" }>Media Management</a>
 					<a href="/settings/profiles" class={ subNavLinkClass(meta.ActiveSubNav == "profiles") } if meta.ActiveSubNav == "profiles" { aria-current="page" }>Profiles</a>
 					<a href="/settings/indexers" class={ subNavLinkClass(meta.ActiveSubNav == "indexers") } if meta.ActiveSubNav == "indexers" { aria-current="page" }>Indexers</a>
@@ -304,8 +313,8 @@ templ sidebarNav(meta view.PageMeta, withIDs bool) {
 				</div>
 			}
 		</div>
-		<div>
-			<a href="/system/status" class={ navLinkClass(meta.ActiveNav == "system") }>
+		<div class={ navSectionClass(meta.ActiveNav == "system") }>
+			<a href="/system/status" class={ navLinkClass(meta.ActiveNav == "system" && meta.ActiveSubNav == "") }>
 				<span class="inline-flex items-center gap-2.5">
 					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#monitor"></use></svg>
 					<span class="app-shell-label">System</span>
@@ -317,7 +326,7 @@ templ sidebarNav(meta view.PageMeta, withIDs bool) {
 				</span>
 			</a>
 			if meta.ActiveNav == "system" {
-				<div class="mt-1 ml-4 flex flex-col gap-0.5 border-l-2 border-line pl-2.5">
+				<div class="mt-0.5 ml-4 flex flex-col gap-0.5 pl-2.5">
 					<a href="/system/status" class={ subNavLinkClass(meta.ActiveSubNav == "status") } if meta.ActiveSubNav == "status" { aria-current="page" }>Status</a>
 					<a href="/system/tasks" class={ subNavLinkClass(meta.ActiveSubNav == "tasks") } if meta.ActiveSubNav == "tasks" { aria-current="page" }>Tasks</a>
 					<a href="/system/backup" class={ subNavLinkClass(meta.ActiveSubNav == "backup") } if meta.ActiveSubNav == "backup" { aria-current="page" }>Backup</a>
