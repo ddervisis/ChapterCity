@@ -1244,12 +1244,19 @@
     flex-shrink: 0;
     width: 2.625rem;
     border: 2px solid var(--color-border);
-    border-top-right-radius: 0.75rem;
-    border-bottom-right-radius: 0.75rem;
     background-color: var(--color-paper-deep);
     color: var(--color-ink-soft);
     cursor: pointer;
     transition: color 120ms ease, background-color 120ms ease, opacity 120ms ease;
+  }
+
+  .input-addon-group > .input-addon-btn:not(:last-child) {
+    border-right-width: 0;
+  }
+
+  .input-addon-group > .input-addon-btn:last-child {
+    border-top-right-radius: 0.75rem;
+    border-bottom-right-radius: 0.75rem;
   }
 
   .input-addon-btn:hover:not(:disabled) {
