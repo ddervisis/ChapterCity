@@ -87,6 +87,7 @@ func handleVolumeToggleMonitor(libSvc LibraryService) echo.HandlerFunc {
 		chCol, chDir := parseChapterTableSort(c)
 		groups := mapVolumeGroupsWithActivity(detail)
 		sortVolumeGroupChapters(groups, chCol, chDir)
+		prepareVolumeGroupsForInitialRender(groups, 1, "", false)
 		grp, found := findVolumeGroupView(groups, id)
 		if !found {
 			return false, nil

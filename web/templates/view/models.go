@@ -333,38 +333,46 @@ type VolumePackFileView struct {
 
 // VolumeGroupView groups chapters under one collapsible Volume (or Unassigned).
 type VolumeGroupView struct {
-	VolumeID        string
-	VolumeDisplay   string
-	Heading         string
-	Monitored       bool
-	SeriesMonitored bool
-	DefaultOpen     bool
-	OwnedCount      int
-	TotalCount      int
-	Chapters        []ChapterRowView
-	VolumeFiles     []VolumePackFileView
+	VolumeID          string
+	VolumeDisplay     string
+	Heading           string
+	Monitored         bool
+	SeriesMonitored   bool
+	DefaultOpen       bool
+	LazyChapters      bool
+	ChapterPage       int
+	ChapterTotalPages int
+	ChapterPageStart  int
+	ChapterPageEnd    int
+	FilteredCount     int
+	ChapterQuery      string
+	OwnedCount        int
+	TotalCount        int
+	Chapters          []ChapterRowView
+	VolumeFiles       []VolumePackFileView
 }
 
 // MediaFileRowView represents one physical archive file on disk in the Manage Files dialog & tab.
 type MediaFileRowView struct {
-	ID             string
-	Filename       string
-	RelativePath   string
-	SizeBytes      int64
-	SizeLabel      string
-	PageCount      int
-	Format         string
-	QualityTier    string
-	QualityLabel   string
-	ScanlatorGroup string
-	LanguageCode   string
-	LanguageLabel  string
-	CurrentTarget  string // "", "ch:<id>", "vol:<id>"
-	CurrentLabel   string
-	Matched        bool
-	Confidence     int
-	MatchSource    string
-	ConfidenceHint string
+	ID                       string
+	Filename                 string
+	RelativePath             string
+	SizeBytes                int64
+	SizeLabel                string
+	PageCount                int
+	Format                   string
+	QualityTier              string
+	QualityLabel             string
+	ScanlatorGroup           string
+	LanguageCode             string
+	LanguageLabel            string
+	CurrentTarget            string // "", "ch:<id>", "vol:<id>"
+	CurrentLabel             string
+	CurrentTargetOptionLabel string // exact label matching shared datalist option on large series
+	Matched                  bool
+	Confidence               int
+	MatchSource              string
+	ConfidenceHint           string
 }
 
 // SeriesDetailView backs the full-width Servarr-style Series Detail page (/series/{id}).
@@ -408,6 +416,12 @@ type SeriesDetailView struct {
 	VolumeGroups                     []VolumeGroupView
 	ChapterTablePrefs                TablePrefsView
 	MediaFiles                       []MediaFileRowView
+	TotalMediaFiles                  int
+	FilesPage                        int
+	FilesTotalPages                  int
+	FilesPageStart                   int
+	FilesPageEnd                     int
+	UseTargetDatalist                bool
 	UnmatchedFiles                   int
 	VolumeOptions                    []SelectOption
 	ChapterOptions                   []SelectOption

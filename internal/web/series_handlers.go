@@ -263,15 +263,13 @@ func handleSeriesDetail(authSvc AuthService, libSvc LibraryService) echo.Handler
 	}
 }
 
+const seriesTabFiles = "files"
+
 func normalizeSeriesTab(raw string) string {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "files":
-		return "files"
-	case "details":
+	if strings.EqualFold(strings.TrimSpace(raw), "details") {
 		return "details"
-	default:
-		return "chapters"
 	}
+	return "chapters"
 }
 
 func handleSeriesEdit(libSvc LibraryService) echo.HandlerFunc {
@@ -523,6 +521,21 @@ func mapSeriesDetailToView(d *library.SeriesDetail, activeTab string, tablePrefs
 		libDefRPName = d.Library.Edges.DefaultReleaseProfile.Name
 	}
 
+	var (
+		mediaFiles []view.MediaFileRowView
+		volOpts    []view.SelectOption
+		chOpts     []view.SelectOption
+		qpOpts     []view.SelectOption
+		langOpts   []view.SelectOption
+	)
+	if activeTab == seriesTabFiles {
+		mediaFiles = mapMediaFilesToView(d)
+		volOpts = buildVolumeSelectOptions(d.VolumeGroups)
+		chOpts = buildChapterSelectOptions(d.VolumeGroups)
+		qpOpts = toQualityTierOptions()
+		langOpts = toLanguageOptions()
+	}
+
 	return view.SeriesDetailView{
 		ID:                               s.ID.String(),
 		ActiveTab:                        activeTab,
@@ -559,12 +572,13 @@ func mapSeriesDetailToView(d *library.SeriesDetail, activeTab string, tablePrefs
 		Aliases:                          mapAliasesToView(d.Aliases),
 		VolumeGroups:                     mapVolumeGroupsWithActivity(d),
 		ChapterTablePrefs:                tablePrefs,
-		MediaFiles:                       mapMediaFilesToView(d),
+		MediaFiles:                       mediaFiles,
+		TotalMediaFiles:                  len(d.MediaFiles),
 		UnmatchedFiles:                   d.UnmatchedFiles,
-		VolumeOptions:                    buildVolumeSelectOptions(d.VolumeGroups),
-		ChapterOptions:                   buildChapterSelectOptions(d.VolumeGroups),
-		QualityTierOptions:               toQualityTierOptions(),
-		LanguageOptions:                  toLanguageOptions(),
+		VolumeOptions:                    volOpts,
+		ChapterOptions:                   chOpts,
+		QualityTierOptions:               qpOpts,
+		LanguageOptions:                  langOpts,
 		OwnedVolumes:                     d.OwnedVolumes,
 		TotalVolumes:                     d.TotalVolumes,
 		OwnedChapters:                    d.OwnedChapters,
@@ -1095,12 +1109,19 @@ func applySeriesDetailSort(c echo.Context, vd *view.SeriesDetailView) {
 	chCol, chDir := colKeyChapter, sortDirAsc
 	filesCol, filesDir := "path", sortDirAsc
 
-	if vd.ActiveTab == "files" {
+	if vd.ActiveTab == seriesTabFiles {
 		filesCol, filesDir = parseTableSort(c, "path", sortDirAsc, "path", "target", colKeyGroup, colKeyQuality, colKeyLanguage, "size", "confidence")
 		sortMediaFileRows(vd.MediaFiles, filesCol, filesDir)
+		pageParam := strings.TrimSpace(c.QueryParam("files_page"))
+		if pageParam == "" {
+			pageParam = strings.TrimSpace(c.QueryParam("page"))
+		}
+		sliceMediaFilesPage(vd, parsePositivePage(pageParam))
 	} else {
 		chCol, chDir = parseChapterTableSort(c)
 		sortVolumeGroupChapters(vd.VolumeGroups, chCol, chDir)
+		forceEager := c.QueryParam("ch_page") != "" || c.QueryParam("ch_q") != "" || c.QueryParam("sort") != ""
+		prepareVolumeGroupsForInitialRender(vd.VolumeGroups, parsePositivePage(c.QueryParam("ch_page")), c.QueryParam("ch_q"), forceEager)
 	}
 
 	vd.ChapterSort = chCol

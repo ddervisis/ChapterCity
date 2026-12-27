@@ -871,6 +871,15 @@
     transition: opacity 140ms ease, transform 140ms ease, visibility 140ms ease;
   }
 
+  .hover-card::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: -0.75rem;
+    height: 0.75rem;
+  }
+
   .hover-card-wrap:hover .hover-card,
   .hover-card-wrap:focus-within .hover-card {
     opacity: 1;
@@ -1236,6 +1245,16 @@
   }
 
   /* Collapsible Volume group cards (.volume-group-card) */
+  .volume-group-card {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 56px;
+  }
+
+  .volume-group-card tbody > tr {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 42px;
+  }
+
   .volume-group-card > summary::-webkit-details-marker {
     display: none;
   }
@@ -1446,6 +1465,19 @@
   }
 
   #compare-candidates-dialog.htmx-request #compare-candidates-body {
+    display: none;
+  }
+
+  /* Zero-JS clean loading state for lazy-loaded Manage Files modal */
+  #manage-files-dialog .files-loading-state {
+    display: none;
+  }
+
+  #manage-files-dialog.htmx-request .files-loading-state {
+    display: flex;
+  }
+
+  #manage-files-dialog.htmx-request #manage-files-dialog-body {
     display: none;
   }
 }
