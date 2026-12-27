@@ -1120,8 +1120,9 @@ templ VolumeChapterRowsChunk(seriesID string, grp view.VolumeGroupView, tablePre
 	if grp.ChapterPage < grp.ChapterTotalPages {
 		<tr
 			hx-get={ chapterGroupAppendURL(seriesID, grp.VolumeID, grp.ChapterPage+1, tablePrefs.SortCol, tablePrefs.SortDir, grp.ChapterQuery) }
-			hx-trigger="revealed"
+			hx-trigger="intersect once, click"
 			hx-swap="outerHTML"
+			class="cursor-pointer"
 		>
 			<td colspan={ fmt.Sprintf("%d", visibleChapterColsCount(tablePrefs.Columns)+2) } class="px-4 py-3 text-center text-xs font-bold text-muted">
 				<span class="inline-flex items-center gap-2">

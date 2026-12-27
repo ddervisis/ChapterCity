@@ -1245,14 +1245,9 @@
   }
 
   /* Collapsible Volume group cards (.volume-group-card) */
-  .volume-group-card {
+  .volume-group-card:not([open]) {
     content-visibility: auto;
     contain-intrinsic-size: auto 56px;
-  }
-
-  .volume-group-card tbody > tr {
-    content-visibility: auto;
-    contain-intrinsic-size: auto 42px;
   }
 
   .volume-group-card > summary::-webkit-details-marker {

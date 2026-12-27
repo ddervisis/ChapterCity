@@ -146,7 +146,7 @@ func assertInitialSeriesDetailIsLightweight(t *testing.T, srv *web.Server, serie
 func assertLazyChaptersPaginationSortAndFilter(t *testing.T, srv *web.Server, seriesID string) {
 	t.Helper()
 
-	const revealedAttr = `hx-trigger="revealed"`
+	const revealedAttr = `hx-trigger="intersect once, click"`
 
 	p1 := fetchHTMXHTML(t, srv, "/series/"+seriesID+"/chapters-page?page=1")
 	assertHTMLMatches(t, "chapters page 1", p1,
