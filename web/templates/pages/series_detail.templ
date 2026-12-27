@@ -134,64 +134,40 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 								</div>
 							</div>
 						}
-						if data.AniListScore != "" {
-							<span class="rounded-full border-2 border-ink bg-paper-soft px-2.5 py-0.5 font-display text-xs font-black tabular-nums text-ink">
-								★ { data.AniListScore }%
-							</span>
-						}
 						if data.IsAdult {
 							<span class="rounded-full border-2 border-ink bg-candy-soft px-2.5 py-0.5 font-display text-xs font-black text-danger">18+</span>
 						}
 					</div>
-					if (data.TitleRomaji != "" && !strings.EqualFold(data.TitleRomaji, data.TitleCanonical)) || len(data.Authors) > 0 || len(data.Artists) > 0 {
-						<p class="text-xs font-bold text-ink-soft">
-							if data.TitleRomaji != "" && !strings.EqualFold(data.TitleRomaji, data.TitleCanonical) {
-								<span class="text-ink">{ data.TitleRomaji }</span>
-							}
-							if len(data.Authors) > 0 {
-								<span class="ml-2 text-muted">Story:</span> <span class="text-ink">{ strings.Join(data.Authors, ", ") }</span>
-							}
-							if len(data.Artists) > 0 {
-								<span class="ml-2 text-muted">Art:</span> <span class="text-ink">{ strings.Join(data.Artists, ", ") }</span>
-							}
-						</p>
-					}
+					<p class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-bold text-ink-soft">
+						if data.AniListScore != "" {
+							<span class="font-display font-black tabular-nums text-ink">★ { data.AniListScore }%</span>
+							<span class="text-muted" aria-hidden="true">·</span>
+						}
+						<span class="font-display font-extrabold text-ink uppercase">{ data.MediaType }</span>
+						if year := heroStartYear(data.StartDate); year != "" {
+							<span class="text-muted" aria-hidden="true">·</span>
+							<span class="tabular-nums text-ink" title={ data.StartDate }>{ year }</span>
+						}
+						if len(data.Authors) > 0 {
+							<span class="text-muted" aria-hidden="true">·</span>
+							<span><span class="text-muted">Story:</span> <span class="text-ink">{ strings.Join(data.Authors, ", ") }</span></span>
+						}
+						if len(data.Artists) > 0 {
+							<span class="text-muted" aria-hidden="true">·</span>
+							<span><span class="text-muted">Art:</span> <span class="text-ink">{ strings.Join(data.Artists, ", ") }</span></span>
+						}
+					</p>
 					<div class="flex flex-wrap items-center gap-1.5 text-xs">
-						<span class="inline-flex items-center gap-1.5 rounded-lg border border-ink bg-paper-soft px-2.5 py-1 font-mono text-[11px] font-bold text-ink">
+						<span class="inline-flex items-center gap-1.5 rounded-lg border border-ink bg-paper-soft px-2.5 py-1 font-mono text-[11px] font-bold text-ink" title={ heroPathTooltip(data) }>
 							<svg class="size-3.5 shrink-0" width="14" height="14" aria-hidden="true"><use href="/static/icons.svg#folder"></use></svg>
 							<span class="break-all">{ data.DiskPath }</span>
 						</span>
-						<span class="inline-flex items-center rounded-lg border border-ink bg-paper-soft px-2.5 py-1 font-display font-extrabold tabular-nums text-ink">
+						<span class="inline-flex items-center rounded-lg border border-ink bg-paper-soft px-2.5 py-1 font-display font-extrabold tabular-nums text-ink" title="Disk Usage">
 							{ data.DiskSizeLabel }
 						</span>
-						<span class="inline-flex items-center rounded-lg border border-ink bg-paper-soft px-2.5 py-1 font-display font-extrabold text-ink" title="Root Folder">
-							{ data.LibraryName }
-						</span>
-						if data.QualityProfileName != "" {
-							<span class="inline-flex items-center rounded-lg border border-ink bg-paper-soft px-2.5 py-1 font-display font-extrabold text-ink" title="Quality Profile">
-								{ data.QualityProfileName }
-							</span>
-						}
-						if data.ReleaseProfileName != "" {
-							<span class="inline-flex items-center rounded-lg border border-ink bg-butter-soft px-2.5 py-1 font-display font-extrabold text-ink" title="Release Profile">
-								{ data.ReleaseProfileName }
-							</span>
-						} else {
-							<span class="inline-flex items-center rounded-lg border border-line bg-paper-soft px-2.5 py-1 font-display font-extrabold text-muted" title="No Release Profile attached">
-								No Release Profile
-							</span>
-						}
-						<span class="inline-flex items-center rounded-lg border border-ink bg-paper-soft px-2.5 py-1 font-display font-extrabold text-ink uppercase">
-							{ data.MediaType }
-						</span>
-						<span class="inline-flex items-center rounded-lg border border-ink bg-paper-soft px-2.5 py-1 font-display font-extrabold text-ink uppercase">
+						<span class="inline-flex items-center rounded-lg border border-ink bg-paper-soft px-2.5 py-1 font-display font-extrabold text-ink uppercase" title={ heroProfilesTooltip(data) }>
 							{ data.PublicationStatus }
 						</span>
-						if data.StartDate != "" {
-							<span class="inline-flex items-center rounded-lg border border-ink bg-paper-soft px-2.5 py-1 font-display font-extrabold tabular-nums text-ink">
-								{ data.StartDate }
-							</span>
-						}
 						<span id="series-owned-summary" class="inline-flex items-center rounded-lg border border-ink bg-leaf-soft px-2.5 py-1 font-display font-black tabular-nums text-ink">
 							{ formatSeriesOwnedSummary(data.OwnedVolumes, data.TotalVolumes, data.OwnedChapters, data.TotalChapters) }
 						</span>
@@ -2068,6 +2044,32 @@ func volumePackListClass(hasChaptersBelow bool) string {
 		return "divide-y divide-line border-b border-line"
 	}
 	return "divide-y divide-line"
+}
+
+func heroStartYear(startDate string) string {
+	trimmed := strings.TrimSpace(startDate)
+	if len(trimmed) >= 4 {
+		return trimmed[:4]
+	}
+	return trimmed
+}
+
+func heroPathTooltip(data view.SeriesDetailView) string {
+	if data.LibraryName != "" {
+		return "Root Folder: " + data.LibraryName
+	}
+	return "Series Folder"
+}
+
+func heroProfilesTooltip(data view.SeriesDetailView) string {
+	var parts []string
+	if data.QualityProfileName != "" {
+		parts = append(parts, "Quality: "+data.QualityProfileName)
+	}
+	if data.ReleaseProfileName != "" {
+		parts = append(parts, "Release: "+data.ReleaseProfileName)
+	}
+	return strings.Join(parts, " · ")
 }
 
 func hasDirectCandidates(cands []view.SearchCandidateView) bool {
