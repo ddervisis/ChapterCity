@@ -40,25 +40,27 @@ templ SeriesIndexPage(meta view.PageMeta, data view.SeriesIndexView) {
 				hx-get="/"
 				hx-target="#series-results"
 				hx-push-url="true"
-				hx-trigger="change, input changed delay:200ms from:#series-filter-q"
-				class="flex min-w-0 flex-1 flex-wrap items-center gap-2"
+				hx-trigger="change"
+				class="ml-auto flex flex-wrap items-center gap-2"
 			>
-				<label class="sr-only" for="series-filter-q">Filter library</label>
-				<input
-					id="series-filter-q"
-					type="search"
-					name="q"
-					value={ data.Query }
-					placeholder="Filter series by title or alias..."
-					class="h-10 min-w-44 flex-1 rounded-xl border-2 border-ink bg-paper px-3 text-sm font-semibold text-ink"
-				/>
-				<select name="library_id" aria-label="Filter by root folder" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-2.5 text-xs font-extrabold text-ink">
+				if data.Query != "" {
+					<input type="hidden" name="q" value={ data.Query }/>
+					<a
+						href="/"
+						class="inline-flex h-10 items-center gap-1.5 rounded-xl border-2 border-ink bg-butter-soft px-3 text-xs font-extrabold text-ink no-underline hover:bg-butter"
+						title="Clear search filter"
+					>
+						<span>Search: { data.Query }</span>
+						<span aria-hidden="true">×</span>
+					</a>
+				}
+				<select name="library_id" aria-label="Filter by root folder" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-extrabold text-ink">
 					<option value="">All Root Folders</option>
 					for _, lib := range data.Libraries {
 						<option value={ lib.ID } selected?={ data.LibraryID == lib.ID }>{ lib.Label }</option>
 					}
 				</select>
-				<select name="status" aria-label="Filter by status" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-2.5 text-xs font-extrabold text-ink">
+				<select name="status" aria-label="Filter by status" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-extrabold text-ink">
 					<option value="" selected?={ data.Status == "" }>All Statuses</option>
 					<option value="monitored" selected?={ data.Status == "monitored" }>Monitored</option>
 					<option value="missing" selected?={ data.Status == "missing" }>Missing Chapters</option>
@@ -66,12 +68,12 @@ templ SeriesIndexPage(meta view.PageMeta, data view.SeriesIndexView) {
 					<option value="finished" selected?={ data.Status == "finished" }>Ended</option>
 					<option value="hiatus" selected?={ data.Status == "hiatus" }>Hiatus</option>
 				</select>
-				<select name="sort" aria-label="Sort series" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-2.5 text-xs font-extrabold text-ink">
+				<select name="sort" aria-label="Sort series" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-extrabold text-ink">
 					<option value="title" selected?={ data.Sort == "" || data.Sort == "title" }>Title A–Z</option>
 					<option value="missing" selected?={ data.Sort == "missing" }>Most Missing</option>
 					<option value="added" selected?={ data.Sort == "added" }>Recently Added</option>
 				</select>
-				<select name="view" aria-label="View layout" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-2.5 text-xs font-extrabold text-ink">
+				<select name="view" aria-label="View layout" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-extrabold text-ink">
 					<option value="grid" selected?={ data.ViewMode != "table" }>Posters</option>
 					<option value="table" selected?={ data.ViewMode == "table" }>Table</option>
 				</select>
