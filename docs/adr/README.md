@@ -13,6 +13,6 @@ This directory records the foundational architectural decisions for **Chapter Ci
 | [0005](0005-hybrid-acquisition-torznab-newznab-and-direct-scanlators.md) | Unified Acquisition Across Torznab/Newznab and Direct Web Scanlators (Optional FlareSolverr & Headless Browser CDP) | Accepted |
 | [0006](0006-cbz-comicinfo-hardlinks-and-recycle-bin.md) | `.cbz` + `ComicInfo.xml` Standard, Opt-In WebP, Hardlinks, and Recycle Bin | Accepted |
 | [0007](0007-servarr-auth-modes-and-api-key.md) | Servarr-Style Optional Auth (`none`/`forms`/`external`), `X-Api-Key`, and OPDS v1.2 | Accepted |
-| [0008](0008-single-distroless-container-deployment.md) | Single Self-Contained Distroless Container (`:8080`, `UID:GID`, Built-In SQLite Backups) | Accepted |
+| [0008](0008-single-distroless-container-deployment.md) | Single Self-Contained Distroless Container (`:9393`, `UID:GID`, Built-In SQLite Backups) | Accepted |
 | [0009](0009-declarative-yaml-scanlator-engine-and-definition-sync.md) | Declarative YAML Scanlator Engine & 2-Tier Definition Sync | Accepted |
 | [0010](0010-huma-v2-openapi.md) | Huma v2 on Echo for Typed `/api/v1` REST API & Auto-Generated OpenAPI 3.0.3 | Accepted |

@@ -9,6 +9,7 @@ import (
 
 	"github.com/labstack/echo/v4"
 
+	"github.com/ddervisis/ChapterCity/internal/version"
 	"github.com/ddervisis/ChapterCity/web/templates/pages"
 	"github.com/ddervisis/ChapterCity/web/templates/view"
 )
@@ -17,7 +18,7 @@ func handleSystemStatusGet(authSvc AuthService, libSvc LibraryService, sysSvc Sy
 	return func(c echo.Context) error {
 		SetVaryHTMX(c)
 		data := view.SystemStatusPageView{
-			AppVersion: "v1.0.0",
+			AppVersion: version.Version,
 			AuthMethod: string(authSvc.Method()),
 		}
 		if sysSvc != nil {

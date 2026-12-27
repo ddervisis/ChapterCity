@@ -1,0 +1,305 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate Tag, Ancestry & CI Gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read
+    outputs:
+      tag: ${{ steps.parse.outputs.tag }}
+      version: ${{ steps.parse.outputs.version }}
+      major: ${{ steps.parse.outputs.major }}
+      minor: ${{ steps.parse.outputs.minor }}
+      patch: ${{ steps.parse.outputs.patch }}
+      is_prerelease: ${{ steps.parse.outputs.is_prerelease }}
+      image: ${{ steps.parse.outputs.image }}
+      build_date: ${{ steps.parse.outputs.build_date }}
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate semver tag and compute outputs
+        id: parse
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Tag '${TAG}' does not match strict semver (vX.Y.Z or vX.Y.Z-prerelease)."
+            exit 1
+          fi
+          MAJOR="${BASH_REMATCH[1]}"
+          MINOR="${BASH_REMATCH[2]}"
+          PATCH="${BASH_REMATCH[3]}"
+          PRERELEASE="${BASH_REMATCH[4]}"
+          VERSION="${TAG#v}"
+          IS_PRE="false"
+          if [ -n "$PRERELEASE" ]; then
+            IS_PRE="true"
+          fi
+          IMAGE="ghcr.io/$(echo "$REPO" | tr '[:upper:]' '[:lower:]')"
+          BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "major=${MAJOR}" >> "$GITHUB_OUTPUT"
+          echo "minor=${MINOR}" >> "$GITHUB_OUTPUT"
+          echo "patch=${PATCH}" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=${IS_PRE}" >> "$GITHUB_OUTPUT"
+          echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
+          echo "build_date=${BUILD_DATE}" >> "$GITHUB_OUTPUT"
+
+      - name: Verify tagged commit is in origin/main ancestry
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          if ! git merge-base --is-ancestor "$SHA" origin/main; then
+            echo "::error::Commit ${SHA} is not reachable from origin/main. Merge to main before tagging a release."
+            exit 1
+          fi
+
+      - name: Verify green CI on exact tagged SHA and no existing release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          TAG: ${{ steps.parse.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            echo "::error::GitHub Release '${TAG}' already exists; refusing to overwrite."
+            exit 1
+          fi
+
+          CHECKS_JSON="$(gh api "repos/${REPO}/commits/${SHA}/check-runs?per_page=100")"
+          for REQUIRED_JOB in "Lint, Test & Security" "Production Docker Build"; do
+            MATCH="$(printf '%s' "$CHECKS_JSON" | jq -r --arg name "$REQUIRED_JOB" \
+              '[.check_runs[] | select(.name == $name and .status == "completed" and .conclusion == "success")][0].html_url // ""')"
+            if [ -z "$MATCH" ]; then
+              echo "::error::Required CI check '${REQUIRED_JOB}' has not passed on exact commit ${SHA}."
+              exit 1
+            fi
+            echo "Verified '${REQUIRED_JOB}' passed for ${SHA}: ${MATCH}"
+          done
+
+  smoke-test:
+    name: Container Smoke Test
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build amd64 release candidate image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: chaptercity:release-smoke
+          build-args: |
+            VERSION=${{ needs.validate.outputs.tag }}
+            COMMIT=${{ github.sha }}
+            BUILD_DATE=${{ needs.validate.outputs.build_date }}
+          cache-from: type=gha
+
+      - name: Verify --version and --healthcheck in hardened container
+        env:
+          TAG: ${{ needs.validate.outputs.tag }}
+        run: ./scripts/smoke-test-container.sh chaptercity:release-smoke "${TAG} "
+
+  publish:
+    name: Publish Multi-Arch GHCR & GitHub Release
+    needs: [validate, smoke-test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: read
+      pull-requests: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute GHCR tags
+        id: tags
+        env:
+          IMAGE: ${{ needs.validate.outputs.image }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          MAJOR: ${{ needs.validate.outputs.major }}
+          MINOR: ${{ needs.validate.outputs.minor }}
+          IS_PRE: ${{ needs.validate.outputs.is_prerelease }}
+        run: |
+          set -euo pipefail
+          {
+            echo "tags<<EOF"
+            echo "${IMAGE}:${VERSION}"
+            if [ "$IS_PRE" != "true" ]; then
+              echo "${IMAGE}:${MAJOR}.${MINOR}"
+              echo "${IMAGE}:${MAJOR}"
+              echo "${IMAGE}:latest"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build and push multi-arch release image
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          sbom: true
+          provenance: mode=max
+          tags: ${{ steps.tags.outputs.tags }}
+          build-args: |
+            VERSION=${{ needs.validate.outputs.tag }}
+            COMMIT=${{ github.sha }}
+            BUILD_DATE=${{ needs.validate.outputs.build_date }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Attest container build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ${{ needs.validate.outputs.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          TAG: ${{ needs.validate.outputs.tag }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          MAJOR: ${{ needs.validate.outputs.major }}
+          MINOR: ${{ needs.validate.outputs.minor }}
+          PATCH: ${{ needs.validate.outputs.patch }}
+          IS_PRE: ${{ needs.validate.outputs.is_prerelease }}
+          IMAGE: ${{ needs.validate.outputs.image }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          set -euo pipefail
+
+          # 1. Generate categorized PR changelog using .github/release.yml
+          PR_NOTES="$(gh api -X POST "repos/${REPO}/releases/generate-notes" \
+            -f tag_name="$TAG" \
+            -f target_commitish="$SHA" \
+            --jq '.body // ""')"
+
+          # 2. Resolve matching Milestone (vMAJOR.MINOR) and linked closed Epics / Issues
+          MS_TITLE="v${MAJOR}.${MINOR}"
+          MS_FILE="$(mktemp)"
+          MS_ISSUES_FILE="$(mktemp)"
+          NOTES_FILE="$(mktemp)"
+          trap 'rm -f "$MS_FILE" "$MS_ISSUES_FILE" "$NOTES_FILE"' EXIT
+
+          gh api "repos/${REPO}/milestones?state=all&per_page=100" \
+            | jq --arg t "$MS_TITLE" '[.[] | select(.title == $t)][0] // {}' > "$MS_FILE"
+          MS_NUM="$(jq -r '.number // ""' "$MS_FILE")"
+          MS_URL="$(jq -r '.html_url // ""' "$MS_FILE")"
+          MS_DESC="$(jq -r '.description // ""' "$MS_FILE")"
+
+          EPICS_MD=""
+          ISSUES_MD=""
+          if [ "$PATCH" = "0" ] && [ -n "$MS_NUM" ]; then
+            gh api --paginate "repos/${REPO}/issues?milestone=${MS_NUM}&state=closed&per_page=100" \
+              | jq -s 'add // []' > "$MS_ISSUES_FILE"
+            EPICS_MD="$(jq -r '[.[] | select(.pull_request == null and ([.labels[].name] | index("epic") != null))] | sort_by(.number)[] | "- #\(.number) \(.title)"' "$MS_ISSUES_FILE")"
+            ISSUES_MD="$(jq -r '[.[] | select(.pull_request == null and ([.labels[].name] | index("epic") == null))] | sort_by(.number)[] | "- #\(.number) \(.title)"' "$MS_ISSUES_FILE")"
+          else
+            # For patch releases (or tags without a milestone), collect issues closed by PRs in this release.
+            PR_NUMS="$(printf '%s\n' "$PR_NOTES" | grep -oE '/pull/[0-9]+' | sed 's|/pull/||' | sort -un || true)"
+            if [ -n "$PR_NUMS" ]; then
+              CLOSED_LINES=""
+              for PR_N in $PR_NUMS; do
+                LINES="$(gh pr view "$PR_N" --repo "$REPO" --json closingIssuesReferences \
+                  --jq '.closingIssuesReferences[] | "\(.number)\t\(.title)"' 2>/dev/null || true)"
+                if [ -n "$LINES" ]; then
+                  CLOSED_LINES+="${LINES}"$'\n'
+                fi
+              done
+              ISSUES_MD="$(printf '%s' "$CLOSED_LINES" | sort -t$'\t' -k1,1n -u | awk -F'\t' 'NF>=2 { printf "- #%s %s\n", $1, $2 }')"
+            fi
+          fi
+
+          # 3. Assemble deterministic Release Notes file
+          {
+            if [ -n "$MS_URL" ] || [ -n "$EPICS_MD" ] || [ -n "$ISSUES_MD" ]; then
+              printf '## Milestone & Resolved Issues\n\n'
+              if [ -n "$MS_URL" ]; then
+                if [ -n "$MS_DESC" ]; then
+                  printf '**Milestone:** [%s](%s) — %s\n\n' "$MS_TITLE" "$MS_URL" "$MS_DESC"
+                else
+                  printf '**Milestone:** [%s](%s)\n\n' "$MS_TITLE" "$MS_URL"
+                fi
+              fi
+              if [ -n "$EPICS_MD" ]; then
+                printf '### Completed Epics\n%s\n\n' "$EPICS_MD"
+              fi
+              if [ -n "$ISSUES_MD" ]; then
+                printf '### Resolved Issues\n%s\n\n' "$ISSUES_MD"
+              fi
+            fi
+
+            if [ -n "$PR_NOTES" ]; then
+              printf '%s\n\n' "$PR_NOTES"
+            fi
+
+            printf '## Container Image\n\n'
+            printf 'Multi-architecture (`linux/amd64`, `linux/arm64`) distroless container published to GitHub Container Registry with SBOM and build provenance attestations:\n\n'
+            printf '```bash\n'
+            printf 'docker pull %s:%s\n' "$IMAGE" "$VERSION"
+            if [ "$IS_PRE" != "true" ]; then
+              printf 'docker pull %s:%s.%s\n' "$IMAGE" "$MAJOR" "$MINOR"
+              printf 'docker pull %s:%s\n' "$IMAGE" "$MAJOR"
+              printf 'docker pull %s:latest\n' "$IMAGE"
+            fi
+            printf '```\n\n'
+            printf '**Multi-arch index digest:** `%s@%s`\n' "$IMAGE" "$DIGEST"
+          } > "$NOTES_FILE"
+
+          ARGS=(--repo "$REPO" --title "Chapter City ${TAG}" --notes-file "$NOTES_FILE")
+          if [ "$IS_PRE" = "true" ]; then
+            ARGS+=(--prerelease --latest=false)
+          fi
+          gh release create "$TAG" "${ARGS[@]}"

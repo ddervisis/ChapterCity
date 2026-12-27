@@ -1,4 +1,4 @@
-.PHONY: dev down generate assets lint test build migrate-diff docker-build
+.PHONY: dev down generate assets lint test build migrate-diff docker-build screenshots
 
 export DEV_UID := $(shell id -u)
 export DEV_GID := $(shell id -g)
@@ -22,7 +22,7 @@ assets:
 	$(DEV_RUN) sh -c "$(ASSETS_CMD)"
 
 lint:
-	$(DEV_RUN) sh -c "$(GEN_CMD) && $(ASSETS_CMD) && go mod tidy -diff && test -z \"\$$(gofmt -l cmd ent internal migrations static web/templates/view)\" && go vet ./... && golangci-lint run ./... && govulncheck ./..."
+	$(DEV_RUN) sh -c "$(GEN_CMD) && $(ASSETS_CMD) && go mod tidy -diff && test -z \"\$$(gofmt -l cmd ent internal migrations scripts static web/templates/view)\" && go vet ./... && golangci-lint run ./... && govulncheck ./..."
 
 test:
 	$(DEV_RUN) sh -c "$(GEN_CMD) && $(ASSETS_CMD) && go test -tags nodynamic -race -shuffle=on -count=1 ./..."
@@ -36,3 +36,7 @@ migrate-diff:
 
 docker-build:
 	docker build -f deploy/docker/Dockerfile -t chaptercity:local .
+
+screenshots:
+	$(DC) up -d browser
+	$(DEV_RUN) sh -c "$(GEN_CMD) && $(ASSETS_CMD) && go run -tags nodynamic ./scripts/screenshots"

@@ -1,6 +1,6 @@
 services:
   chaptercity:
-    image: chaptercity:latest
+    image: ghcr.io/ddervisis/chaptercity:latest
     # Uncomment to build locally instead of pulling a prebuilt image:
     # build:
     #   context: .
@@ -8,9 +8,9 @@ services:
     container_name: chaptercity
     user: "1000:1000" # Match host UID:GID owning /data
     ports:
-      - "8080:8080"
+      - "9393:9393"
     environment:
-      APP_ADDR: ":8080"
+      APP_ADDR: ":9393"
       CONFIG_DIR: "/config"
       TZ: "UTC"
     volumes:
