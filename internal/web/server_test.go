@@ -1906,7 +1906,7 @@ func assertM3SearchAndGrab(t *testing.T, srv *web.Server, libSvc *library.Servic
 	}
 
 	seriesPath := "/series/" + ser.ID.String()
-	assertGETContains(t, srv, seriesPath+"/search", "Starlight Almanac", "Test Direct", "Grab")
+	assertGETContains(t, srv, seriesPath+"/search", "Starlight Almanac", "Test Direct", "Grab", `/static/icons.svg#download`, `/static/icons.svg#eye`)
 
 	autoReq := httptest.NewRequestWithContext(ctx, http.MethodPost, seriesPath+"/search/auto", nil)
 	autoReq.Header.Set("HX-Request", "true")
