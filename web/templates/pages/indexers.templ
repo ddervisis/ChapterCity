@@ -115,33 +115,45 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 								>
 									<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#folder"></use></svg>
 								</button>
+								if data.SourceManifestURL != "" {
+									<button
+										type="submit"
+										form="indexers-global-form"
+										formaction="/settings/indexers/sync"
+										class="input-addon-btn input-addon-btn--sync"
+										title="Sync Definitions Now"
+										aria-label="Sync Definitions Now"
+									>
+										<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#refresh"></use></svg>
+									</button>
+								}
 							</div>
 							<p class="text-[11px] font-semibold text-muted">
 								Web link or local file listing verified scanlator sources to download and keep up to date.
-								if data.ManifestFilterEnabled {
-									<span class="font-bold text-ink">{ fmt.Sprintf(" (%d source(s) selected)", data.ManifestSelectedCount) }</span>
-								}
 							</p>
+							if data.SourceManifestURL != "" {
+								<div class="pt-1">
+									<button
+										type="button"
+										popovertarget="manifest-sources-dialog"
+										hx-get="/settings/indexers/manifest/sources"
+										hx-target="#manifest-sources-body"
+										hx-swap="innerHTML"
+										hx-indicator="#manifest-sources-loading"
+										class="inline-flex cursor-pointer items-center gap-1.5 text-xs font-extrabold text-[var(--color-accent)] transition-opacity hover:underline"
+									>
+										<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#list-check"></use></svg>
+										<span>Choose Sources</span>
+										if data.ManifestFilterEnabled {
+											<span class="rounded-full border border-[var(--color-border)] bg-paper-deep px-2 py-0.5 text-[10px] font-extrabold text-ink tabular-nums">
+												{ fmt.Sprintf("%d selected", data.ManifestSelectedCount) }
+											</span>
+										}
+									</button>
+								</div>
+							}
 						</div>
 					</div>
-					if data.SourceManifestURL != "" {
-						<div class="flex flex-wrap items-center gap-2 border-t-2 border-line pt-3">
-							<button
-								type="button"
-								popovertarget="manifest-sources-dialog"
-								hx-get="/settings/indexers/manifest/sources"
-								hx-target="#manifest-sources-body"
-								hx-swap="innerHTML"
-								hx-indicator="#manifest-sources-loading"
-								class="cap min-h-9 bg-butter-soft px-4 text-xs text-ink"
-							>
-								Choose Sources
-							</button>
-							<button type="submit" form="indexers-global-form" formaction="/settings/indexers/sync" class="cap min-h-9 bg-paper px-4 text-xs text-ink hover:bg-powder-soft">
-								Sync Definitions Now
-							</button>
-						</div>
-					}
 				</section>
 			</div>
 			@ConfiguredIndexersSection(data, meta.ShowAdvanced)

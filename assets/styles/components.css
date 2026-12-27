@@ -1260,6 +1260,10 @@
     color: #ca8a04;
   }
 
+  .input-addon-btn--sync:hover:not(:disabled) {
+    color: #16a34a;
+  }
+
   .input-addon-btn:focus-visible {
     outline: 2px solid var(--color-powder-deep);
     outline-offset: 2px;

@@ -284,7 +284,8 @@
 
   :root:has(#theme-state[data-theme="dark"]) .icon-action--enable:hover:not(:disabled),
   :root:has(#theme-state[data-theme="dark"]) .icon-action--power-on,
-  :root:has(#theme-state[data-theme="dark"]) .icon-action--power-off:hover:not(:disabled) {
+  :root:has(#theme-state[data-theme="dark"]) .icon-action--power-off:hover:not(:disabled),
+  :root:has(#theme-state[data-theme="dark"]) .input-addon-btn--sync:hover:not(:disabled) {
     color: #34d399;
   }
 
@@ -444,7 +445,8 @@
 
     :root:has(#theme-state[data-theme="auto"]) .icon-action--enable:hover:not(:disabled),
     :root:has(#theme-state[data-theme="auto"]) .icon-action--power-on,
-    :root:has(#theme-state[data-theme="auto"]) .icon-action--power-off:hover:not(:disabled) {
+    :root:has(#theme-state[data-theme="auto"]) .icon-action--power-off:hover:not(:disabled),
+    :root:has(#theme-state[data-theme="auto"]) .input-addon-btn--sync:hover:not(:disabled) {
       color: #34d399;
     }
 

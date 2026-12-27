@@ -1743,7 +1743,7 @@ func assertManifestSourcePicker(t *testing.T, srv *web.Server) {
 	if saveSel.Code != http.StatusSeeOther {
 		t.Fatalf("POST /settings/indexers/manifest/selection = %d, want 303", saveSel.Code)
 	}
-	assertGETContains(t, srv, "/settings/indexers", "Manifest Alpha", "yaml:manifest-alpha", "(1 source(s) selected)", "Configured Indexers (0)", `id="configured-indexers-section"`, `id="yaml-definitions-section"`, "Add a Torznab/Newznab tracker or MangaDex API.")
+	assertGETContains(t, srv, "/settings/indexers", "Manifest Alpha", "yaml:manifest-alpha", "1 selected", `/static/icons.svg#list-check`, "Configured Indexers (0)", `id="configured-indexers-section"`, `id="yaml-definitions-section"`, "Add a Torznab/Newznab tracker or MangaDex API.")
 	assertIndexersExcludesYAMLPicker(t, srv)
 	assertHTMXConfiguredIndexerToggleAndDelete(t, srv)
 	assertHTMXDefinitionToggle(t, srv, "manifest-alpha", "Manifest Alpha")
