@@ -1202,6 +1202,22 @@
     color: #16a34a;
   }
 
+  .icon-action--power-on {
+    color: #16a34a;
+  }
+
+  .icon-action--power-on:hover:not(:disabled) {
+    color: #e11d48;
+  }
+
+  .icon-action--power-off {
+    color: var(--color-muted);
+  }
+
+  .icon-action--power-off:hover:not(:disabled) {
+    color: #16a34a;
+  }
+
   .icon-action--danger:hover:not(:disabled) {
     color: #e11d48;
   }

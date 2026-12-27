@@ -1633,7 +1633,31 @@ func assertManifestSourcePicker(t *testing.T, srv *web.Server) {
 	if saveSel.Code != http.StatusSeeOther {
 		t.Fatalf("POST /settings/indexers/manifest/selection = %d, want 303", saveSel.Code)
 	}
-	assertGETContains(t, srv, "/settings/indexers", "Manifest Alpha", "yaml:manifest-alpha", "(1 source(s) selected)")
+	assertGETContains(t, srv, "/settings/indexers", "Manifest Alpha", "yaml:manifest-alpha", "(1 source(s) selected)", "Configured Indexers (0)")
+	assertHTMXDefinitionToggle(t, srv, "manifest-alpha", "Manifest Alpha")
+}
+
+func assertHTMXDefinitionToggle(t *testing.T, srv *web.Server, defID, defName string) {
+	t.Helper()
+
+	for _, want := range []struct {
+		badge string
+		icon  string
+		toast string
+	}{
+		{badge: "Disabled", icon: "icon-action--power-off", toast: "Disabled " + defName + "."},
+		{badge: "Enabled", icon: "icon-action--power-on", toast: "Enabled " + defName + "."},
+	} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/settings/indexers/definitions/"+defID+"/toggle", nil)
+		req.Header.Set("HX-Request", "true")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK || !strings.Contains(body, `id="yaml-def-card-`+defID+`"`) || !strings.Contains(body, want.badge) || !strings.Contains(body, want.icon) || !strings.Contains(body, want.toast) {
+			t.Fatalf("HTMX YAML toggle = %d, missing %+v", rec.Code, want)
+		}
+	}
 
 	// Re-running Sync Definitions Now with unchanged manifest renders up-to-date toast after redirect.
 	syncAgain := postSameOriginForm(t, srv, "/settings/indexers/sync", url.Values{})

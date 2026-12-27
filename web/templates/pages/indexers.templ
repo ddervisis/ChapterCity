@@ -240,7 +240,7 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 					<div>
 						<h2 class="font-display text-xl font-black text-ink">YAML Scanlator Definitions ({ fmt.Sprintf("%d", len(data.Definitions)) })</h2>
 						<p class="mt-0.5 text-xs font-semibold text-muted">
-							<strong>Custom</strong> definitions take priority over <strong>Synced</strong> ones. Changes apply immediately without restarting.
+							Toggle sources on or off in place with the power icon. <strong>Custom</strong> definitions take priority over <strong>Synced</strong> ones.
 						</p>
 					</div>
 					<form method="post" action="/settings/indexers/reload">
@@ -262,102 +262,9 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 				} else {
 					<div class="mt-4 grid gap-3 md:grid-cols-2 lg:grid-cols-3">
 						for _, def := range data.Definitions {
-							<article class="flex flex-col justify-between gap-2.5 rounded-2xl border-2 border-ink bg-paper p-4">
-								<div>
-									<div class="flex items-start justify-between gap-2">
-										<div class="flex min-w-0 flex-wrap items-center gap-1.5">
-											<h3 class="font-display text-base font-black text-ink">{ def.Name }</h3>
-											<span class={ defTierBadgeClass(def.Tier) }>{ def.Tier }</span>
-										</div>
-										<div class="inline-flex shrink-0 items-center gap-0.5">
-											if !def.HasIndexer {
-												<form method="post" action="/settings/indexers" class="inline-flex">
-													<input type="hidden" name="name" value={ def.Name }/>
-													<input type="hidden" name="kind" value="direct_yaml"/>
-													<input type="hidden" name="definition_id" value={ def.ID }/>
-													<input type="hidden" name="priority" value="25"/>
-													<input type="hidden" name="rate_limit_rpm" value="30"/>
-													<input type="hidden" name="enabled" value="true"/>
-													<input type="hidden" name="enable_rss" value="true"/>
-													<input type="hidden" name="enable_interactive_search" value="true"/>
-													<input type="hidden" name="enable_auto_search" value="true"/>
-													if def.UseFlareSolverr {
-														<input type="hidden" name="use_flaresolverr" value="true"/>
-													}
-													<button type="submit" class="icon-action icon-action--enable" title={ "Enable " + def.Name + " as Indexer" } aria-label={ "Enable " + def.Name + " as Indexer" }>
-														<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#power"></use></svg>
-													</button>
-												</form>
-											}
-											<button
-												type="button"
-												popovertarget={ "test-yaml-" + def.ID }
-												hx-get={ "/settings/indexers/definitions/" + def.ID + "/test/reset" }
-												hx-target={ "#test-yaml-body-" + def.ID }
-												hx-swap="innerHTML"
-												class="icon-action icon-action--test"
-												title={ "Test Scraper — " + def.Name }
-												aria-label={ "Test Scraper — " + def.Name }
-											>
-												<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bolt"></use></svg>
-											</button>
-											<button
-												type="button"
-												popovertarget={ "edit-yaml-" + def.ID }
-												class="icon-action"
-												title={ "Edit YAML — " + def.Name }
-												aria-label={ "Edit YAML — " + def.Name }
-											>
-												<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#edit"></use></svg>
-											</button>
-											if def.Tier == "custom" {
-												<form method="post" action={ templ.SafeURL("/settings/indexers/definitions/" + def.ID + "/delete") } class="inline-flex">
-													<button type="submit" class="icon-action icon-action--danger" title={ "Revert custom override — " + def.Name } aria-label={ "Revert custom override — " + def.Name }>
-														<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#trash"></use></svg>
-													</button>
-												</form>
-											}
-										</div>
-									</div>
-									<p class="mt-1 font-mono text-[11px] font-semibold break-all text-muted">
-										<span>{ def.ID }</span>
-										if def.BaseURL != "" {
-											<span> · </span>
-											if isHTTPURL(def.BaseURL) {
-												<a href={ templ.SafeURL(def.BaseURL) } target="_blank" rel="noopener noreferrer" class="underline decoration-line hover:text-ink">{ def.BaseURL }</a>
-											} else {
-												<span>{ def.BaseURL }</span>
-											}
-										}
-									</p>
-									<div class="mt-2.5 flex flex-wrap gap-1.5 text-[11px]">
-										<span class="chip">preset: { def.Preset }</span>
-										<span class="chip uppercase">{ def.Language }</span>
-										<span class="chip tabular-nums">{ fmt.Sprintf("%dms", def.RateLimitMS) }</span>
-									</div>
-								</div>
-							</article>
-						<div id={ "edit-yaml-" + def.ID } popover="auto" class="site-dialog surface w-[min(42rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg" role="dialog" aria-label={ "Edit YAML — " + def.Name }>
-							<h3 class="border-b-2 border-line pb-3 font-display text-lg font-black text-ink">Edit YAML Override — { def.ID }</h3>
-							<form method="post" action="/settings/indexers/definitions" class="mt-4 flex flex-col gap-4">
-								<textarea name="yaml_body" rows="16" class="w-full rounded-xl border-2 border-ink bg-paper p-3 font-mono text-xs font-semibold text-ink">{ def.RawYAML }</textarea>
-								<div class="flex items-center justify-end gap-2">
-									<button type="button" popovertarget={ "edit-yaml-" + def.ID } popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
-									<button type="submit" class="cap min-h-9 bg-leaf px-5 text-xs text-ink">Save Custom YAML</button>
-								</div>
-							</form>
-						</div>
-						<div id={ "test-yaml-" + def.ID } popover="auto" class="site-dialog surface w-[min(36rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg" role="dialog" aria-label={ "Test Scraper — " + def.Name }>
-							<h3 class="border-b-2 border-line pb-3 font-display text-lg font-black text-ink">Test Scraper — { def.Name }</h3>
-							<div id={ "test-yaml-body-" + def.ID }>
-								@ScraperTestDialogBody(def.ID)
-							</div>
-							<div class="mt-4 flex justify-end border-t-2 border-line pt-3">
-								<button type="button" popovertarget={ "test-yaml-" + def.ID } popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Close</button>
-							</div>
-						</div>
-					}
-				</div>
+							@YAMLDefinitionCard(def, data.Definitions, meta.ShowAdvanced)
+						}
+					</div>
 				}
 			</section>
 			@addIndexerPickerDialog()
@@ -853,6 +760,250 @@ func apiKeyPlaceholder(hasKey bool) string {
 	}
 
 	return "Optional API key"
+}
+
+// ConfiguredIndexersSection renders Torznab, Newznab, and MangaDex indexers (YAML scanlators live in the definitions grid below).
+templ ConfiguredIndexersSection(data view.IndexersPageView, showAdvanced bool) {
+	<section id="configured-indexers-section" class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
+		<h2 class="border-b-2 border-line pb-3 font-display text-xl font-black text-ink">Configured Indexers ({ fmt.Sprintf("%d", len(data.Indexers)) })</h2>
+		if len(data.Indexers) == 0 {
+			<div class="mt-4 flex flex-col items-center gap-3 rounded-xl border-2 border-dashed border-line bg-paper p-8 text-center">
+				<p class="font-display text-base font-black text-ink">No external indexers configured yet</p>
+				<p class="max-w-md text-xs font-semibold text-muted">Add a Torznab/Newznab tracker or MangaDex API here. YAML scanlator sources are toggled directly below.</p>
+				<button type="button" popovertarget="add-indexer-picker" class="cap mt-1 min-h-9 bg-leaf px-4 text-xs text-ink">
+					+ Add Indexer
+				</button>
+			</div>
+		} else {
+			<div class="mt-4 overflow-x-auto rounded-xl border-2 border-ink bg-paper">
+				<table class="w-full border-collapse text-left text-xs">
+					<thead>
+						<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
+							<th class="px-3.5 py-2.5">Name</th>
+							<th class="px-3.5 py-2.5">Type</th>
+							<th class="px-3.5 py-2.5">Target / Definition</th>
+							<th class="px-3.5 py-2.5">Capabilities</th>
+							<th class="px-3.5 py-2.5">Priority</th>
+							<th class="px-3.5 py-2.5">Status</th>
+							<th class="px-3.5 py-2.5 text-right">Actions</th>
+						</tr>
+					</thead>
+					<tbody class="divide-y divide-line">
+						for _, idx := range data.Indexers {
+							<tr>
+								<td class="px-3.5 py-2.5 font-display font-black text-ink">{ idx.Name }</td>
+								<td class="px-3.5 py-2.5"><span class="chip">{ idx.KindLabel }</span></td>
+								<td class="max-w-xs px-3.5 py-2.5 font-mono text-[11px] font-semibold break-all text-ink-soft">
+									if idx.DefinitionID != "" {
+										<span>yaml:{ idx.DefinitionID }</span>
+									}
+									if idx.BaseURL != "" {
+										if isHTTPURL(idx.BaseURL) {
+											<a href={ templ.SafeURL(idx.BaseURL) } target="_blank" rel="noopener noreferrer" class="block text-muted underline decoration-line hover:text-ink">{ idx.BaseURL }</a>
+										} else {
+											<span class="block text-muted">{ idx.BaseURL }</span>
+										}
+									}
+								</td>
+								<td class="px-3.5 py-2.5 whitespace-nowrap">
+									<div class="flex flex-wrap gap-1">
+										if idx.EnableRSS {
+											<span class="chip">RSS</span>
+										}
+										if idx.EnableInteractiveSearch {
+											<span class="chip">Interactive</span>
+										}
+										if idx.EnableAutoSearch {
+											<span class="chip">Auto</span>
+										}
+									</div>
+								</td>
+								<td class="px-3.5 py-2.5 font-bold tabular-nums text-ink">{ fmt.Sprintf("%d", idx.Priority) }</td>
+								<td class="px-3.5 py-2.5 whitespace-nowrap">
+									if !idx.Enabled {
+										<span class="chip">Disabled</span>
+									} else if idx.LastError != "" {
+										<span class="rounded-full border border-ink bg-candy-soft px-2 py-0.5 font-display text-[10px] font-black text-danger" title={ idx.LastError }>Error</span>
+									} else {
+										<span class="rounded-full border border-ink bg-leaf-soft px-2 py-0.5 font-display text-[10px] font-black text-ink">Enabled</span>
+									}
+								</td>
+								<td class="px-3.5 py-2 text-right whitespace-nowrap">
+									<div class="inline-flex items-center gap-0.5">
+										<form method="post" action={ templ.SafeURL("/settings/indexers/" + idx.ID + "/toggle") } hx-post={ "/settings/indexers/" + idx.ID + "/toggle" } hx-target="#configured-indexers-section" hx-swap="outerHTML" class="inline-flex">
+											if idx.Enabled {
+												<button type="submit" class="icon-action icon-action--power-on" title={ "Disable " + idx.Name } aria-label={ "Disable " + idx.Name }>
+													<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#power"></use></svg>
+												</button>
+											} else {
+												<button type="submit" class="icon-action icon-action--power-off" title={ "Enable " + idx.Name } aria-label={ "Enable " + idx.Name }>
+													<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#power"></use></svg>
+												</button>
+											}
+										</form>
+										<form method="post" action={ templ.SafeURL("/settings/indexers/" + idx.ID + "/test") } hx-post={ "/settings/indexers/" + idx.ID + "/test" } hx-swap="none" class="inline-flex">
+											<button type="submit" class="icon-action icon-action--test" title={ "Test " + idx.Name } aria-label={ "Test " + idx.Name }>
+												<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bolt"></use></svg>
+											</button>
+										</form>
+										<button type="button" popovertarget={ "edit-indexer-" + idx.ID } class="icon-action" title={ "Edit " + idx.Name } aria-label={ "Edit " + idx.Name }>
+											<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#edit"></use></svg>
+										</button>
+										<form method="post" action={ templ.SafeURL("/settings/indexers/" + idx.ID + "/delete") } hx-post={ "/settings/indexers/" + idx.ID + "/delete" } hx-target="#configured-indexers-section" hx-swap="outerHTML" class="inline-flex">
+											<button type="submit" class="icon-action icon-action--danger" title={ "Delete " + idx.Name } aria-label={ "Delete " + idx.Name }>
+												<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#trash"></use></svg>
+											</button>
+										</form>
+									</div>
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+			for _, idx := range data.Indexers {
+				@indexerFormModal("edit-indexer-"+idx.ID, "Edit — "+idx.Name, "/settings/indexers/"+idx.ID, idx, data.Definitions, true, "", showAdvanced)
+			}
+		}
+	</section>
+}
+
+// ConfiguredIndexersSwapResponse swaps #configured-indexers-section in place via HTMX and emits an OOB toast.
+templ ConfiguredIndexersSwapResponse(data view.IndexersPageView, showAdvanced bool, toastMsg string) {
+	@ConfiguredIndexersSection(data, showAdvanced)
+	if toastMsg != "" {
+		@components.ToastOOB(toastMsg)
+	}
+}
+
+// YAMLDefinitionCard renders one YAML scanlator source card with in-place HTMX Enable/Disable toggle and modals.
+templ YAMLDefinitionCard(def view.YAMLDefinitionView, allDefs []view.YAMLDefinitionView, showAdvanced bool) {
+	<div id={ "yaml-def-card-" + def.ID }>
+		<article class="flex h-full flex-col justify-between gap-2.5 rounded-2xl border-2 border-ink bg-paper p-4">
+			<div>
+				<div class="flex items-start justify-between gap-2">
+					<div class="flex min-w-0 flex-wrap items-center gap-1.5">
+						<h3 class="font-display text-base font-black text-ink">{ def.Name }</h3>
+						<span class={ defTierBadgeClass(def.Tier) }>{ def.Tier }</span>
+						if def.Indexer != nil {
+							if !def.Indexer.Enabled {
+								<span class="chip">Disabled</span>
+							} else if def.Indexer.LastError != "" {
+								<span class="rounded-full border border-ink bg-candy-soft px-2 py-0.5 font-display text-[10px] font-black text-danger" title={ def.Indexer.LastError }>Error</span>
+							} else {
+								<span class="rounded-full border border-ink bg-leaf-soft px-2 py-0.5 font-display text-[10px] font-black text-ink">Enabled</span>
+							}
+						}
+					</div>
+					<div class="inline-flex shrink-0 items-center gap-0.5">
+						<form
+							method="post"
+							action={ templ.SafeURL("/settings/indexers/definitions/" + def.ID + "/toggle") }
+							hx-post={ "/settings/indexers/definitions/" + def.ID + "/toggle" }
+							hx-target={ "#yaml-def-card-" + def.ID }
+							hx-swap="outerHTML"
+							class="inline-flex"
+						>
+							if def.Indexer != nil && def.Indexer.Enabled {
+								<button type="submit" class="icon-action icon-action--power-on" title={ "Disable " + def.Name } aria-label={ "Disable " + def.Name }>
+									<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#power"></use></svg>
+								</button>
+							} else {
+								<button type="submit" class="icon-action icon-action--power-off" title={ "Enable " + def.Name } aria-label={ "Enable " + def.Name }>
+									<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#power"></use></svg>
+								</button>
+							}
+						</form>
+						<button
+							type="button"
+							popovertarget={ "test-yaml-" + def.ID }
+							hx-get={ "/settings/indexers/definitions/" + def.ID + "/test/reset" }
+							hx-target={ "#test-yaml-body-" + def.ID }
+							hx-swap="innerHTML"
+							class="icon-action icon-action--test"
+							title={ "Test Scraper — " + def.Name }
+							aria-label={ "Test Scraper — " + def.Name }
+						>
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bolt"></use></svg>
+						</button>
+						if def.Indexer != nil {
+							<button
+								type="button"
+								popovertarget={ "edit-indexer-" + def.Indexer.ID }
+								class="icon-action"
+								title={ "Indexer Settings — " + def.Name }
+								aria-label={ "Indexer Settings — " + def.Name }
+							>
+								<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
+							</button>
+						}
+						<button
+							type="button"
+							popovertarget={ "edit-yaml-" + def.ID }
+							class="icon-action"
+							title={ "Edit YAML — " + def.Name }
+							aria-label={ "Edit YAML — " + def.Name }
+						>
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#edit"></use></svg>
+						</button>
+						if def.Tier == "custom" {
+							<form method="post" action={ templ.SafeURL("/settings/indexers/definitions/" + def.ID + "/delete") } class="inline-flex">
+								<button type="submit" class="icon-action icon-action--danger" title={ "Revert custom override — " + def.Name } aria-label={ "Revert custom override — " + def.Name }>
+									<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#trash"></use></svg>
+								</button>
+							</form>
+						}
+					</div>
+				</div>
+				<p class="mt-1 font-mono text-[11px] font-semibold break-all text-muted">
+					<span>yaml:{ def.ID }</span>
+					if def.BaseURL != "" {
+						<span> · </span>
+						if isHTTPURL(def.BaseURL) {
+							<a href={ templ.SafeURL(def.BaseURL) } target="_blank" rel="noopener noreferrer" class="underline decoration-line hover:text-ink">{ def.BaseURL }</a>
+						} else {
+							<span>{ def.BaseURL }</span>
+						}
+					}
+				</p>
+				<div class="mt-2.5 flex flex-wrap gap-1.5 text-[11px]">
+					<span class="chip">preset: { def.Preset }</span>
+					<span class="chip uppercase">{ def.Language }</span>
+					<span class="chip tabular-nums">{ fmt.Sprintf("%dms", def.RateLimitMS) }</span>
+				</div>
+			</div>
+		</article>
+		if def.Indexer != nil {
+			@indexerFormModal("edit-indexer-"+def.Indexer.ID, "Edit — "+def.Indexer.Name, "/settings/indexers/"+def.Indexer.ID, *def.Indexer, allDefs, true, "", showAdvanced)
+		}
+		<div id={ "edit-yaml-" + def.ID } popover="auto" class="site-dialog surface w-[min(42rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg" role="dialog" aria-label={ "Edit YAML — " + def.Name }>
+			<h3 class="border-b-2 border-line pb-3 font-display text-lg font-black text-ink">Edit YAML Override — { def.ID }</h3>
+			<form method="post" action="/settings/indexers/definitions" class="mt-4 flex flex-col gap-4">
+				<textarea name="yaml_body" rows="16" class="w-full rounded-xl border-2 border-ink bg-paper p-3 font-mono text-xs font-semibold text-ink">{ def.RawYAML }</textarea>
+				<div class="flex items-center justify-end gap-2">
+					<button type="button" popovertarget={ "edit-yaml-" + def.ID } popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
+					<button type="submit" class="cap min-h-9 bg-leaf px-5 text-xs text-ink">Save Custom YAML</button>
+				</div>
+			</form>
+		</div>
+		<div id={ "test-yaml-" + def.ID } popover="auto" class="site-dialog surface w-[min(36rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg" role="dialog" aria-label={ "Test Scraper — " + def.Name }>
+			<h3 class="border-b-2 border-line pb-3 font-display text-lg font-black text-ink">Test Scraper — { def.Name }</h3>
+			<div id={ "test-yaml-body-" + def.ID }>
+				@ScraperTestDialogBody(def.ID)
+			</div>
+			<div class="mt-4 flex justify-end border-t-2 border-line pt-3">
+				<button type="button" popovertarget={ "test-yaml-" + def.ID } popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Close</button>
+			</div>
+		</div>
+	</div>
+}
+
+// YAMLDefinitionCardSwapResponse swaps a single YAML source card in place via HTMX and emits an OOB toast.
+templ YAMLDefinitionCardSwapResponse(def view.YAMLDefinitionView, allDefs []view.YAMLDefinitionView, showAdvanced bool, toastMsg string) {
+	@YAMLDefinitionCard(def, allDefs, showAdvanced)
+	if toastMsg != "" {
+		@components.ToastOOB(toastMsg)
+	}
 }
 
 // ProxyTestButton renders a joined Sonarr-style input-addon lightning Test button for FlareSolverr

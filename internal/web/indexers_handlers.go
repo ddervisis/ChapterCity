@@ -36,61 +36,80 @@ pages:
 func handleIndexersGet(authSvc AuthService, libSvc LibraryService, acq AcquisitionService) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		SetVaryHTMX(c)
-		ctx := c.Request().Context()
-
-		var (
-			gs      acquisition.GlobalSettings
-			idxRows []acquisition.IndexerSummary
-		)
-		if acq != nil {
-			var err error
-			if gs, err = acq.GetGlobalSettings(ctx); err != nil {
-				return err
-			}
-			if idxRows, err = acq.ListIndexers(ctx); err != nil {
-				return err
-			}
-		}
-
-		data := view.IndexersPageView{
-			FlareSolverrURL:   gs.FlareSolverrURL,
-			BrowserCDPURL:     gs.BrowserCDPURL,
-			SourceManifestURL: gs.SourceManifestURL,
-			Indexers:          mapIndexersToView(idxRows),
-			NewYAMLTemplate:   starterCustomYAML,
-		}
-		if acq != nil {
-			if sel, sErr := acq.GetManifestSelection(); sErr == nil {
-				data.ManifestFilterEnabled = sel.FilterEnabled
-				data.ManifestSelectedCount = len(sel.SelectedIDs)
-			}
-			registeredDefs := make(map[string]struct{}, len(idxRows))
-			for _, idx := range idxRows {
-				if idx.Entity.DefinitionID != "" {
-					registeredDefs[idx.Entity.DefinitionID] = struct{}{}
-				}
-			}
-			for _, loaded := range acq.ListDefinitions() {
-				_, hasIdx := registeredDefs[loaded.Def.ID]
-				data.Definitions = append(data.Definitions, view.YAMLDefinitionView{
-					ID:              loaded.Def.ID,
-					Name:            loaded.Def.Name,
-					BaseURL:         loaded.Def.BaseURL,
-					Mirrors:         append([]string(nil), loaded.Def.Mirrors...),
-					Preset:          string(loaded.Def.Preset),
-					Language:        loaded.Def.Language,
-					Tier:            string(loaded.Tier),
-					RateLimitMS:     loaded.Def.RateLimitMS,
-					UseFlareSolverr: loaded.Def.UseFlareSolver,
-					HasIndexer:      hasIdx,
-					RawYAML:         loaded.RawYAML,
-				})
-			}
+		data, err := buildIndexersPageView(c.Request().Context(), acq)
+		if err != nil {
+			return err
 		}
 
 		meta := buildPageMeta(c, authSvc, libSvc, "Settings — Indexers", "settings", "indexers")
 		return Render(c, http.StatusOK, pages.IndexersPage(meta, data))
 	}
+}
+
+func buildIndexersPageView(ctx context.Context, acq AcquisitionService) (view.IndexersPageView, error) {
+	data := view.IndexersPageView{
+		NewYAMLTemplate: starterCustomYAML,
+	}
+	if acq == nil {
+		return data, nil
+	}
+
+	gs, err := acq.GetGlobalSettings(ctx)
+	if err != nil {
+		return data, err
+	}
+	idxRows, err := acq.ListIndexers(ctx)
+	if err != nil {
+		return data, err
+	}
+
+	data.FlareSolverrURL = gs.FlareSolverrURL
+	data.BrowserCDPURL = gs.BrowserCDPURL
+	data.SourceManifestURL = gs.SourceManifestURL
+	if sel, sErr := acq.GetManifestSelection(); sErr == nil {
+		data.ManifestFilterEnabled = sel.FilterEnabled
+		data.ManifestSelectedCount = len(sel.SelectedIDs)
+	}
+
+	loadedDefs := acq.ListDefinitions()
+	defIDs := make(map[string]struct{}, len(loadedDefs))
+	for _, loaded := range loadedDefs {
+		defIDs[loaded.Def.ID] = struct{}{}
+	}
+
+	allMapped := mapIndexersToView(idxRows)
+	idxByDefID := make(map[string]*view.IndexerRowView, len(allMapped))
+	for i := range allMapped {
+		row := allMapped[i]
+		if row.Kind == string(entindexer.KindDirectYaml) && row.DefinitionID != "" {
+			if _, hasDef := defIDs[row.DefinitionID]; hasDef {
+				rowCopy := row
+				idxByDefID[row.DefinitionID] = &rowCopy
+				continue
+			}
+		}
+		data.Indexers = append(data.Indexers, row)
+	}
+
+	for _, loaded := range loadedDefs {
+		linked := idxByDefID[loaded.Def.ID]
+		data.Definitions = append(data.Definitions, view.YAMLDefinitionView{
+			ID:              loaded.Def.ID,
+			Name:            loaded.Def.Name,
+			BaseURL:         loaded.Def.BaseURL,
+			Mirrors:         append([]string(nil), loaded.Def.Mirrors...),
+			Preset:          string(loaded.Def.Preset),
+			Language:        loaded.Def.Language,
+			Tier:            string(loaded.Tier),
+			RateLimitMS:     loaded.Def.RateLimitMS,
+			UseFlareSolverr: loaded.Def.UseFlareSolver,
+			HasIndexer:      linked != nil,
+			Indexer:         linked,
+			RawYAML:         loaded.RawYAML,
+		})
+	}
+
+	return data, nil
 }
 
 func handleIndexersGlobalPost(acq AcquisitionService) echo.HandlerFunc {
@@ -289,6 +308,7 @@ func handleIndexersUpdate(acq AcquisitionService) echo.HandlerFunc {
 
 func handleIndexersDelete(acq AcquisitionService) echo.HandlerFunc {
 	return func(c echo.Context) error {
+		SetVaryHTMX(c)
 		if acq == nil {
 			return domain.ErrNotFound
 		}
@@ -300,8 +320,162 @@ func handleIndexersDelete(acq AcquisitionService) echo.HandlerFunc {
 			return err
 		}
 
+		if IsHTMXPartial(c.Request()) {
+			data, err := buildIndexersPageView(c.Request().Context(), acq)
+			if err != nil {
+				return err
+			}
+			return Render(c, http.StatusOK, pages.ConfiguredIndexersSwapResponse(data, ReadShowAdvanced(c.Request()), "Indexer removed."))
+		}
+
 		return redirectWithNotice(c, "/settings/indexers", "Indexer removed.")
 	}
+}
+
+func handleIndexersToggle(acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		if acq == nil {
+			return domain.ErrNotFound
+		}
+		id, err := uuid.Parse(c.Param("id"))
+		if err != nil {
+			return domain.ErrNotFound
+		}
+
+		name, enabled, err := toggleConfiguredIndexer(c.Request().Context(), acq, id)
+		if err != nil {
+			return err
+		}
+		msg := fmt.Sprintf("Disabled %s.", name)
+		if enabled {
+			msg = fmt.Sprintf("Enabled %s.", name)
+		}
+
+		if IsHTMXPartial(c.Request()) {
+			data, err := buildIndexersPageView(c.Request().Context(), acq)
+			if err != nil {
+				return err
+			}
+			return Render(c, http.StatusOK, pages.ConfiguredIndexersSwapResponse(data, ReadShowAdvanced(c.Request()), msg))
+		}
+
+		return redirectWithNotice(c, "/settings/indexers", msg)
+	}
+}
+
+func handleYAMLDefinitionToggle(acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		if acq == nil {
+			return domain.ErrNotFound
+		}
+		defID := strings.TrimSpace(c.Param("id"))
+		if defID == "" {
+			return domain.ErrNotFound
+		}
+
+		name, enabled, err := toggleYAMLDefinitionIndexer(c.Request().Context(), acq, defID)
+		if err != nil {
+			if IsHTMXPartial(c.Request()) {
+				c.Response().Header().Set("HX-Reswap", "none")
+				return Render(c, http.StatusBadRequest, components.ToastErrorOOB(err.Error()))
+			}
+			return redirectWithError(c, "/settings/indexers", err.Error())
+		}
+
+		msg := fmt.Sprintf("Disabled %s.", name)
+		if enabled {
+			msg = fmt.Sprintf("Enabled %s.", name)
+		}
+
+		if IsHTMXPartial(c.Request()) {
+			data, err := buildIndexersPageView(c.Request().Context(), acq)
+			if err != nil {
+				return err
+			}
+			def, ok := findYAMLDefinitionView(data.Definitions, defID)
+			if !ok {
+				return domain.ErrNotFound
+			}
+			return Render(c, http.StatusOK, pages.YAMLDefinitionCardSwapResponse(def, data.Definitions, ReadShowAdvanced(c.Request()), msg))
+		}
+
+		return redirectWithNotice(c, "/settings/indexers", msg)
+	}
+}
+
+func toggleConfiguredIndexer(ctx context.Context, acq AcquisitionService, id uuid.UUID) (name string, enabled bool, err error) {
+	rows, err := acq.ListIndexers(ctx)
+	if err != nil {
+		return "", false, err
+	}
+	for _, row := range rows {
+		if row.Entity.ID != id {
+			continue
+		}
+		next := !row.Entity.Enabled
+		in := acquisition.IndexerInput{
+			Name:                    row.Entity.Name,
+			Kind:                    row.Entity.Kind,
+			BaseURL:                 row.Entity.BaseURL,
+			DefinitionID:            row.Entity.DefinitionID,
+			Priority:                row.Entity.Priority,
+			RateLimitRPM:            row.Entity.RateLimitRpm,
+			Enabled:                 next,
+			EnableRSS:               row.Entity.EnableRss,
+			EnableInteractiveSearch: row.Entity.EnableInteractiveSearch,
+			EnableAutoSearch:        row.Entity.EnableAutoSearch,
+			UseFlareSolverr:         row.Entity.UseFlaresolverr,
+		}
+		if _, err := acq.UpdateIndexer(ctx, id, in); err != nil {
+			return "", false, err
+		}
+		return row.Entity.Name, next, nil
+	}
+	return "", false, domain.ErrNotFound
+}
+
+func toggleYAMLDefinitionIndexer(ctx context.Context, acq AcquisitionService, defID string) (name string, enabled bool, err error) {
+	rows, err := acq.ListIndexers(ctx)
+	if err != nil {
+		return "", false, err
+	}
+	for _, row := range rows {
+		if row.Entity.Kind == entindexer.KindDirectYaml && row.Entity.DefinitionID == defID {
+			return toggleConfiguredIndexer(ctx, acq, row.Entity.ID)
+		}
+	}
+
+	for _, loaded := range acq.ListDefinitions() {
+		if loaded.Def.ID != defID {
+			continue
+		}
+		_, err := acq.CreateIndexer(ctx, acquisition.IndexerInput{
+			Name:                    loaded.Def.Name,
+			Kind:                    entindexer.KindDirectYaml,
+			DefinitionID:            loaded.Def.ID,
+			Priority:                25,
+			RateLimitRPM:            30,
+			Enabled:                 true,
+			EnableRSS:               true,
+			EnableInteractiveSearch: true,
+			EnableAutoSearch:        true,
+			UseFlareSolverr:         loaded.Def.UseFlareSolver,
+		})
+		return loaded.Def.Name, true, err
+	}
+
+	return "", false, domain.ErrNotFound
+}
+
+func findYAMLDefinitionView(defs []view.YAMLDefinitionView, id string) (view.YAMLDefinitionView, bool) {
+	for _, d := range defs {
+		if d.ID == id {
+			return d, true
+		}
+	}
+	return view.YAMLDefinitionView{}, false
 }
 
 func handleIndexersTest(acq AcquisitionService) echo.HandlerFunc {

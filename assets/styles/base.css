@@ -282,11 +282,14 @@
     color: #facc15;
   }
 
-  [data-theme="dark"] .icon-action--enable:hover:not(:disabled) {
+  [data-theme="dark"] .icon-action--enable:hover:not(:disabled),
+  [data-theme="dark"] .icon-action--power-on,
+  [data-theme="dark"] .icon-action--power-off:hover:not(:disabled) {
     color: #34d399;
   }
 
-  [data-theme="dark"] .icon-action--danger:hover:not(:disabled) {
+  [data-theme="dark"] .icon-action--danger:hover:not(:disabled),
+  [data-theme="dark"] .icon-action--power-on:hover:not(:disabled) {
     color: #fb7185;
   }
 
@@ -439,11 +442,14 @@
       color: #facc15;
     }
 
-    :root:not([data-theme]) .icon-action--enable:hover:not(:disabled) {
+    :root:not([data-theme]) .icon-action--enable:hover:not(:disabled),
+    :root:not([data-theme]) .icon-action--power-on,
+    :root:not([data-theme]) .icon-action--power-off:hover:not(:disabled) {
       color: #34d399;
     }
 
-    :root:not([data-theme]) .icon-action--danger:hover:not(:disabled) {
+    :root:not([data-theme]) .icon-action--danger:hover:not(:disabled),
+    :root:not([data-theme]) .icon-action--power-on:hover:not(:disabled) {
       color: #fb7185;
     }
 

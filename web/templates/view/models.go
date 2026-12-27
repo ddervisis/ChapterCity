@@ -509,6 +509,7 @@ type YAMLDefinitionView struct {
 	RateLimitMS     int
 	UseFlareSolverr bool
 	HasIndexer      bool
+	Indexer         *IndexerRowView
 	RawYAML         string
 }
 
