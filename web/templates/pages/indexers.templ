@@ -144,98 +144,8 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 					}
 				</section>
 			</div>
-			<section class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
-				<h2 class="border-b-2 border-line pb-3 font-display text-xl font-black text-ink">Configured Indexers ({ fmt.Sprintf("%d", len(data.Indexers)) })</h2>
-				if len(data.Indexers) == 0 {
-					<div class="mt-4 flex flex-col items-center gap-3 rounded-xl border-2 border-dashed border-line bg-paper p-8 text-center">
-						<p class="font-display text-base font-black text-ink">No indexers configured yet</p>
-						<p class="max-w-md text-xs font-semibold text-muted">Add a Torznab/Newznab tracker, MangaDex API, or any loaded YAML scanlator source.</p>
-						<button type="button" popovertarget="add-indexer-picker" class="cap mt-1 min-h-9 bg-leaf px-4 text-xs text-ink">
-							+ Add Indexer
-						</button>
-					</div>
-				} else {
-					<div class="mt-4 overflow-x-auto rounded-xl border-2 border-ink bg-paper">
-						<table class="w-full border-collapse text-left text-xs">
-							<thead>
-								<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
-									<th class="px-3.5 py-2.5">Name</th>
-									<th class="px-3 py-2.5">Type</th>
-									<th class="px-3 py-2.5">Target / Definition</th>
-									<th class="px-3 py-2.5">Capabilities</th>
-									<th class="px-3 py-2.5">Priority</th>
-									<th class="px-3 py-2.5">Status</th>
-									<th class="px-3.5 py-2.5 text-right">Actions</th>
-								</tr>
-							</thead>
-							<tbody class="divide-y divide-line">
-								for _, idx := range data.Indexers {
-									<tr>
-										<td class="px-3.5 py-2.5 font-display font-black text-ink">{ idx.Name }</td>
-										<td class="px-3 py-2.5"><span class="chip">{ idx.KindLabel }</span></td>
-										<td class="max-w-xs px-3 py-2.5 font-mono text-[11px] font-semibold break-all text-ink-soft">
-											if idx.DefinitionID != "" {
-												<span>yaml:{ idx.DefinitionID }</span>
-											}
-											if idx.BaseURL != "" {
-												if isHTTPURL(idx.BaseURL) {
-													<a href={ templ.SafeURL(idx.BaseURL) } target="_blank" rel="noopener noreferrer" class="block text-muted underline decoration-line hover:text-ink">{ idx.BaseURL }</a>
-												} else {
-													<span class="block text-muted">{ idx.BaseURL }</span>
-												}
-											}
-										</td>
-										<td class="px-3 py-2.5 whitespace-nowrap">
-											<div class="flex flex-wrap gap-1">
-												if idx.EnableRSS {
-													<span class="chip">RSS</span>
-												}
-												if idx.EnableInteractiveSearch {
-													<span class="chip">Interactive</span>
-												}
-												if idx.EnableAutoSearch {
-													<span class="chip">Auto</span>
-												}
-											</div>
-										</td>
-										<td class="px-3 py-2.5 font-bold tabular-nums text-ink">{ fmt.Sprintf("%d", idx.Priority) }</td>
-										<td class="px-3 py-2.5 whitespace-nowrap">
-											if !idx.Enabled {
-												<span class="chip">Disabled</span>
-											} else if idx.LastError != "" {
-												<span class="rounded-full border border-ink bg-candy-soft px-2 py-0.5 font-display text-[10px] font-black text-danger" title={ idx.LastError }>Error</span>
-											} else {
-												<span class="rounded-full border border-ink bg-leaf-soft px-2 py-0.5 font-display text-[10px] font-black text-ink">Enabled</span>
-											}
-										</td>
-										<td class="px-3.5 py-2 text-right whitespace-nowrap">
-											<div class="inline-flex items-center gap-0.5">
-												<form method="post" action={ templ.SafeURL("/settings/indexers/" + idx.ID + "/test") } hx-post={ "/settings/indexers/" + idx.ID + "/test" } hx-swap="none" class="inline-flex">
-													<button type="submit" class="icon-action icon-action--test" title={ "Test " + idx.Name } aria-label={ "Test " + idx.Name }>
-														<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bolt"></use></svg>
-													</button>
-												</form>
-												<button type="button" popovertarget={ "edit-indexer-" + idx.ID } class="icon-action" title={ "Edit " + idx.Name } aria-label={ "Edit " + idx.Name }>
-													<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#edit"></use></svg>
-												</button>
-												<form method="post" action={ templ.SafeURL("/settings/indexers/" + idx.ID + "/delete") } class="inline-flex">
-													<button type="submit" class="icon-action icon-action--danger" title={ "Delete " + idx.Name } aria-label={ "Delete " + idx.Name }>
-														<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#trash"></use></svg>
-													</button>
-												</form>
-											</div>
-										</td>
-									</tr>
-								}
-							</tbody>
-						</table>
-					</div>
-					for _, idx := range data.Indexers {
-						@indexerFormModal("edit-indexer-"+idx.ID, "Edit — "+idx.Name, "/settings/indexers/"+idx.ID, idx, data.Definitions, true, "", meta.ShowAdvanced)
-					}
-				}
-			</section>
-			<section class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
+			@ConfiguredIndexersSection(data, meta.ShowAdvanced)
+			<section id="yaml-definitions-section" class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
 				<div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-line pb-3">
 					<div>
 						<h2 class="font-display text-xl font-black text-ink">YAML Scanlator Definitions ({ fmt.Sprintf("%d", len(data.Definitions)) })</h2>
@@ -291,15 +201,6 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 			@indexerFormModal("add-idx-direct_mangadex", "Add MangaDex Direct API", "/settings/indexers", view.IndexerRowView{
 				Kind:                    "direct_mangadex",
 				Name:                    "MangaDex",
-				Priority:                25,
-				RateLimitRPM:            30,
-				Enabled:                 true,
-				EnableRSS:               true,
-				EnableInteractiveSearch: true,
-				EnableAutoSearch:        true,
-			}, data.Definitions, false, "add-indexer-picker", meta.ShowAdvanced)
-			@indexerFormModal("add-idx-direct_yaml", "Add YAML Scanlator", "/settings/indexers", view.IndexerRowView{
-				Kind:                    "direct_yaml",
 				Priority:                25,
 				RateLimitRPM:            30,
 				Enabled:                 true,
@@ -388,14 +289,6 @@ templ addIndexerPickerDialog() {
 					>
 						<span class="font-display text-base font-black text-ink">MangaDex API</span>
 						<span class="text-xs font-semibold text-muted">Search and download chapters directly via the official MangaDex API.</span>
-					</button>
-					<button
-						type="button"
-						popovertarget="add-idx-direct_yaml"
-						class="cap-card surface cursor-pointer items-start gap-1 bg-paper p-4 text-left hover:bg-butter-soft"
-					>
-						<span class="font-display text-base font-black text-ink">YAML Scanlator</span>
-						<span class="text-xs font-semibold text-muted">Search and download directly from a loaded YAML scanlator definition.</span>
 					</button>
 				</div>
 			</div>
@@ -768,8 +661,8 @@ templ ConfiguredIndexersSection(data view.IndexersPageView, showAdvanced bool) {
 		<h2 class="border-b-2 border-line pb-3 font-display text-xl font-black text-ink">Configured Indexers ({ fmt.Sprintf("%d", len(data.Indexers)) })</h2>
 		if len(data.Indexers) == 0 {
 			<div class="mt-4 flex flex-col items-center gap-3 rounded-xl border-2 border-dashed border-line bg-paper p-8 text-center">
-				<p class="font-display text-base font-black text-ink">No external indexers configured yet</p>
-				<p class="max-w-md text-xs font-semibold text-muted">Add a Torznab/Newznab tracker or MangaDex API here. YAML scanlator sources are toggled directly below.</p>
+				<p class="font-display text-base font-black text-ink">No indexers configured yet</p>
+				<p class="max-w-md text-xs font-semibold text-muted">Add a Torznab/Newznab tracker or MangaDex API.</p>
 				<button type="button" popovertarget="add-indexer-picker" class="cap mt-1 min-h-9 bg-leaf px-4 text-xs text-ink">
 					+ Add Indexer
 				</button>
@@ -781,7 +674,7 @@ templ ConfiguredIndexersSection(data view.IndexersPageView, showAdvanced bool) {
 						<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
 							<th class="px-3.5 py-2.5">Name</th>
 							<th class="px-3.5 py-2.5">Type</th>
-							<th class="px-3.5 py-2.5">Target / Definition</th>
+							<th class="px-3.5 py-2.5">Target</th>
 							<th class="px-3.5 py-2.5">Capabilities</th>
 							<th class="px-3.5 py-2.5">Priority</th>
 							<th class="px-3.5 py-2.5">Status</th>

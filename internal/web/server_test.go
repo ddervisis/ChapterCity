@@ -40,6 +40,8 @@ const (
 	testSampleMDID      = "md-sample"
 	testSeriesStarlight = "Starlight Almanac"
 	testExtPNG          = ".png"
+	testFieldKind       = "kind"
+	testFieldEnabled    = "enabled"
 )
 
 type stubHealth struct {
@@ -1299,9 +1301,9 @@ func TestM3TasksIndexersYAMLAndInteractiveSearch(t *testing.T) {
 
 	addIdxRec := postSameOriginForm(t, srv, "/settings/indexers", url.Values{
 		testFormName:                {"Test Direct"},
-		"kind":                      {"direct_yaml"},
+		testFieldKind:               {"direct_yaml"},
 		"definition_id":             {"test-direct"},
-		"enabled":                   {testBoolTrue},
+		testFieldEnabled:            {testBoolTrue},
 		"enable_interactive_search": {testBoolTrue},
 		"enable_auto_search":        {testBoolTrue},
 		"priority":                  {"15"},
@@ -1633,8 +1635,95 @@ func assertManifestSourcePicker(t *testing.T, srv *web.Server) {
 	if saveSel.Code != http.StatusSeeOther {
 		t.Fatalf("POST /settings/indexers/manifest/selection = %d, want 303", saveSel.Code)
 	}
-	assertGETContains(t, srv, "/settings/indexers", "Manifest Alpha", "yaml:manifest-alpha", "(1 source(s) selected)", "Configured Indexers (0)")
+	assertGETContains(t, srv, "/settings/indexers", "Manifest Alpha", "yaml:manifest-alpha", "(1 source(s) selected)", "Configured Indexers (0)", `id="configured-indexers-section"`, `id="yaml-definitions-section"`, "Add a Torznab/Newznab tracker or MangaDex API.")
+	assertIndexersExcludesYAMLPicker(t, srv)
+	assertHTMXConfiguredIndexerToggleAndDelete(t, srv)
 	assertHTMXDefinitionToggle(t, srv, "manifest-alpha", "Manifest Alpha")
+}
+
+func assertHTMXConfiguredIndexerToggleAndDelete(t *testing.T, srv *web.Server) {
+	t.Helper()
+
+	addRec := postSameOriginForm(t, srv, "/settings/indexers", url.Values{
+		"name":                      {"Sample MangaDex"},
+		testFieldKind:               {"direct_mangadex"},
+		"priority":                  {"20"},
+		"rate_limit_rpm":            {"30"},
+		testFieldEnabled:            {testBoolTrue},
+		"enable_rss":                {testBoolTrue},
+		"enable_interactive_search": {testBoolTrue},
+		"enable_auto_search":        {testBoolTrue},
+	})
+	if addRec.Code != http.StatusSeeOther {
+		t.Fatalf("POST /settings/indexers (direct_mangadex) = %d, want 303", addRec.Code)
+	}
+
+	pageRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(pageRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/settings/indexers", nil))
+	idxID := extractFirstActionID(t, pageRec.Body.String(), "/settings/indexers/", "/toggle")
+
+	for _, want := range []struct {
+		icon  string
+		toast string
+	}{
+		{icon: "icon-action--power-off", toast: "Disabled Sample MangaDex."},
+		{icon: "icon-action--power-on", toast: "Enabled Sample MangaDex."},
+	} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/settings/indexers/"+idxID+"/toggle", nil)
+		req.Header.Set("HX-Request", "true")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK || !strings.Contains(body, `id="configured-indexers-section"`) || !strings.Contains(body, want.icon) || !strings.Contains(body, want.toast) {
+			t.Fatalf("HTMX indexer toggle = %d, missing %+v", rec.Code, want)
+		}
+	}
+
+	delReq := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/settings/indexers/"+idxID+"/delete", nil)
+	delReq.Header.Set("HX-Request", "true")
+	delReq.Header.Set("Sec-Fetch-Site", "same-origin")
+	delRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(delRec, delReq)
+	delBody := delRec.Body.String()
+	if delRec.Code != http.StatusOK || !strings.Contains(delBody, "Configured Indexers (0)") || !strings.Contains(delBody, "Indexer removed.") {
+		t.Fatalf("HTMX indexer delete = %d, body missing empty section or toast", delRec.Code)
+	}
+}
+
+func extractFirstActionID(t *testing.T, body, prefix, suffix string) string {
+	t.Helper()
+
+	start := strings.Index(body, prefix)
+	for start >= 0 {
+		rest := body[start+len(prefix):]
+		if end := strings.Index(rest, suffix); end > 0 && end < 64 {
+			candidate := rest[:end]
+			if !strings.Contains(candidate, "/") && !strings.Contains(candidate, `"`) {
+				return candidate
+			}
+		}
+		next := strings.Index(rest, prefix)
+		if next < 0 {
+			break
+		}
+		start += len(prefix) + next
+	}
+	t.Fatalf("could not locate action ID between %q and %q", prefix, suffix)
+	return ""
+}
+
+func assertIndexersExcludesYAMLPicker(t *testing.T, srv *web.Server) {
+	t.Helper()
+
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/settings/indexers", nil))
+	body := rec.Body.String()
+	for _, forbidden := range []string{"add-idx-direct_yaml", "or any loaded YAML scanlator source", "Add YAML Scanlator"} {
+		if strings.Contains(body, forbidden) {
+			t.Fatalf("GET /settings/indexers should not contain %q", forbidden)
+		}
+	}
 }
 
 func assertHTMXDefinitionToggle(t *testing.T, srv *web.Server, defID, defName string) {
@@ -1826,12 +1915,12 @@ func assertM5ConnectionsFlow(t *testing.T, srv *web.Server) {
 	t.Helper()
 	assertGETContains(t, srv, "/settings/connections", "Connect", "+ Add Connection")
 	connRec := postSameOriginForm(t, srv, "/settings/connections", url.Values{
-		testFormName: {"Home Komga"},
-		"kind":       {"komga"},
-		"url":        {"http://komga:25600"},
-		"enabled":    {testBoolTrue},
-		"on_import":  {testBoolTrue},
-		"on_upgrade": {testBoolTrue},
+		testFormName:     {"Home Komga"},
+		testFieldKind:    {"komga"},
+		"url":            {"http://komga:25600"},
+		testFieldEnabled: {testBoolTrue},
+		"on_import":      {testBoolTrue},
+		"on_upgrade":     {testBoolTrue},
 	})
 	if connRec.Code != http.StatusSeeOther || connRec.Header().Get("Location") != "/settings/connections" {
 		t.Fatalf("POST /settings/connections = %d (%q)", connRec.Code, connRec.Header().Get("Location"))

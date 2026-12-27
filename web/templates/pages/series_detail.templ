@@ -1848,7 +1848,7 @@ templ InteractiveSearchResults(v view.InteractiveSearchView) {
 				} else if v.EnabledIndexers == 0 {
 					<p class="font-display text-base font-black text-ink">No enabled indexers configured</p>
 					<p class="mt-1 text-xs font-semibold text-muted">
-						Go to <a href="/settings/indexers" class="underline">Settings &rarr; Indexers</a> and click <strong>Enable as Indexer</strong> (or <strong>Add Indexer</strong>) to activate a source for Interactive Search.
+						Go to <a href="/settings/indexers" class="underline">Settings &rarr; Indexers</a> and add an indexer or toggle a YAML scanlator source on to activate Interactive Search.
 					</p>
 				} else {
 					<p class="font-display text-base font-black text-ink">No releases returned across { fmt.Sprintf("%d", v.EnabledIndexers) } enabled indexer(s)</p>
