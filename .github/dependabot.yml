@@ -1,0 +1,42 @@
+version: 2
+updates:
+  # Setting open-pull-requests-limit: 0 disables routine version-bump PRs while still
+  # applying grouping, labels, and explicit directory coverage to Dependabot security updates.
+  - package-ecosystem: "gomod"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+    labels:
+      - "area:ops"
+    groups:
+      go-security-updates:
+        applies-to: security-updates
+        patterns:
+          - "*"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+    labels:
+      - "area:ops"
+    groups:
+      actions-security-updates:
+        applies-to: security-updates
+        patterns:
+          - "*"
+
+  - package-ecosystem: "docker"
+    directory: "/deploy/docker"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+    labels:
+      - "area:ops"
+    groups:
+      docker-security-updates:
+        applies-to: security-updates
+        patterns:
+          - "*"

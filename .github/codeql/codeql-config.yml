@@ -1,0 +1,10 @@
+name: "Chapter City CodeQL Config"
+
+queries:
+  - uses: security-extended
+
+paths-ignore:
+  - "internal/ent/**"
+  - "**/*_templ.go"
+  - "static/**"
+  - "scripts/screenshots/**"
