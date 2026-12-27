@@ -184,6 +184,22 @@ func (q QualityTier) ToVolumeTier() QualityTier {
 	}
 }
 
+// ToOfficialTier promotes a non-raw chapter/volume tier to its official digital counterpart.
+func (q QualityTier) ToOfficialTier() QualityTier {
+	switch q {
+	case QualityTierScanlatorVolume, QualityTierOfficialDigitalVolume:
+		return QualityTierOfficialDigitalVolume
+	case QualityTierDirectWebChapter, QualityTierOfficialDigitalChapter:
+		return QualityTierOfficialDigitalChapter
+	case QualityTierRawVolume:
+		return QualityTierRawVolume
+	case QualityTierRawChapter:
+		return QualityTierRawChapter
+	default:
+		return q
+	}
+}
+
 // Label returns a human-readable display name for a QualityTier.
 func (q QualityTier) Label() string {
 	switch q {

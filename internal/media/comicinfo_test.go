@@ -17,10 +17,12 @@ func TestComicInfoFormatRoundTripAndVolumeDetection(t *testing.T) {
 	t.Parallel()
 
 	raw, err := media.MarshalComicInfo(media.ComicInfo{
-		Series: testComicSeries,
-		Number: "3",
-		Volume: "1",
-		Format: "Trade Paperback",
+		Series:    testComicSeries,
+		Number:    "3",
+		Volume:    "1",
+		Format:    "Trade Paperback",
+		Publisher: "Ize Press",
+		Imprint:   "Yen Press",
 	})
 	if err != nil {
 		t.Fatalf("MarshalComicInfo: %v", err)
@@ -33,10 +35,13 @@ func TestComicInfoFormatRoundTripAndVolumeDetection(t *testing.T) {
 	if parsed.Format != "Trade Paperback" || !parsed.IsVolumeFormat() {
 		t.Fatalf("Format=%q IsVolumeFormat=%v, want Trade Paperback / true", parsed.Format, parsed.IsVolumeFormat())
 	}
+	if parsed.Publisher != "Ize Press" || parsed.Imprint != "Yen Press" || !parsed.HasOfficialPublisher() {
+		t.Fatalf("Publisher=%q Imprint=%q HasOfficialPublisher=%v", parsed.Publisher, parsed.Imprint, parsed.HasOfficialPublisher())
+	}
 
-	chapterCI := &media.ComicInfo{Series: testComicSeries, Number: "3", Format: "Web"}
-	if chapterCI.IsVolumeFormat() {
-		t.Fatal("expected Web format not to be classified as volume format")
+	chapterCI := &media.ComicInfo{Series: testComicSeries, Number: "3", Format: "Web", ScanInformation: "SampleGroup"}
+	if chapterCI.IsVolumeFormat() || chapterCI.HasOfficialPublisher() {
+		t.Fatal("expected Web/SampleGroup ComicInfo not to match volume format or official publisher")
 	}
 }
 

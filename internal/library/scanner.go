@@ -465,6 +465,9 @@ func buildScannedArchive(relPath string, info *media.ArchiveInfo) scannedArchive
 	if resolved.IsVolumePack {
 		tier = tier.ToVolumeTier()
 	}
+	if info.ComicInfo != nil && info.ComicInfo.HasOfficialPublisher() {
+		tier = tier.ToOfficialTier()
+	}
 
 	out := scannedArchive{
 		relPath:       relPath,

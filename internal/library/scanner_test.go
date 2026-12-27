@@ -135,12 +135,12 @@ func seedExistingDiskLibrary(t *testing.T, svc *library.Service, tmpDir string) 
 	}
 
 	pngBytes := samplePNG(t)
-	if err := media.PackageCBZ(libRoot, testSampleRomaji+"/Starlight Vol.01 (Digital).cbz", []media.PageInput{{Extension: ".png", Data: pngBytes}}, media.PackageOptions{
+	if err := media.PackageCBZ(libRoot, testSampleRomaji+"/Starlight Vol.01 (Digital).cbz", []media.PageInput{{Extension: testExtPNG, Data: pngBytes}}, media.PackageOptions{
 		ComicInfo: &media.ComicInfo{Series: "Starlight", Volume: "1"},
 	}); err != nil {
 		t.Fatalf("PackageCBZ vol1: %v", err)
 	}
-	if err := media.PackageCBZ(libRoot, testSampleRomaji+"/Ch.003.cbz", []media.PageInput{{Extension: ".png", Data: pngBytes}}, media.PackageOptions{
+	if err := media.PackageCBZ(libRoot, testSampleRomaji+"/Ch.003.cbz", []media.PageInput{{Extension: testExtPNG, Data: pngBytes}}, media.PackageOptions{
 		ComicInfo: &media.ComicInfo{Series: "Starlight", Number: "3", Title: "Disk Chapter"},
 	}); err != nil {
 		t.Fatalf("PackageCBZ ch3: %v", err)
@@ -278,7 +278,107 @@ func TestDiskScannerVolumeCBZWithComicInfoNumberAndZeroChapterVolumes(t *testing
 	assertVolumeCBZScanDetail(t, healed)
 }
 
-const testStarlightTitle = "Starlight Almanac"
+func TestRefreshSeriesClearsStaleMangaDexChapterVolumes(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	tmpDir := t.TempDir()
+	store, err := db.Open(ctx, filepath.Join(tmpDir, "chaptercity.db"))
+	if err != nil {
+		t.Fatalf("db.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	alID := 200002
+	vol1 := 1.0
+	metaStub := &stubMetadata{
+		resolved: &metadata.ResolvedSeries{
+			AniListID:      &alID,
+			TitleCanonical: testStarlightTitle,
+			MediaType:      domain.MediaTypeManhwa,
+			ReadingMode:    domain.ReadingModeLongStrip,
+			Status:         domain.PublicationStatusReleasing,
+			Volumes: []metadata.CanonicalVolume{
+				{VolumeNumber: 1, VolumeDisplay: "1"},
+				{VolumeNumber: 2, VolumeDisplay: "2"},
+			},
+			Chapters: []metadata.CanonicalChapter{
+				{Kind: domain.ChapterKindMain, NumberNumeric: 1, NumberDisplay: "1", VolumeNumber: &vol1, VolumeDisplay: "1", Source: domain.MetadataSourceMangaDex},
+				{Kind: domain.ChapterKindMain, NumberNumeric: 45, NumberDisplay: "45", VolumeNumber: &vol1, VolumeDisplay: "1", Source: domain.MetadataSourceMangaDex},
+			},
+		},
+	}
+
+	svc, err := library.NewService(ctx, store, metaStub, stubCovers{}, nil)
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	qps, _ := svc.ListQualityProfiles(ctx)
+	mangaRoot := filepath.Join(tmpDir, "manhwa")
+	libRoot := openTestRoot(t, mangaRoot)
+	lib, err := svc.CreateLibrary(ctx, library.CreateInput{
+		Name:                  "Manhwa",
+		RootPath:              mangaRoot,
+		DefaultQualityProfile: qps[0].ID,
+	})
+	if err != nil {
+		t.Fatalf("CreateLibrary: %v", err)
+	}
+	ser, err := svc.AddSeries(ctx, library.AddSeriesInput{
+		LibraryID:        lib.ID,
+		QualityProfileID: qps[0].ID,
+		AniListID:        &alID,
+		MonitoringMode:   domain.MonitoringAll,
+	})
+	if err != nil {
+		t.Fatalf("AddSeries: %v", err)
+	}
+
+	// Scan Vol. 01 so Ch. 1 and Ch. 45 initially link to Vol. 01.
+	pages := []media.PageInput{{Extension: testExtPNG, Data: samplePNG(t)}}
+	if err := media.PackageCBZ(libRoot, ser.FolderName+"/Starlight Almanac - Vol. 01.cbz", pages, media.PackageOptions{
+		ComicInfo: &media.ComicInfo{Series: testStarlightTitle, Number: "1", Publisher: "Ize Press"},
+	}); err != nil {
+		t.Fatalf("PackageCBZ: %v", err)
+	}
+	if _, err := svc.RescanSeriesDisk(ctx, ser.ID); err != nil {
+		t.Fatalf("RescanSeriesDisk: %v", err)
+	}
+
+	// Now MangaDex metadata drops per-chapter VolumeNumber; RefreshSeries must detach stale VolumeID + volume-pack link.
+	metaStub.resolved.Chapters[0].VolumeNumber = nil
+	metaStub.resolved.Chapters[0].VolumeDisplay = ""
+	metaStub.resolved.Chapters[1].VolumeNumber = nil
+	metaStub.resolved.Chapters[1].VolumeDisplay = ""
+
+	if _, err := svc.RefreshSeries(ctx, ser.ID); err != nil {
+		t.Fatalf("RefreshSeries: %v", err)
+	}
+
+	assertPostRefreshDetachedVolumes(t, svc, ser.ID)
+}
+
+func assertPostRefreshDetachedVolumes(t *testing.T, svc *library.Service, seriesID uuid.UUID) {
+	t.Helper()
+	detail, err := svc.GetSeriesDetail(t.Context(), seriesID)
+	if err != nil {
+		t.Fatalf("GetSeriesDetail: %v", err)
+	}
+	if detail.OwnedVolumes != 1 || detail.TotalVolumes != 2 || detail.UnmatchedFiles != 0 || detail.OwnedChapters != 0 {
+		t.Fatalf("post-refresh detail = vols %d/%d chs %d/%d unmatched=%d",
+			detail.OwnedVolumes, detail.TotalVolumes, detail.OwnedChapters, detail.TotalChapters, detail.UnmatchedFiles)
+	}
+	for _, g := range detail.VolumeGroups {
+		if g.Volume != nil && len(g.Chapters) != 0 {
+			t.Fatalf("expected Volume %s to have 0 chapters after refresh, got %d", g.Volume.VolumeDisplay, len(g.Chapters))
+		}
+	}
+}
+
+const (
+	testStarlightTitle = "Starlight Almanac"
+	testExtPNG         = ".png"
+)
 
 func seedZeroChapterVolumeSeries(t *testing.T, store *db.Store, tmpDir string) (*library.Service, uuid.UUID, string) {
 	t.Helper()
@@ -336,7 +436,7 @@ func writeVolumeCBZRegressionFiles(t *testing.T, mangaRoot string) {
 	t.Helper()
 	libRoot := openTestRoot(t, mangaRoot)
 	pngBytes := samplePNG(t)
-	pages := []media.PageInput{{Extension: ".png", Data: pngBytes}}
+	pages := []media.PageInput{{Extension: testExtPNG, Data: pngBytes}}
 
 	files := []struct {
 		rel string
@@ -348,7 +448,7 @@ func writeVolumeCBZRegressionFiles(t *testing.T, mangaRoot string) {
 		},
 		{
 			rel: "Starlight Almanac/Starlight Almanac - Vol. 02.cbz",
-			ci:  media.ComicInfo{Series: testStarlightTitle, Number: "2"},
+			ci:  media.ComicInfo{Series: testStarlightTitle, Number: "2", Publisher: "Ize Press"},
 		},
 		{
 			rel: "Starlight Almanac/Starlight Almanac - Vol. 03.cbz",
@@ -401,10 +501,16 @@ func assertVolumeGroupCoverage(t *testing.T, groups []library.VolumeGroup) {
 
 func assertVolumeMediaFilesMatched(t *testing.T, detail *library.SeriesDetail) {
 	t.Helper()
+	if detail.OwnedVolumes != 4 || detail.TotalVolumes != 4 {
+		t.Fatalf("OwnedVolumes/TotalVolumes = %d/%d, want 4/4", detail.OwnedVolumes, detail.TotalVolumes)
+	}
 	for _, mf := range detail.MediaFiles {
 		if !mf.IsVolumePack || mf.VolumeNumber == nil || mf.MatchSource != mediafile.MatchSourceComicinfo || mf.MatchConfidence != 100 {
 			t.Fatalf("MediaFile %q = (isVol=%v vol=%v src=%s conf=%d), want volume pack comicinfo 100%%",
 				mf.RelativePath, mf.IsVolumePack, mf.VolumeNumber, mf.MatchSource, mf.MatchConfidence)
+		}
+		if *mf.VolumeNumber == 2 && domain.QualityTier(mf.QualityTier) != domain.QualityTierOfficialDigitalVolume {
+			t.Fatalf("Vol. 02 with Publisher=Ize Press QualityTier = %q, want official_digital_volume", mf.QualityTier)
 		}
 		if !domain.QualityTier(mf.QualityTier).IsVolumeTier() {
 			t.Fatalf("MediaFile %q QualityTier = %q, want volume tier", mf.RelativePath, mf.QualityTier)

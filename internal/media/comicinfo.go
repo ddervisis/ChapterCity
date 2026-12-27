@@ -25,6 +25,8 @@ type ComicInfo struct {
 	Format          string   `xml:"Format,omitempty"`
 	Title           string   `xml:"Title,omitempty"`
 	Summary         string   `xml:"Summary,omitempty"`
+	Publisher       string   `xml:"Publisher,omitempty"`
+	Imprint         string   `xml:"Imprint,omitempty"`
 	Writer          string   `xml:"Writer,omitempty"`
 	Penciller       string   `xml:"Penciller,omitempty"`
 	Genre           string   `xml:"Genre,omitempty"`
@@ -51,6 +53,20 @@ func (ci *ComicInfo) IsVolumeFormat() bool {
 	default:
 		return false
 	}
+}
+
+// HasOfficialPublisher reports whether ComicInfo.xml Publisher, Imprint, Web, or ScanInformation
+// identifies a known official digital/print publisher or storefront.
+func (ci *ComicInfo) HasOfficialPublisher() bool {
+	if ci == nil {
+		return false
+	}
+	for _, field := range []string{ci.Publisher, ci.Imprint, ci.Web, ci.ScanInformation} {
+		if field != "" && domain.HasOfficialReleaseMarker(field) {
+			return true
+		}
+	}
+	return false
 }
 
 // ResolvedArchiveNumbers captures the canonical volume/chapter classification obtained by
@@ -218,6 +234,8 @@ func UnmarshalComicInfoLimited(r io.Reader, maxBytes int64) (*ComicInfo, int64, 
 	ci.Volume = strings.TrimSpace(ci.Volume)
 	ci.Format = strings.TrimSpace(ci.Format)
 	ci.Title = strings.TrimSpace(ci.Title)
+	ci.Publisher = strings.TrimSpace(ci.Publisher)
+	ci.Imprint = strings.TrimSpace(ci.Imprint)
 	ci.LanguageISO = strings.TrimSpace(ci.LanguageISO)
 	ci.ScanInformation = strings.TrimSpace(ci.ScanInformation)
 
