@@ -540,6 +540,8 @@ func mapSeriesDetailToView(d *library.SeriesDetail, activeTab string, tablePrefs
 		ChapterOptions:                   buildChapterSelectOptions(d.VolumeGroups),
 		QualityTierOptions:               toQualityTierOptions(),
 		LanguageOptions:                  toLanguageOptions(),
+		OwnedVolumes:                     d.OwnedVolumes,
+		TotalVolumes:                     d.TotalVolumes,
 		OwnedChapters:                    d.OwnedChapters,
 		TotalChapters:                    d.TotalChapters,
 		MissingMonitored:                 d.MissingMonitored,
@@ -775,11 +777,18 @@ func mapVolumeGroupsWithActivity(d *library.SeriesDetail) []view.VolumeGroupView
 
 	// Count linked chapters per MediaFile so volume-pack scores include exact BatchCoverage (1:1 with Interactive Search).
 	mfChapterCount := countChaptersPerMediaFile(d.VolumeGroups)
+	unassignedHeading := "Chapters"
+	for _, g := range d.VolumeGroups {
+		if g.Volume != nil && len(g.Chapters) > 0 {
+			unassignedHeading = "Unassigned Chapters"
+			break
+		}
+	}
 
 	out := make([]view.VolumeGroupView, 0, len(d.VolumeGroups))
 	for i, g := range d.VolumeGroups {
 		vg := view.VolumeGroupView{
-			Heading:         "Unassigned Chapters",
+			Heading:         unassignedHeading,
 			SeriesMonitored: d.Series.Monitored,
 			DefaultOpen:     i == 0,
 		}

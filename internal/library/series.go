@@ -94,6 +94,8 @@ type SeriesDetail struct {
 	FailedDownloads  []*ent.TrackedDownload
 	ActiveSearches   []*ent.Command
 	UnmatchedFiles   int
+	OwnedVolumes     int
+	TotalVolumes     int
 	OwnedChapters    int
 	TotalChapters    int
 	MissingMonitored int
@@ -622,11 +624,16 @@ func (s *Service) GetSeriesDetail(ctx context.Context, id uuid.UUID) (*SeriesDet
 			Chapters: unassigned,
 		})
 	}
+	ownedVols := 0
 	for _, vol := range row.Edges.Volumes {
+		volFiles := volFilesByNum[vol.VolumeNumber]
+		if len(volFiles) > 0 {
+			ownedVols++
+		}
 		groups = append(groups, VolumeGroup{
 			Volume:      vol,
 			Chapters:    chaptersByVol[vol.ID],
-			VolumeFiles: volFilesByNum[vol.VolumeNumber],
+			VolumeFiles: volFiles,
 		})
 	}
 
@@ -650,6 +657,8 @@ func (s *Service) GetSeriesDetail(ctx context.Context, id uuid.UUID) (*SeriesDet
 		FailedDownloads:  failedDLs,
 		ActiveSearches:   activeSearches,
 		UnmatchedFiles:   unmatched,
+		OwnedVolumes:     ownedVols,
+		TotalVolumes:     len(row.Edges.Volumes),
 		OwnedChapters:    owned,
 		TotalChapters:    len(row.Edges.Chapters),
 		MissingMonitored: missingMonitored,

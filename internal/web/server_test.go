@@ -645,7 +645,7 @@ func TestSeriesDetailZeroChapterVolumePackRendering(t *testing.T) {
 	}
 	vol2Rel := ser.FolderName + "/Starlight Almanac - Vol. 02.cbz"
 	if err := media.PackageCBZ(libRoot, vol2Rel, []media.PageInput{{Extension: testExtPNG, Data: pngBuf.Bytes()}}, media.PackageOptions{
-		ComicInfo: &media.ComicInfo{Series: ser.TitleCanonical, Number: "2"},
+		ComicInfo: &media.ComicInfo{Series: ser.TitleCanonical, Number: "2", Publisher: "Ize Press"},
 	}); err != nil {
 		t.Fatalf("PackageCBZ: %v", err)
 	}
@@ -657,11 +657,13 @@ func TestSeriesDetailZeroChapterVolumePackRendering(t *testing.T) {
 		t,
 		srv,
 		"/series/"+ser.ID.String(),
+		"1 / 3 Vols · 0 / 2 Ch.",
 		"Volume 2",
 		"Owned",
-		"CBZ · Scanlator Volume",
+		"CBZ · Official Digital Volume",
 		"Starlight Almanac - Vol. 02.cbz",
-		"No chapters listed by metadata for this volume yet",
+		"Missing",
+		"No volume archive on disk yet",
 	)
 }
 

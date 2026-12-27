@@ -95,7 +95,13 @@ func handleVolumeToggleMonitor(libSvc LibraryService) echo.HandlerFunc {
 		tablePrefs := ReadTablePrefs(c.Request(), tableKeyChapters, chaptersTableDialogID, seriesReturnPath(c.FormValue("series_id")))
 		tablePrefs.SortCol = chCol
 		tablePrefs.SortDir = chDir
-		oob := view.ChapterSwapOOB{WantedCount: wanted, Owned: detail.OwnedChapters, Total: detail.TotalChapters}
+		oob := view.ChapterSwapOOB{
+			WantedCount:  wanted,
+			OwnedVolumes: detail.OwnedVolumes,
+			TotalVolumes: detail.TotalVolumes,
+			Owned:        detail.OwnedChapters,
+			Total:        detail.TotalChapters,
+		}
 		return true, Render(c, http.StatusOK, pages.VolumeGroupSwapResponse(detail.Series.ID.String(), grp, tablePrefs, oob))
 	})
 }
@@ -109,7 +115,13 @@ func handleChapterToggleMonitor(libSvc LibraryService) echo.HandlerFunc {
 		}
 
 		tablePrefs := ReadTablePrefs(c.Request(), tableKeyChapters, chaptersTableDialogID, seriesReturnPath(c.FormValue("series_id")))
-		oob := view.ChapterSwapOOB{WantedCount: wanted, Owned: detail.OwnedChapters, Total: detail.TotalChapters}
+		oob := view.ChapterSwapOOB{
+			WantedCount:  wanted,
+			OwnedVolumes: detail.OwnedVolumes,
+			TotalVolumes: detail.TotalVolumes,
+			Owned:        detail.OwnedChapters,
+			Total:        detail.TotalChapters,
+		}
 		return true, Render(c, http.StatusOK, pages.ChapterRowSwapResponse(detail.Series.ID.String(), row, tablePrefs.Columns, oob))
 	})
 }

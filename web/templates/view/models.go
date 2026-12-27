@@ -293,11 +293,13 @@ type ImportExistingPageView struct {
 
 // ChapterSwapOOB bundles out-of-band counter and toast updates for HTMX chapter/volume swaps.
 type ChapterSwapOOB struct {
-	WantedCount int
-	Owned       int
-	Total       int
-	UpdateOwned bool
-	ToastMsg    string
+	WantedCount  int
+	OwnedVolumes int
+	TotalVolumes int
+	Owned        int
+	Total        int
+	UpdateOwned  bool
+	ToastMsg     string
 }
 
 // ManageFilesBulkSwapView bundles OOB cell & nested-dialog updates after per-row or bulk Manage Files edits.
@@ -407,6 +409,8 @@ type SeriesDetailView struct {
 	ChapterOptions                   []SelectOption
 	QualityTierOptions               []SelectOption
 	LanguageOptions                  []SelectOption
+	OwnedVolumes                     int
+	TotalVolumes                     int
 	OwnedChapters                    int
 	TotalChapters                    int
 	MissingMonitored                 int
