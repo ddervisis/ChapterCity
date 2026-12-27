@@ -23,7 +23,6 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 				hx-indicator="#sidebar-task-refresh"
 				hx-disabled-elt="find button"
 			>
-				<input id="series-refresh-tab" type="hidden" name="tab" value={ data.ActiveTab }/>
 				<button type="submit" class="cap flex min-h-12 min-w-28 flex-col items-center justify-center gap-1 bg-paper px-3 py-1.5 text-[11px] leading-none text-ink hover:bg-powder-soft disabled:opacity-55">
 					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#refresh"></use></svg>
 					<span>Refresh &amp; Scan</span>
@@ -50,11 +49,16 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 			<button
 				type="button"
 				popovertarget="manage-files-dialog"
+				hx-get={ "/series/" + data.ID + "/files-dialog" }
+				hx-target="#manage-files-dialog-body"
+				hx-indicator="#manage-files-dialog"
 				class={ toolbarFilesLinkClass(data.UnmatchedFiles) }
 			>
 				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#file"></use></svg>
 				if data.UnmatchedFiles > 0 {
 					<span>Manage Files ({ fmt.Sprintf("%d", data.UnmatchedFiles) })</span>
+				} else if data.TotalMediaFiles > 0 {
+					<span>Manage Files ({ fmt.Sprintf("%d", data.TotalMediaFiles) })</span>
 				} else {
 					<span>Manage Files</span>
 				}
@@ -75,16 +79,6 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#edit"></use></svg>
 				<span>Edit</span>
 			</button>
-			<a
-				href={ templ.SafeURL("/series/" + data.ID + "?tab=details") }
-				hx-get={ "/series/" + data.ID + "?tab=details" }
-				hx-target="#series-tab-panel"
-				hx-push-url="true"
-				class="cap flex min-h-12 min-w-22 flex-col items-center justify-center gap-1 bg-paper px-3 py-1.5 text-[11px] leading-none text-ink no-underline hover:bg-powder-soft"
-			>
-				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#card"></use></svg>
-				<span>Metadata</span>
-			</a>
 			<span class="mx-1 hidden h-9 w-0.5 bg-line sm:block" aria-hidden="true"></span>
 			<button
 				type="button"
@@ -110,6 +104,36 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 					<div class="flex flex-wrap items-center gap-2.5">
 						@SeriesMonitorForm(data.ID, data.Monitored)
 						<h1 class="font-display text-3xl font-black tracking-tight text-ink">{ data.TitleCanonical }</h1>
+						if len(data.Aliases) > 0 {
+							<div class="hover-card-wrap">
+								<button
+									type="button"
+									class="icon-action text-ink-soft hover:text-ink"
+									aria-label="Alternate Titles"
+									title="Alternate Titles"
+								>
+									<svg class="size-5" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#copy"></use></svg>
+								</button>
+								<div class="hover-card surface w-[min(24rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border-2 border-ink bg-paper-soft text-xs shadow-key-lg" role="region" aria-label="Alternate Titles">
+									<div class="border-b-2 border-ink bg-butter-soft px-3.5 py-2 font-display text-xs font-black text-ink">
+										Alternate Titles ({ fmt.Sprintf("%d", len(data.Aliases)) })
+									</div>
+									<ul class="m-0 max-h-64 list-none divide-y divide-line overflow-y-auto p-0">
+										for _, a := range data.Aliases {
+											<li class="flex items-center justify-between gap-2 px-3.5 py-2">
+												<span class="min-w-0 break-words font-semibold text-ink">{ a.Alias }</span>
+												if !strings.EqualFold(a.Alias, data.TitleCanonical) {
+													<form method="post" action={ templ.SafeURL("/series/" + data.ID + "/display-title") }>
+														<input type="hidden" name="title" value={ a.Alias }/>
+														<button type="submit" class="cap min-h-6 shrink-0 bg-paper px-2 text-[10px] text-ink hover:bg-powder-soft">Use as Title</button>
+													</form>
+												}
+											</li>
+										}
+									</ul>
+								</div>
+							</div>
+						}
 						if data.AniListScore != "" {
 							<span class="rounded-full border-2 border-ink bg-paper-soft px-2.5 py-0.5 font-display text-xs font-black tabular-nums text-ink">
 								★ { data.AniListScore }%
@@ -267,62 +291,9 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 	}
 }
 
-// SeriesTabPanel renders the connected tab strip and active full-width tab body (supports HTMX partial swaps).
-// When syncTabInputs is true (HTMX tab switches), it also syncs toolbar/dialog hidden tab inputs out-of-band.
-templ SeriesTabPanel(data view.SeriesDetailView, syncTabInputs bool) {
-	if syncTabInputs {
-		<input id="series-refresh-tab" type="hidden" name="tab" value={ data.ActiveTab } hx-swap-oob="outerHTML"/>
-		<input id="series-monitoring-tab" type="hidden" name="tab" value={ data.ActiveTab } hx-swap-oob="outerHTML"/>
-	}
-	<nav class="tab-caps flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Series sections">
-		<a
-			href={ templ.SafeURL("/series/" + data.ID + "?tab=chapters") }
-			hx-get={ "/series/" + data.ID + "?tab=chapters" }
-			hx-target="#series-tab-panel"
-			hx-push-url="true"
-			role="tab"
-			aria-selected={ fmt.Sprintf("%t", data.ActiveTab == "chapters" || data.ActiveTab == "") }
-			class={ seriesTabClass(data.ActiveTab == "chapters" || data.ActiveTab == "") }
-		>
-			<span>Chapters &amp; Volumes</span>
-			<span class="chip tabular-nums">{ fmt.Sprintf("%d", data.TotalChapters) }</span>
-		</a>
-		<a
-			href={ templ.SafeURL("/series/" + data.ID + "?tab=files") }
-			hx-get={ "/series/" + data.ID + "?tab=files" }
-			hx-target="#series-tab-panel"
-			hx-push-url="true"
-			role="tab"
-			aria-selected={ fmt.Sprintf("%t", data.ActiveTab == "files") }
-			class={ seriesTabClass(data.ActiveTab == "files") }
-		>
-			<span>Files</span>
-			<span class="chip tabular-nums">{ fmt.Sprintf("%d", len(data.MediaFiles)) }</span>
-			if data.UnmatchedFiles > 0 {
-				<span class="rounded-full border border-ink bg-butter px-2 py-0.5 text-[10px] font-black text-ink">
-					{ fmt.Sprintf("%d unmatched", data.UnmatchedFiles) }
-				</span>
-			}
-		</a>
-		<a
-			href={ templ.SafeURL("/series/" + data.ID + "?tab=details") }
-			hx-get={ "/series/" + data.ID + "?tab=details" }
-			hx-target="#series-tab-panel"
-			hx-push-url="true"
-			role="tab"
-			aria-selected={ fmt.Sprintf("%t", data.ActiveTab == "details") }
-			class={ seriesTabClass(data.ActiveTab == "details") }
-		>
-			<span>Metadata &amp; Aliases</span>
-		</a>
-	</nav>
-	if data.ActiveTab == "files" {
-		@seriesFilesTab(data)
-	} else if data.ActiveTab == "details" {
-		@seriesDetailsTab(data)
-	} else {
-		@SeriesChaptersBlock(data, false)
-	}
+// SeriesTabPanel renders the main Chapters & Volumes container (supports HTMX partial swaps).
+templ SeriesTabPanel(data view.SeriesDetailView, _ bool) {
+	@SeriesChaptersBlock(data, false)
 }
 
 // SeriesChaptersBlock renders the chapters/volumes list with automatic 2s HTMX polling while downloads are active.
@@ -373,21 +344,8 @@ templ SeriesGrabSwapResponse(data *view.SeriesDetailView, queueCount int, toastM
 	}
 }
 
-templ seriesFilesTab(data view.SeriesDetailView) {
-	<section class="surface rounded-2xl border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
-		<div class="flex flex-wrap items-center justify-between gap-3 border-b-2 border-line pb-4">
-			<div>
-				<h2 class="font-display text-xl font-black text-ink">Files on Disk ({ fmt.Sprintf("%d", len(data.MediaFiles)) })</h2>
-				<p class="mt-0.5 text-xs font-semibold text-muted">
-					Update chapter/volume mappings, release group, quality, or language, or select files to delete/recycle safely.
-				</p>
-			</div>
-		</div>
-		@seriesManageFilesBody(data, false)
-	</section>
-}
-
-// SeriesManageFilesDialog renders the Sonarr-style Manage Files popover dialog opened from the top toolbar.
+// SeriesManageFilesDialog renders the wide, sortable Manage Files popover shell; its file rows are
+// lazy-loaded on open via GET /series/:id/files-dialog to avoid O(Files × Chapters) DOM bloat.
 templ SeriesManageFilesDialog(data view.SeriesDetailView, oob bool) {
 	<div
 		id="manage-files-dialog"
@@ -395,22 +353,32 @@ templ SeriesManageFilesDialog(data view.SeriesDetailView, oob bool) {
 		if oob {
 			hx-swap-oob="outerHTML"
 		}
-		class="site-dialog surface w-[min(76rem,calc(100vw-2rem))] max-w-none rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg"
+		class="site-dialog surface w-[min(96rem,calc(100vw-2rem))] max-w-none rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg"
 		role="dialog"
 		aria-label={ "Manage Files — " + data.TitleCanonical }
 	>
-		<div class="border-b-2 border-line pb-3">
-			<h2 class="font-display text-xl font-black text-ink">Manage Files — { data.TitleCanonical }</h2>
-			<p class="mt-1 text-xs font-semibold text-muted">
-				Change chapter or volume mappings, release group, quality tier, or language, or select files to delete/recycle.
-			</p>
+		<div class="flex items-start justify-between gap-3 border-b-2 border-line pb-3">
+			<div>
+				<h2 class="font-display text-xl font-black text-ink">Manage Files — { data.TitleCanonical }</h2>
+				<p class="mt-1 text-xs font-semibold text-muted">
+					Change chapter or volume mappings, release group, quality tier, or language, or select files to delete/recycle.
+				</p>
+			</div>
+			<button type="button" popovertarget="manage-files-dialog" popovertargetaction="hide" class="cap min-h-8 bg-paper px-3 text-xs text-ink">
+				Close
+			</button>
 		</div>
-		@seriesManageFilesBody(data, true)
+		<div class="files-loading-state mt-4 flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-line bg-paper py-10 text-center" role="status">
+			<span class="inline-block size-6 animate-spin rounded-full border-2 border-ink border-t-transparent" aria-hidden="true"></span>
+			<p class="font-display text-sm font-black text-ink">Loading files on disk…</p>
+		</div>
+		<div id="manage-files-dialog-body"></div>
 	</div>
 }
 
-templ seriesManageFilesBody(data view.SeriesDetailView, inDialog bool) {
-	if len(data.MediaFiles) == 0 {
+// SeriesManageFilesBody renders the paginated Manage Files table inside either the popover dialog or Files tab.
+templ SeriesManageFilesBody(data view.SeriesDetailView, inDialog bool) {
+	if data.TotalMediaFiles == 0 {
 		<div class="mt-4 rounded-xl border-2 border-dashed border-line bg-paper p-8 text-center">
 			<p class="font-display text-base font-black text-ink">No files scanned on disk yet</p>
 			<p class="mt-1 text-xs font-semibold text-muted">
@@ -425,34 +393,33 @@ templ seriesManageFilesBody(data view.SeriesDetailView, inDialog bool) {
 			</div>
 		}
 	} else {
+		if data.FilesTotalPages > 1 {
+			@manageFilesPaginationBar(data, inDialog)
+		}
+		if data.UseTargetDatalist {
+			<datalist id={ manageFilesTargetListID(inDialog) }>
+				for _, opt := range data.VolumeOptions {
+					<option value={ opt.Label }></option>
+				}
+				for _, opt := range data.ChapterOptions {
+					<option value={ opt.Label }></option>
+				}
+			</datalist>
+		}
 		<form id={ manageFilesFormID(inDialog) } method="post" action={ templ.SafeURL("/series/" + data.ID + "/files/manage") } class="manage-files-form mt-4 flex flex-col gap-4">
-			if inDialog {
-				<input type="hidden" name="return_to" value={ "/series/" + data.ID }/>
-			} else {
-				<input type="hidden" name="return_to" value={ "/series/" + data.ID + "?tab=files" }/>
-			}
-			<div class="max-h-[55dvh] overflow-auto rounded-xl border-2 border-ink bg-paper">
+			<input type="hidden" name="return_to" value={ "/series/" + data.ID }/>
+			<div class="max-h-[65dvh] overflow-auto rounded-xl border-2 border-ink bg-paper">
 				<table class="w-full border-collapse text-left text-xs">
 					<thead class="sticky top-0 z-10">
 						<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
 							<th class="w-10 px-3 py-2.5 text-center" title="Select for bulk action">Sel.</th>
-							if inDialog {
-								<th class="px-3 py-2.5">Relative Path</th>
-								<th class="w-56 px-3 py-2.5">Mapped Target</th>
-								<th class="w-36 px-3 py-2.5">Release Group</th>
-								<th class="w-44 px-3 py-2.5">Quality</th>
-								<th class="w-28 px-3 py-2.5">Language</th>
-								<th class="px-3 py-2.5 whitespace-nowrap">Size</th>
-								<th class="px-3 py-2.5 whitespace-nowrap">Confidence</th>
-							} else {
-								@components.SortHeaderCell(filesSortHeader(data, "Relative Path", "path", "asc", "px-3 py-2.5"))
-								@components.SortHeaderCell(filesSortHeader(data, "Mapped Target", "target", "asc", "w-56 px-3 py-2.5"))
-								@components.SortHeaderCell(filesSortHeader(data, "Release Group", "group", "asc", "w-36 px-3 py-2.5"))
-								@components.SortHeaderCell(filesSortHeader(data, "Quality", "quality", "asc", "w-44 px-3 py-2.5"))
-								@components.SortHeaderCell(filesSortHeader(data, "Language", "language", "asc", "w-28 px-3 py-2.5"))
-								@components.SortHeaderCell(filesSortHeader(data, "Size", "size", "desc", "px-3 py-2.5 whitespace-nowrap"))
-								@components.SortHeaderCell(filesSortHeader(data, "Confidence", "confidence", "desc", "px-3 py-2.5 whitespace-nowrap"))
-							}
+							@components.SortHeaderCell(filesSortHeader(data, "Relative Path", "path", "asc", "px-3 py-2.5"))
+							@components.SortHeaderCell(filesSortHeader(data, "Mapped Target", "target", "asc", "w-64 px-3 py-2.5"))
+							@components.SortHeaderCell(filesSortHeader(data, "Release Group", "group", "asc", "w-40 px-3 py-2.5"))
+							@components.SortHeaderCell(filesSortHeader(data, "Quality", "quality", "asc", "w-48 px-3 py-2.5"))
+							@components.SortHeaderCell(filesSortHeader(data, "Language", "language", "asc", "w-28 px-3 py-2.5"))
+							@components.SortHeaderCell(filesSortHeader(data, "Size", "size", "desc", "px-3 py-2.5 whitespace-nowrap"))
+							@components.SortHeaderCell(filesSortHeader(data, "Confidence", "confidence", "desc", "px-3 py-2.5 whitespace-nowrap"))
 						</tr>
 					</thead>
 					<tbody class="divide-y divide-line">
@@ -481,27 +448,39 @@ templ seriesManageFilesBody(data view.SeriesDetailView, inDialog bool) {
 									</label>
 								</td>
 								<td class="px-3 py-2">
-									<select
-										name={ "map_" + mf.ID }
-										aria-label={ "Map " + mf.Filename }
-										class="select-chevron h-9 w-full rounded-lg border-2 border-ink bg-paper-soft px-2.5 text-xs font-bold text-ink"
-									>
-										<option value="" selected?={ mf.CurrentTarget == "" }>— Unmatched —</option>
-										if len(data.VolumeOptions) > 0 {
-											<optgroup label="Volume Packs">
-												for _, opt := range data.VolumeOptions {
-													<option value={ opt.ID } selected?={ mf.CurrentTarget == opt.ID }>{ opt.Label }</option>
-												}
-											</optgroup>
-										}
-										if len(data.ChapterOptions) > 0 {
-											<optgroup label="Chapters">
-												for _, opt := range data.ChapterOptions {
-													<option value={ opt.ID } selected?={ mf.CurrentTarget == opt.ID }>{ opt.Label }</option>
-												}
-											</optgroup>
-										}
-									</select>
+									if data.UseTargetDatalist {
+										<input
+											type="text"
+											list={ manageFilesTargetListID(inDialog) }
+											name={ "map_" + mf.ID }
+											value={ mf.CurrentTargetOptionLabel }
+											placeholder="— Unmatched —"
+											aria-label={ "Map " + mf.Filename }
+											class="h-9 w-full rounded-lg border-2 border-ink bg-paper-soft px-2.5 text-xs font-bold text-ink"
+										/>
+									} else {
+										<select
+											name={ "map_" + mf.ID }
+											aria-label={ "Map " + mf.Filename }
+											class="select-chevron h-9 w-full rounded-lg border-2 border-ink bg-paper-soft px-2.5 text-xs font-bold text-ink"
+										>
+											<option value="" selected?={ mf.CurrentTarget == "" }>— Unmatched —</option>
+											if len(data.VolumeOptions) > 0 {
+												<optgroup label="Volume Packs">
+													for _, opt := range data.VolumeOptions {
+														<option value={ opt.ID } selected?={ mf.CurrentTarget == opt.ID }>{ opt.Label }</option>
+													}
+												</optgroup>
+											}
+											if len(data.ChapterOptions) > 0 {
+												<optgroup label="Chapters">
+													for _, opt := range data.ChapterOptions {
+														<option value={ opt.ID } selected?={ mf.CurrentTarget == opt.ID }>{ opt.Label }</option>
+													}
+												</optgroup>
+											}
+										</select>
+									}
 								</td>
 								<td class="px-3 py-2">
 									@ManageFileGroupInput(inDialog, mf.ID, mf.Filename, mf.ScanlatorGroup, false)
@@ -562,6 +541,41 @@ templ seriesManageFilesBody(data view.SeriesDetailView, inDialog bool) {
 		@ManageFilesBulkQualityDialog(data.ID, inDialog, data.QualityTierOptions, false)
 		@ManageFilesBulkGroupDialog(data.ID, inDialog, false)
 	}
+}
+
+templ manageFilesPaginationBar(data view.SeriesDetailView, inDialog bool) {
+	<div class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-paper px-3 py-2 text-xs">
+		<span class="font-bold tabular-nums text-muted">
+			Showing { fmt.Sprintf("%d–%d of %d files", data.FilesPageStart, data.FilesPageEnd, data.TotalMediaFiles) }
+		</span>
+		<div class="flex items-center gap-1.5">
+			if data.FilesPage > 1 {
+				<a
+					href={ templ.SafeURL(manageFilesPageURL(data, inDialog, data.FilesPage-1)) }
+					hx-get={ manageFilesPageURL(data, inDialog, data.FilesPage-1) }
+					hx-target={ manageFilesPageTarget(inDialog) }
+					hx-swap="innerHTML"
+					class="cap min-h-7 bg-paper-soft px-3 text-[11px] text-ink no-underline hover:bg-powder-soft"
+				>
+					Prev
+				</a>
+			}
+			<span class="px-2 font-display font-black tabular-nums text-ink">
+				Page { fmt.Sprintf("%d / %d", data.FilesPage, data.FilesTotalPages) }
+			</span>
+			if data.FilesPage < data.FilesTotalPages {
+				<a
+					href={ templ.SafeURL(manageFilesPageURL(data, inDialog, data.FilesPage+1)) }
+					hx-get={ manageFilesPageURL(data, inDialog, data.FilesPage+1) }
+					hx-target={ manageFilesPageTarget(inDialog) }
+					hx-swap="innerHTML"
+					class="cap min-h-7 bg-paper-soft px-3 text-[11px] text-ink no-underline hover:bg-powder-soft"
+				>
+					Next
+				</a>
+			}
+		</div>
+	</div>
 }
 
 // ManageFileGroupInput renders the editable Release Group input for one MediaFile row.
@@ -876,62 +890,6 @@ templ ManageFilesBulkSwapResponse(s view.ManageFilesBulkSwapView) {
 	}
 }
 
-templ seriesDetailsTab(data view.SeriesDetailView) {
-	<div class="grid gap-5 lg:grid-cols-2">
-		<section class="surface rounded-2xl border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
-			<h2 class="eyebrow mb-3 text-ink">Storage &amp; Profiles</h2>
-			<dl class="grid gap-3 text-xs sm:grid-cols-2">
-				<div class="rounded-xl border border-line bg-paper p-3 sm:col-span-2">
-					<dt class="font-extrabold text-muted uppercase">Disk Path</dt>
-					<dd class="mt-0.5 font-mono font-bold break-all text-ink">{ data.DiskPath }</dd>
-				</div>
-				<div class="rounded-xl border border-line bg-paper p-3">
-					<dt class="font-extrabold text-muted uppercase">Quality Profile</dt>
-					<dd class="mt-0.5 font-bold text-ink">{ data.QualityProfileName }</dd>
-				</div>
-				<div class="rounded-xl border border-line bg-paper p-3">
-					<dt class="font-extrabold text-muted uppercase">Release Profile</dt>
-					<dd class="mt-0.5 font-bold text-ink">
-						if data.ReleaseProfileName != "" {
-							{ data.ReleaseProfileName }
-						} else {
-							None
-						}
-					</dd>
-				</div>
-				<div class="rounded-xl border border-line bg-paper p-3">
-					<dt class="font-extrabold text-muted uppercase">Reading Mode</dt>
-					<dd class="mt-0.5 font-bold text-ink uppercase">{ data.ReadingMode }</dd>
-				</div>
-				<div class="rounded-xl border border-line bg-paper p-3">
-					<dt class="font-extrabold text-muted uppercase">Disk Usage</dt>
-					<dd class="mt-0.5 font-bold tabular-nums text-ink">{ data.DiskSizeLabel }</dd>
-				</div>
-			</dl>
-		</section>
-		<section class="surface rounded-2xl border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
-			<h2 class="eyebrow mb-3 text-ink">Alternative Titles</h2>
-			if len(data.Aliases) == 0 {
-				<p class="text-xs font-semibold text-muted">No alternative titles recorded.</p>
-			} else {
-				<ul class="m-0 flex list-none flex-col gap-2 p-0">
-					for _, a := range data.Aliases {
-						<li class="flex items-center justify-between gap-2 rounded-xl border border-line bg-paper p-2.5 text-xs">
-							<span class="min-w-0 break-words font-semibold text-ink">{ a.Alias }</span>
-							if !strings.EqualFold(a.Alias, data.TitleCanonical) {
-								<form method="post" action={ templ.SafeURL("/series/" + data.ID + "/display-title") }>
-									<input type="hidden" name="title" value={ a.Alias }/>
-									<button type="submit" class="cap min-h-7 shrink-0 bg-paper-soft px-2.5 text-[11px] text-ink">Use as Title</button>
-								</form>
-							}
-						</li>
-					}
-				</ul>
-			}
-		</section>
-	</div>
-}
-
 // SeriesMonitorSwapResponse swaps the hero Series monitor bookmark and syncs #series-chapters + #nav-badge-wanted OOB.
 templ SeriesMonitorSwapResponse(data *view.SeriesDetailView, seriesID string, monitored bool, wantedCount int) {
 	@SeriesMonitorForm(seriesID, monitored)
@@ -978,6 +936,12 @@ templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view
 		open?={ grp.DefaultOpen }
 		if grp.VolumeID != "" {
 			id={ "volume-group-" + grp.VolumeID }
+		}
+		if grp.LazyChapters {
+			hx-get={ chapterGroupPageURL(seriesID, grp.VolumeID, 1, tablePrefs.SortCol, tablePrefs.SortDir, "") }
+			hx-trigger="toggle once"
+			hx-target={ "#" + volumeChaptersBodyID(grp.VolumeID) }
+			hx-swap="innerHTML"
 		}
 		class="volume-group-card surface overflow-hidden rounded-2xl border-2 border-ink bg-paper-soft shadow-key-sm"
 	>
@@ -1069,39 +1033,24 @@ templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view
 			</div>
 		</summary>
 		if len(grp.VolumeFiles) > 0 {
-			@volumePackFilesPanel(grp.VolumeFiles, len(grp.Chapters) > 0)
+			@volumePackFilesPanel(seriesID, grp.VolumeFiles, grp.TotalCount > 0)
 		}
-		if len(grp.Chapters) > 0 {
-			<div class="overflow-x-auto">
-				<table class="w-full border-collapse text-left text-xs">
-					<thead>
-						<tr class="border-b border-line bg-paper-deep font-display text-[11px] font-black text-muted uppercase">
-							<th class="w-10 px-3 py-2 text-center"><span class="sr-only">Monitored</span></th>
-							for _, col := range tablePrefs.Columns {
-								if col.Visible {
-									@components.SortHeaderCell(chapterSortHeader(seriesID, col, tablePrefs))
-								}
-							}
-							<th class="w-20 px-3 py-2 text-right">
-								<span class="sr-only">Actions</span>
-								<button
-									type="button"
-									popovertarget={ tablePrefs.DialogID }
-									class="icon-action"
-									title="Table Options"
-									aria-label="Configure chapter table columns"
-								>
-									<svg class="size-3.5 shrink-0" width="14" height="14" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
-								</button>
-							</th>
-						</tr>
-					</thead>
-					<tbody class="divide-y divide-line">
-						for _, ch := range grp.Chapters {
-							@ChapterRow(seriesID, ch, tablePrefs.Columns)
-						}
-					</tbody>
-				</table>
+		if grp.LazyChapters {
+			<div id={ volumeChaptersBodyID(grp.VolumeID) }>
+				<div class="flex items-center justify-center gap-2.5 px-4 py-6 text-xs font-bold text-muted">
+					<span class="inline-block size-4 animate-spin rounded-full border-2 border-ink border-t-transparent" aria-hidden="true"></span>
+					<span>Loading chapters…</span>
+					<a
+						href={ templ.SafeURL("/series/" + seriesID + "?tab=chapters&ch_page=1") }
+						class="underline decoration-line hover:text-ink"
+					>
+						Open page 1
+					</a>
+				</div>
+			</div>
+		} else if len(grp.Chapters) > 0 || grp.ChapterQuery != "" {
+			<div id={ volumeChaptersBodyID(grp.VolumeID) }>
+				@VolumeChaptersTableBody(seriesID, grp, tablePrefs)
 			</div>
 		} else if len(grp.VolumeFiles) == 0 {
 			<div class="px-4 py-3 text-xs font-semibold text-muted">
@@ -1111,7 +1060,104 @@ templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view
 	</details>
 }
 
-templ volumePackFilesPanel(files []view.VolumePackFileView, hasChaptersBelow bool) {
+// VolumeChaptersTableBody renders the chapter table with top filter bar and HTMX infinite scroll (50 rows per chunk).
+templ VolumeChaptersTableBody(seriesID string, grp view.VolumeGroupView, tablePrefs view.TablePrefsView) {
+	if isPaginatedChapterGroup(grp) {
+		<div class="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-paper px-4 py-2 text-xs">
+			<form
+				method="get"
+				action={ templ.SafeURL("/series/" + seriesID) }
+				hx-get={ chapterGroupFilterBaseURL(seriesID, grp.VolumeID, tablePrefs.SortCol, tablePrefs.SortDir) }
+				hx-target={ "#" + volumeChaptersBodyID(grp.VolumeID) }
+				hx-swap="innerHTML"
+				class="flex items-center gap-1.5"
+			>
+				<input type="hidden" name="tab" value="chapters"/>
+				<input
+					type="search"
+					name="q"
+					value={ grp.ChapterQuery }
+					placeholder="Filter chapter # or title…"
+					aria-label={ "Filter chapters in " + grp.Heading }
+					hx-get={ chapterGroupFilterBaseURL(seriesID, grp.VolumeID, tablePrefs.SortCol, tablePrefs.SortDir) }
+					hx-trigger="input changed delay:250ms, search"
+					hx-target={ "#" + volumeChaptersBodyID(grp.VolumeID) }
+					hx-swap="innerHTML"
+					class="h-8 w-56 rounded-lg border-2 border-ink bg-paper-soft px-2.5 text-xs font-bold text-ink placeholder:text-muted"
+				/>
+				<button type="submit" class="cap min-h-8 bg-paper-soft px-2.5 text-[11px] text-ink hover:bg-powder-soft">
+					Filter
+				</button>
+			</form>
+			<span class="font-bold tabular-nums text-muted">
+				if grp.ChapterQuery != "" {
+					{ fmt.Sprintf("%d matching chapters", grp.FilteredCount) }
+				} else {
+					{ fmt.Sprintf("%d chapters", grp.FilteredCount) }
+				}
+			</span>
+		</div>
+	}
+	if len(grp.Chapters) == 0 {
+		<div class="px-4 py-5 text-center text-xs font-semibold text-muted">
+			No chapters matching <span class="font-bold text-ink">{ grp.ChapterQuery }</span>.
+		</div>
+	} else {
+		<div class="overflow-x-auto">
+			<table class="w-full border-collapse text-left text-xs">
+				<thead>
+					<tr class="border-b border-line bg-paper-deep font-display text-[11px] font-black text-muted uppercase">
+						<th class="w-10 px-3 py-2 text-center"><span class="sr-only">Monitored</span></th>
+						for _, col := range tablePrefs.Columns {
+							if col.Visible {
+								@components.SortHeaderCell(chapterGroupSortHeader(seriesID, grp, col, tablePrefs))
+							}
+						}
+						<th class="w-20 px-3 py-2 text-right">
+							<span class="sr-only">Actions</span>
+							<button
+								type="button"
+								popovertarget={ tablePrefs.DialogID }
+								class="icon-action"
+								title="Table Options"
+								aria-label="Configure chapter table columns"
+							>
+								<svg class="size-3.5 shrink-0" width="14" height="14" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
+							</button>
+						</th>
+					</tr>
+				</thead>
+				<tbody class="divide-y divide-line">
+					@VolumeChapterRowsChunk(seriesID, grp, tablePrefs)
+				</tbody>
+			</table>
+		</div>
+	}
+}
+
+// VolumeChapterRowsChunk renders one 50-row slice of ChapterRows plus an HTMX revealed sentinel row
+// that automatically appends the next slice as the user scrolls down.
+templ VolumeChapterRowsChunk(seriesID string, grp view.VolumeGroupView, tablePrefs view.TablePrefsView) {
+	for _, ch := range grp.Chapters {
+		@ChapterRow(seriesID, ch, tablePrefs.Columns)
+	}
+	if grp.ChapterPage < grp.ChapterTotalPages {
+		<tr
+			hx-get={ chapterGroupAppendURL(seriesID, grp.VolumeID, grp.ChapterPage+1, tablePrefs.SortCol, tablePrefs.SortDir, grp.ChapterQuery) }
+			hx-trigger="revealed"
+			hx-swap="outerHTML"
+		>
+			<td colspan={ fmt.Sprintf("%d", visibleChapterColsCount(tablePrefs.Columns)+2) } class="px-4 py-3 text-center text-xs font-bold text-muted">
+				<span class="inline-flex items-center gap-2">
+					<span class="inline-block size-3.5 animate-spin rounded-full border-2 border-ink border-t-transparent" aria-hidden="true"></span>
+					<span>Loading more chapters… ({ fmt.Sprintf("%d / %d", grp.ChapterPageEnd, grp.FilteredCount) })</span>
+				</span>
+			</td>
+		</tr>
+	}
+}
+
+templ volumePackFilesPanel(seriesID string, files []view.VolumePackFileView, hasChaptersBelow bool) {
 	<ul class={ volumePackListClass(hasChaptersBelow) }>
 		for _, vf := range files {
 			<li class="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-sm">
@@ -1136,6 +1182,9 @@ templ volumePackFilesPanel(files []view.VolumePackFileView, hasChaptersBelow boo
 				<button
 					type="button"
 					popovertarget="manage-files-dialog"
+					hx-get={ "/series/" + seriesID + "/files-dialog" }
+					hx-target="#manage-files-dialog-body"
+					hx-indicator="#manage-files-dialog"
 					class="cap min-h-8 bg-paper px-3 text-xs text-ink hover:bg-powder-soft"
 				>
 					Manage Files
@@ -1457,7 +1506,6 @@ templ SeriesMonitoringDialog(data view.SeriesDetailView, oob bool) {
 			hx-target="#series-tab-panel"
 			class="mt-4 flex flex-col gap-4"
 		>
-			<input id="series-monitoring-tab" type="hidden" name="tab" value={ data.ActiveTab }/>
 			<div class="flex flex-col gap-1.5">
 				<div class="flex items-center gap-2">
 					<label class="font-display text-xs font-extrabold text-ink uppercase" for="bulk-monitor-preset">Monitoring</label>
@@ -2096,7 +2144,7 @@ func providerFilterPillClass(active, isOfficial bool) string {
 	return "cap min-h-7 bg-paper px-3 text-[11px] text-ink hover:bg-powder-soft"
 }
 
-func chapterSortHeader(seriesID string, col view.TableColumnView, prefs view.TablePrefsView) view.SortHeader {
+func chapterGroupSortHeader(seriesID string, grp view.VolumeGroupView, col view.TableColumnView, prefs view.TablePrefsView) view.SortHeader {
 	activeCol := prefs.SortCol
 	activeDir := prefs.SortDir
 	if activeCol == "" {
@@ -2106,6 +2154,24 @@ func chapterSortHeader(seriesID string, col view.TableColumnView, prefs view.Tab
 	defaultDir := "asc"
 	if col.Key == "released" || col.Key == "pages" || col.Key == "size" || col.Key == "score" {
 		defaultDir = "desc"
+	}
+	if isPaginatedChapterGroup(grp) {
+		params := [][2]string{
+			{"volume_id", grp.VolumeID},
+			{"page", "1"},
+			{"q", grp.ChapterQuery},
+		}
+		return view.SortHeader{
+			Label:     col.Label,
+			Column:    col.Key,
+			ActiveCol: activeCol,
+			ActiveDir: activeDir,
+			Href:      view.SortURL("/series/"+seriesID+"/chapters-page", params, col.Key, activeCol, activeDir, defaultDir),
+			Class:     chapterColHeaderClass(col.Key),
+			HXTarget:  "#" + volumeChaptersBodyID(grp.VolumeID),
+			HXSwap:    "innerHTML",
+			HXPushURL: false,
+		}
 	}
 	return view.SortHeader{
 		Label:     col.Label,
@@ -2120,6 +2186,79 @@ func chapterSortHeader(seriesID string, col view.TableColumnView, prefs view.Tab
 	}
 }
 
+func isPaginatedChapterGroup(grp view.VolumeGroupView) bool {
+	return grp.ChapterTotalPages > 1 || grp.ChapterQuery != ""
+}
+
+func volumeChaptersBodyID(volumeID string) string {
+	if volumeID == "" {
+		return "volume-chapters-body-unassigned"
+	}
+	return "volume-chapters-body-" + volumeID
+}
+
+func chapterGroupPageURL(seriesID, volumeID string, page int, sortCol, sortDir, query string) string {
+	return view.QueryURL("/series/"+seriesID+"/chapters-page", [][2]string{
+		{"volume_id", volumeID},
+		{"page", fmt.Sprintf("%d", page)},
+		{"sort", sortCol},
+		{"dir", sortDir},
+		{"q", query},
+	})
+}
+
+func chapterGroupAppendURL(seriesID, volumeID string, page int, sortCol, sortDir, query string) string {
+	return view.QueryURL("/series/"+seriesID+"/chapters-page", [][2]string{
+		{"volume_id", volumeID},
+		{"page", fmt.Sprintf("%d", page)},
+		{"append", "1"},
+		{"sort", sortCol},
+		{"dir", sortDir},
+		{"q", query},
+	})
+}
+
+func visibleChapterColsCount(cols []view.TableColumnView) int {
+	n := 0
+	for _, c := range cols {
+		if c.Visible {
+			n++
+		}
+	}
+	return n
+}
+
+func chapterGroupFilterBaseURL(seriesID, volumeID, sortCol, sortDir string) string {
+	return view.QueryURL("/series/"+seriesID+"/chapters-page", [][2]string{
+		{"volume_id", volumeID},
+		{"page", "1"},
+		{"sort", sortCol},
+		{"dir", sortDir},
+	})
+}
+
+func manageFilesTargetListID(inDialog bool) string {
+	if inDialog {
+		return "manage-files-targets-dlg"
+	}
+	return "manage-files-targets-tab"
+}
+
+func manageFilesPageTarget(inDialog bool) string {
+	if inDialog {
+		return "#manage-files-dialog-body"
+	}
+	return "#series-tab-panel"
+}
+
+func manageFilesPageURL(data view.SeriesDetailView, _ bool, page int) string {
+	return view.QueryURL("/series/"+data.ID+"/files-dialog", [][2]string{
+		{"page", fmt.Sprintf("%d", page)},
+		{"sort", data.FilesSort},
+		{"dir", data.FilesSortDir},
+	})
+}
+
 func filesSortHeader(data view.SeriesDetailView, label, col, defaultDir, class string) view.SortHeader {
 	activeCol := data.FilesSort
 	activeDir := data.FilesSortDir
@@ -2132,11 +2271,11 @@ func filesSortHeader(data view.SeriesDetailView, label, col, defaultDir, class s
 		Column:    col,
 		ActiveCol: activeCol,
 		ActiveDir: activeDir,
-		Href:      view.SortURL("/series/"+data.ID, [][2]string{{"tab", "files"}}, col, activeCol, activeDir, defaultDir),
+		Href:      view.SortURL("/series/"+data.ID+"/files-dialog", [][2]string{{"page", "1"}}, col, activeCol, activeDir, defaultDir),
 		Class:     class,
-		HXTarget:  "#series-tab-panel",
+		HXTarget:  "#manage-files-dialog-body",
 		HXSwap:    "innerHTML",
-		HXPushURL: true,
+		HXPushURL: false,
 	}
 }
 
