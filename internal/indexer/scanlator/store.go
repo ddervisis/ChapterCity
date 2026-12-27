@@ -68,12 +68,69 @@ type SelectionConfig struct {
 	SelectedIDs   []string `json:"selected_ids"`
 }
 
-// SyncResult summarizes one remote manifest synchronization run.
+// SyncResult summarizes one remote or local manifest synchronization run.
 type SyncResult struct {
-	Synced   int
-	Skipped  int
-	Removed  int
-	Warnings []string
+	Synced           int
+	Added            []string
+	Updated          []string
+	Removed          int
+	RemovedNames     []string
+	ShadowedByCustom []string
+	Unchanged        int
+	Skipped          int
+	Warnings         []string
+}
+
+const maxSummaryNames = 4
+
+// FormatSummary builds a concise human-readable summary shared by UI toasts and System -> Tasks logs.
+func (r *SyncResult) FormatSummary() string {
+	if r == nil {
+		return "No definitions synced."
+	}
+
+	var parts []string
+	if len(r.Added) > 0 {
+		parts = append(parts, "added "+formatSummaryNames(r.Added, maxSummaryNames))
+	}
+	if len(r.Updated) > 0 {
+		parts = append(parts, "updated "+formatSummaryNames(r.Updated, maxSummaryNames))
+	}
+	if len(r.RemovedNames) > 0 {
+		parts = append(parts, "removed "+formatSummaryNames(r.RemovedNames, maxSummaryNames))
+	} else if r.Removed > 0 {
+		parts = append(parts, fmt.Sprintf("removed %d", r.Removed))
+	}
+	if r.Skipped > 0 {
+		parts = append(parts, fmt.Sprintf("%d skipped", r.Skipped))
+	}
+
+	var msg string
+	switch {
+	case len(parts) == 0 && r.Unchanged > 0:
+		msg = fmt.Sprintf("All %d definition(s) already up to date.", r.Unchanged)
+	case len(parts) == 0:
+		msg = "No definitions synced."
+	default:
+		msg = "Definitions synced: " + strings.Join(parts, "; ")
+		if r.Unchanged > 0 {
+			msg += fmt.Sprintf(" (%d unchanged)", r.Unchanged)
+		}
+		msg += "."
+	}
+
+	if len(r.ShadowedByCustom) > 0 {
+		msg += " Note: " + formatSummaryNames(r.ShadowedByCustom, maxSummaryNames) + " overridden by custom YAML."
+	}
+
+	return msg
+}
+
+func formatSummaryNames(names []string, capN int) string {
+	if len(names) <= capN || capN <= 0 {
+		return strings.Join(names, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(names[:capN], ", "), len(names)-capN)
 }
 
 // Store manages the 2-tier YAML scanlator definition hierarchy strictly confined under
@@ -472,7 +529,8 @@ func (s *Store) SyncManifest(ctx context.Context, manifestURL string) (*SyncResu
 		}
 	}
 
-	res.Removed = pruneRemovedSyncedFiles(root, keep)
+	res.RemovedNames = pruneRemovedSyncedFiles(root, keep)
+	res.Removed = len(res.RemovedNames)
 	if err := s.Reload(); err != nil {
 		return res, err
 	}
@@ -511,13 +569,23 @@ func makeSelectionSet(sel SelectionConfig) map[string]struct{} {
 }
 
 func (s *Store) syncOneEntry(ctx context.Context, root *os.Root, manifestBase *url.URL, manifestRoot *os.Root, entry ManifestEntry, res *SyncResult) error {
-	if !validDefinitionIDRE.MatchString(strings.TrimSpace(entry.ID)) {
+	cleanID := strings.TrimSpace(entry.ID)
+	if !validDefinitionIDRE.MatchString(cleanID) {
 		return fmt.Errorf("invalid id %q", entry.ID)
 	}
 
 	wantHash := strings.ToLower(strings.TrimSpace(entry.SHA256))
 	if len(wantHash) != 64 {
 		return errors.New("missing or invalid sha256 digest")
+	}
+
+	filename := cleanID + ".yaml"
+	syncedRel := path.Join("synced", filename)
+	existed, upToDate := checkExistingSyncedEntry(root, syncedRel, cleanID, wantHash)
+	if upToDate {
+		res.Unchanged++
+		res.Synced++
+		return nil
 	}
 
 	rawYAML, err := s.readEntryBytes(ctx, manifestBase, manifestRoot, entry.URL)
@@ -535,17 +603,45 @@ func (s *Store) syncOneEntry(ctx context.Context, root *os.Root, manifestBase *u
 	if err != nil {
 		return err
 	}
-	if def.ID != entry.ID {
-		return fmt.Errorf("yaml id %q does not match manifest id %q", def.ID, entry.ID)
+	if def.ID != cleanID {
+		return fmt.Errorf("yaml id %q does not match manifest id %q", def.ID, cleanID)
 	}
 
-	filename := def.ID + ".yaml"
-	if err := media.WriteAtomicBytesRoot(root, path.Join("synced", filename), rawYAML); err != nil {
+	if err := media.WriteAtomicBytesRoot(root, syncedRel, rawYAML); err != nil {
 		return err
+	}
+
+	displayName := strings.TrimSpace(def.Name)
+	if displayName == "" {
+		displayName = entry.DisplayName()
+	}
+	if existed {
+		res.Updated = append(res.Updated, displayName)
+	} else {
+		res.Added = append(res.Added, displayName)
+	}
+	if _, statErr := root.Stat(path.Join("custom", filename)); statErr == nil {
+		res.ShadowedByCustom = append(res.ShadowedByCustom, displayName)
 	}
 
 	res.Synced++
 	return nil
+}
+
+func checkExistingSyncedEntry(root *os.Root, syncedRel, expectedID, wantHash string) (existed, upToDate bool) {
+	existingBytes, err := readRootBytesBounded(root, syncedRel, MaxDefinitionBytes)
+	if err != nil {
+		return false, false
+	}
+	sum := sha256.Sum256(existingBytes)
+	if hex.EncodeToString(sum[:]) != wantHash {
+		return true, false
+	}
+	def, parseErr := ParseDefinition(existingBytes)
+	if parseErr != nil || def.ID != expectedID {
+		return true, false
+	}
+	return true, true
 }
 
 func (s *Store) readEntryBytes(ctx context.Context, manifestBase *url.URL, manifestRoot *os.Root, entryRef string) ([]byte, error) {
@@ -564,20 +660,27 @@ func (s *Store) readEntryBytes(ctx context.Context, manifestBase *url.URL, manif
 	return s.fetchBytes(ctx, resolveRelativeURL(manifestBase.String(), ref), MaxDefinitionBytes)
 }
 
-func pruneRemovedSyncedFiles(root *os.Root, keep map[string]struct{}) int {
+func pruneRemovedSyncedFiles(root *os.Root, keep map[string]struct{}) []string {
 	entries, err := fs.ReadDir(root.FS(), "synced")
 	if err != nil {
-		return 0
+		return nil
 	}
 
-	removed := 0
+	var removed []string
 	for _, e := range entries {
 		if e.IsDir() || !isYAMLFile(e.Name()) {
 			continue
 		}
 		if _, ok := keep[e.Name()]; !ok {
-			if err := root.Remove(path.Join("synced", e.Name())); err == nil {
-				removed++
+			relPath := path.Join("synced", e.Name())
+			name := strings.TrimSuffix(strings.TrimSuffix(e.Name(), ".yaml"), ".yml")
+			if raw, rErr := readRootBytesBounded(root, relPath, MaxDefinitionBytes); rErr == nil {
+				if def, pErr := ParseDefinition(raw); pErr == nil && strings.TrimSpace(def.Name) != "" {
+					name = strings.TrimSpace(def.Name)
+				}
+			}
+			if err := root.Remove(relPath); err == nil {
+				removed = append(removed, name)
 			}
 		}
 	}
