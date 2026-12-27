@@ -53,7 +53,7 @@ func registerCommandHandlers(q *jobs.Queue, store *db.Store, authSvc *auth.Servi
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("Definitions synced: %d updated, %d skipped, %d removed.", res.Synced, res.Skipped, res.Removed), nil
+		return res.FormatSummary(), nil
 	})
 
 	q.Register(command.NameRefreshSeries, buildRefreshHandler(libSvc))

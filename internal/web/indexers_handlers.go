@@ -126,8 +126,7 @@ func handleIndexersSyncPost(acq AcquisitionService) echo.HandlerFunc {
 			return redirectWithError(c, "/settings/indexers", "Definition sync failed: "+err.Error())
 		}
 
-		msg := fmt.Sprintf("Synced %d definition(s) (%d skipped, %d removed).", res.Synced, res.Skipped, res.Removed)
-		return redirectWithNotice(c, "/settings/indexers", msg)
+		return redirectWithNotice(c, "/settings/indexers", res.FormatSummary())
 	}
 }
 
@@ -189,14 +188,10 @@ func handleIndexersManifestSave(acq AcquisitionService) echo.HandlerFunc {
 			return redirectWithError(c, "/settings/indexers", "Manifest sync failed: "+indexer.RedactURLError(err).Error())
 		}
 
-		msg := fmt.Sprintf("Saved source selection: synced %d, removed %d", res.Synced, res.Removed)
-		if res.Skipped > 0 {
-			msg += fmt.Sprintf(", skipped %d", res.Skipped)
-		}
+		msg := "Saved source selection. " + res.FormatSummary()
 		if enabledCount > 0 {
-			msg += fmt.Sprintf(", auto-enabled %d indexer(s)", enabledCount)
+			msg += fmt.Sprintf(" Auto-enabled %d indexer(s).", enabledCount)
 		}
-		msg += "."
 
 		return redirectWithNotice(c, "/settings/indexers", msg)
 	}

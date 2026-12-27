@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/ddervisis/ChapterCity/internal/indexer"
@@ -604,6 +605,147 @@ rate_limit_ms: 1
 	pages, err := adapter.FetchChapterPages(t.Context(), brokenSrv.URL+"/read/starlight-1")
 	if err != nil || len(pages) != 1 {
 		t.Fatalf("failover FetchChapterPages = %+v, err=%v", pages, err)
+	}
+}
+
+const testBetaSourceName = "Beta Source"
+
+type manifestDiffFixture struct {
+	mu        sync.Mutex
+	yamlHits  int
+	alphaYAML []byte
+	betaYAML  []byte
+	dropBeta  bool
+	srv       *httptest.Server
+}
+
+func newManifestDiffFixture(t *testing.T) *manifestDiffFixture {
+	t.Helper()
+	f := &manifestDiffFixture{}
+	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		switch r.URL.Path {
+		case "/manifest.json":
+			aSum := sha256.Sum256(f.alphaYAML)
+			defs := []scanlator.ManifestEntry{
+				{ID: "alpha-source", Name: "Alpha Source", URL: "defs/alpha.yaml", SHA256: hex.EncodeToString(aSum[:])},
+			}
+			if !f.dropBeta {
+				bSum := sha256.Sum256(f.betaYAML)
+				defs = append(defs, scanlator.ManifestEntry{
+					ID: "beta-source", Name: testBetaSourceName, URL: "defs/beta.yaml", SHA256: hex.EncodeToString(bSum[:]),
+				})
+			}
+			_ = json.NewEncoder(w).Encode(scanlator.Manifest{SchemaVersion: 1, Definitions: defs})
+		case "/defs/alpha.yaml":
+			f.yamlHits++
+			_, _ = w.Write(f.alphaYAML)
+		case "/defs/beta.yaml":
+			f.yamlHits++
+			_, _ = w.Write(f.betaYAML)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(f.srv.Close)
+	f.alphaYAML = []byte("schema_version: 1\nid: alpha-source\nname: Alpha Source\nbase_url: " + f.srv.URL + "\npreset: madara\n")
+	f.betaYAML = []byte("schema_version: 1\nid: beta-source\nname: " + testBetaSourceName + "\nbase_url: " + f.srv.URL + "\npreset: mangastream\n")
+	return f
+}
+
+func assertSyncSummary(t *testing.T, label string, res *scanlator.SyncResult, err error, wantSummary string) {
+	t.Helper()
+	if err != nil {
+		t.Fatalf("%s: unexpected err=%v (res=%+v)", label, err, res)
+	}
+	if got := res.FormatSummary(); got != wantSummary {
+		t.Fatalf("%s: FormatSummary = %q, want %q (res=%+v)", label, got, wantSummary, res)
+	}
+}
+
+func TestManifestSyncChangeDetectionAndFastPath(t *testing.T) {
+	t.Parallel()
+
+	fx := newManifestDiffFixture(t)
+	store, err := scanlator.NewStore(t.TempDir(), fx.srv.Client())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	manifestURL := fx.srv.URL + "/manifest.json"
+
+	// 1. Initial sync fetches both YAMLs and records both as Added.
+	res1, err := store.SyncManifest(t.Context(), manifestURL)
+	assertSyncSummary(t, "initial sync", res1, err, "Definitions synced: added Alpha Source, Beta Source.")
+	if fx.yamlHits != 2 || res1.Unchanged != 0 {
+		t.Fatalf("initial sync hits=%d unchanged=%d, want 2/0", fx.yamlHits, res1.Unchanged)
+	}
+
+	// 2. Re-sync with identical manifest skips all YAML HTTP fetches and reports up to date.
+	res2, err := store.SyncManifest(t.Context(), manifestURL)
+	assertSyncSummary(t, "unchanged sync", res2, err, "All 2 definition(s) already up to date.")
+	if fx.yamlHits != 2 {
+		t.Fatalf("unchanged sync should skip HTTP YAML fetches, got yamlHits=%d", fx.yamlHits)
+	}
+
+	// 3. Modify beta-source AND add a custom override -> only beta fetched, reported Updated + ShadowedByCustom.
+	if _, err := store.SaveCustom(fx.betaYAML); err != nil {
+		t.Fatalf("SaveCustom: %v", err)
+	}
+	fx.mu.Lock()
+	fx.betaYAML = []byte("schema_version: 1\nid: beta-source\nname: " + testBetaSourceName + "\nbase_url: " + fx.srv.URL + "\npreset: mangastream\nrate_limit_ms: 900\n")
+	fx.mu.Unlock()
+
+	res3, err := store.SyncManifest(t.Context(), manifestURL)
+	assertSyncSummary(t, "updated sync", res3, err, "Definitions synced: updated Beta Source (1 unchanged). Note: Beta Source overridden by custom YAML.")
+	if fx.yamlHits != 3 {
+		t.Fatalf("expected only 1 YAML fetch for modified beta, got yamlHits=%d", fx.yamlHits)
+	}
+
+	// 4. Remove beta-source from manifest -> pruned and reported by display name.
+	fx.mu.Lock()
+	fx.dropBeta = true
+	fx.mu.Unlock()
+	res4, err := store.SyncManifest(t.Context(), manifestURL)
+	assertSyncSummary(t, "removed sync", res4, err, "Definitions synced: removed Beta Source (1 unchanged).")
+	if res4.Removed != 1 {
+		t.Fatalf("removed sync Removed = %d, want 1", res4.Removed)
+	}
+}
+
+func TestSyncResultFormatSummary(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		res  *scanlator.SyncResult
+		want string
+	}{
+		{name: "nil result", res: nil, want: "No definitions synced."},
+		{name: "empty result", res: &scanlator.SyncResult{}, want: "No definitions synced."},
+		{name: "all up to date", res: &scanlator.SyncResult{Unchanged: 8, Synced: 8}, want: "All 8 definition(s) already up to date."},
+		{
+			name: "added updated removed skipped with truncation",
+			res: &scanlator.SyncResult{
+				Added:            []string{"A", "B", "C", "D", "E", "F"},
+				Updated:          []string{"SampleScans"},
+				Removed:          1,
+				RemovedNames:     []string{"OldScans"},
+				ShadowedByCustom: []string{"SampleScans"},
+				Unchanged:        3,
+				Skipped:          1,
+			},
+			want: "Definitions synced: added A, B, C, D and 2 more; updated SampleScans; removed OldScans; 1 skipped (3 unchanged). Note: SampleScans overridden by custom YAML.",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := tc.res.FormatSummary(); got != tc.want {
+				t.Fatalf("FormatSummary() = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

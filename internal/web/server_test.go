@@ -1435,6 +1435,21 @@ func assertManifestSourcePicker(t *testing.T, srv *web.Server) {
 		t.Fatalf("POST /settings/indexers/manifest/selection = %d, want 303", saveSel.Code)
 	}
 	assertGETContains(t, srv, "/settings/indexers", "Manifest Alpha", "yaml:manifest-alpha", "(1 source(s) selected)")
+
+	// Re-running Sync Definitions Now with unchanged manifest renders up-to-date toast after redirect.
+	syncAgain := postSameOriginForm(t, srv, "/settings/indexers/sync", url.Values{})
+	if syncAgain.Code != http.StatusSeeOther {
+		t.Fatalf("POST /settings/indexers/sync = %d, want 303", syncAgain.Code)
+	}
+	getAfterSync := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/settings/indexers", nil)
+	for _, ck := range syncAgain.Result().Cookies() {
+		getAfterSync.AddCookie(ck)
+	}
+	afterRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(afterRec, getAfterSync)
+	if afterRec.Code != http.StatusOK || !strings.Contains(afterRec.Body.String(), "All 1 definition(s) already up to date.") {
+		t.Fatalf("expected up-to-date toast on /settings/indexers, code=%d", afterRec.Code)
+	}
 }
 
 func assertM3SearchAndGrab(t *testing.T, srv *web.Server, libSvc *library.Service, scanBaseURL string) {
