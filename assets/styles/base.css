@@ -25,12 +25,12 @@
     --color-powder: #3b336b;
     --color-powder-soft: #25203a;
     --color-powder-deep: #a79bfa;
-    --color-candy: #88264c;
-    --color-candy-soft: #441f31;
-    --color-butter: #6b3f94;
-    --color-butter-soft: #37254a;
-    --color-leaf: #2e7d52;
-    --color-leaf-soft: #1e4231;
+    --color-candy: #9b224c;
+    --color-candy-soft: #7c2344;
+    --color-butter: #5645a8;
+    --color-butter-soft: #4c3d96;
+    --color-leaf: #237a4e;
+    --color-leaf-soft: #1c5c3e;
     --color-lilac: #533a75;
     --color-lilac-soft: #2d223d;
     --color-danger: #fb7185;
@@ -130,7 +130,8 @@
 }
 
 /* Dark-mode utility refinements: keep borders subtle plum-slate (never harsh white),
-   keep progress fills vivid, and swap select chevron SVG stroke to crisp light ink. */
+   lift neutral .cap buttons to crisp Cool Silver-Mist keycaps, keep accent badges/buttons vivid,
+   and swap select chevron SVG stroke to crisp light ink. */
 @layer utilities {
   [data-theme="dark"] .border-ink {
     border-color: var(--color-border);
@@ -144,6 +145,46 @@
     background-color: #302a42;
     border-color: #52496e;
     color: var(--color-ink);
+  }
+
+  [data-theme="dark"] .cap:where(.bg-paper, .bg-paper-soft, .bg-paper-deep, .bg-powder-soft, .bg-photo) {
+    background-color: #dcd6ea;
+    border-color: #a99fc4;
+    color: #15131c;
+  }
+
+  [data-theme="dark"] .cap:where(.bg-paper, .bg-paper-soft, .bg-paper-deep, .bg-powder-soft, .bg-photo):hover:not(:disabled) {
+    background-color: #ede8f6;
+    border-color: #c3b9e0;
+    color: #15131c;
+  }
+
+  [data-theme="dark"] .cap:where(.bg-leaf) {
+    border-color: #4ade80;
+    color: #f0fdf4;
+  }
+
+  [data-theme="dark"] .bg-leaf-soft {
+    border-color: #34d399;
+    color: #ecfdf5;
+  }
+
+  [data-theme="dark"] .cap:where(.bg-butter, .bg-butter-soft) {
+    border-color: #8b7cf6;
+    color: #f5f3ff;
+  }
+
+  [data-theme="dark"] .cap:where(.bg-butter, .bg-butter-soft):hover:not(:disabled) {
+    background-color: #6352bd;
+  }
+
+  [data-theme="dark"] .cap:where(.bg-candy, .bg-candy-soft) {
+    border-color: #e15b84;
+    color: #ffe4ec;
+  }
+
+  [data-theme="dark"] .cap:where(.bg-candy, .bg-candy-soft):hover:not(:disabled) {
+    background-color: #962a52;
   }
 
   [data-theme="dark"] .progress-fill.bg-leaf {
@@ -171,6 +212,46 @@
       background-color: #302a42;
       border-color: #52496e;
       color: var(--color-ink);
+    }
+
+    :root:not([data-theme]) .cap:where(.bg-paper, .bg-paper-soft, .bg-paper-deep, .bg-powder-soft, .bg-photo) {
+      background-color: #dcd6ea;
+      border-color: #a99fc4;
+      color: #15131c;
+    }
+
+    :root:not([data-theme]) .cap:where(.bg-paper, .bg-paper-soft, .bg-paper-deep, .bg-powder-soft, .bg-photo):hover:not(:disabled) {
+      background-color: #ede8f6;
+      border-color: #c3b9e0;
+      color: #15131c;
+    }
+
+    :root:not([data-theme]) .cap:where(.bg-leaf) {
+      border-color: #4ade80;
+      color: #f0fdf4;
+    }
+
+    :root:not([data-theme]) .bg-leaf-soft {
+      border-color: #34d399;
+      color: #ecfdf5;
+    }
+
+    :root:not([data-theme]) .cap:where(.bg-butter, .bg-butter-soft) {
+      border-color: #8b7cf6;
+      color: #f5f3ff;
+    }
+
+    :root:not([data-theme]) .cap:where(.bg-butter, .bg-butter-soft):hover:not(:disabled) {
+      background-color: #6352bd;
+    }
+
+    :root:not([data-theme]) .cap:where(.bg-candy, .bg-candy-soft) {
+      border-color: #e15b84;
+      color: #ffe4ec;
+    }
+
+    :root:not([data-theme]) .cap:where(.bg-candy, .bg-candy-soft):hover:not(:disabled) {
+      background-color: #962a52;
     }
 
     :root:not([data-theme]) .progress-fill.bg-leaf {
