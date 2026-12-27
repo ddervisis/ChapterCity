@@ -14,7 +14,7 @@ changelog:
     - title: Documentation
       labels:
         - documentation
-    - title: Operations & Maintenance
+    - title: Maintenance
       labels:
         - area:ops
     - title: Other Changes

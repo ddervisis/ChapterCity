@@ -52,7 +52,7 @@ jobs:
 
       - name: Check formatting and vet
         run: |
-          test -z "$(gofmt -l cmd ent internal migrations static web/templates/view)"
+          test -z "$(gofmt -l cmd ent internal migrations scripts static web/templates/view)"
           go vet ./...
 
       - name: Run golangci-lint
@@ -96,41 +96,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Smoke test hardened distroless container
-        run: |
-          set -euo pipefail
-          docker run --rm chaptercity:ci-smoke --version | grep -F "chaptercity ci"
-
-          TMP_CFG="$(mktemp -d)"
-          chmod 0777 "$TMP_CFG"
-          CID=""
-          cleanup() {
-            if [ -n "$CID" ]; then
-              docker rm -f "$CID" >/dev/null 2>&1 || true
-            fi
-            rm -rf "$TMP_CFG"
-          }
-          trap cleanup EXIT
-
-          CID="$(docker run -d \
-            --read-only \
-            --cap-drop=ALL \
-            --security-opt=no-new-privileges:true \
-            --tmpfs /tmp \
-            --user "$(id -u):$(id -g)" \
-            -v "${TMP_CFG}:/config" \
-            chaptercity:ci-smoke)"
-
-          for i in $(seq 1 20); do
-            if docker exec "$CID" /usr/local/bin/chaptercity --healthcheck; then
-              echo "Container healthcheck passed on attempt ${i}."
-              exit 0
-            fi
-            sleep 1
-          done
-
-          echo "Container failed healthcheck; logs:"
-          docker logs "$CID" || true
-          exit 1
+        run: ./scripts/smoke-test-container.sh chaptercity:ci-smoke ci
 
   publish-edge:
     name: Publish Edge Image (GHCR)

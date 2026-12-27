@@ -71,6 +71,7 @@ ChapterCity/
 ├── static/                   # Embedded static assets (site.css gitignored, fonts, icons.svg, htmx.min.js)
 ├── web/templates/            # templ layouts, components, pages, view-models
 ├── migrations/               # Atlas/Goose versioned SQLite SQL migrations (embedded via //go:embed)
+├── scripts/                  # Dev/CI utilities (repeatable README screenshot generator, container smoke test)
 └── deploy/                   # Multi-stage distroless Dockerfile & compose templates
 ```
 

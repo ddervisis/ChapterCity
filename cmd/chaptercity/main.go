@@ -5,6 +5,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -22,27 +23,30 @@ import (
 )
 
 const (
-	defaultPort        = 9393
 	maxPort            = 65535
 	healthcheckTimeout = 3 * time.Second
 )
 
 func main() {
-	if err := run(); err != nil {
+	if err := run(os.Args[1:], os.Stdout); err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
-	showVersion := flag.Bool("version", false, "print Chapter City version metadata and exit")
-	healthcheck := flag.Bool("healthcheck", false, "probe local /readyz endpoint and exit 0 when healthy")
-	restoreZip := flag.String("restore", "", "verify and restore a Chapter City SQLite backup ZIP before startup, then exit")
-	flag.Parse()
+func run(args []string, stdout io.Writer) error {
+	fs := flag.NewFlagSet("chaptercity", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	showVersion := fs.Bool("version", false, "print Chapter City version metadata and exit")
+	healthcheck := fs.Bool("healthcheck", false, "probe local /readyz endpoint and exit 0 when healthy")
+	restoreZip := fs.String("restore", "", "verify and restore a Chapter City SQLite backup ZIP before startup, then exit")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
 
 	if *showVersion {
-		_, _ = fmt.Fprintln(os.Stdout, version.Summary())
-		return nil
+		_, err := fmt.Fprintln(stdout, version.Summary())
+		return err
 	}
 
 	if *healthcheck {
@@ -61,7 +65,7 @@ func run() error {
 		if err := sysops.RestoreFromZipCLI(context.Background(), zipPath, cfg.DBPath()); err != nil {
 			return fmt.Errorf("restore backup %q failed: %w", zipPath, err)
 		}
-		_, _ = fmt.Fprintf(os.Stdout, "Restored %s into %s (PRAGMA integrity_check OK).\n", zipPath, cfg.DBPath())
+		_, _ = fmt.Fprintf(stdout, "Restored %s into %s (PRAGMA integrity_check OK).\n", zipPath, cfg.DBPath())
 		return nil
 	}
 
@@ -109,18 +113,18 @@ func runHealthcheck(addr string) error {
 func parsePort(addr string) int {
 	trimmed := strings.TrimSpace(addr)
 	if trimmed == "" {
-		return defaultPort
+		return config.DefaultPort
 	}
 
-	_, pStr, err := net.SplitHostPort(trimmed)
-	if err != nil || pStr == "" {
-		return defaultPort
+	_, portStr, err := net.SplitHostPort(trimmed)
+	if err != nil {
+		return config.DefaultPort
 	}
 
-	p, err := strconv.Atoi(pStr)
-	if err != nil || p < 1 || p > maxPort {
-		return defaultPort
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port <= 0 || port > maxPort {
+		return config.DefaultPort
 	}
 
-	return p
+	return port
 }

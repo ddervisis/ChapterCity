@@ -19,6 +19,9 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/domain"
 )
 
+// DefaultPort is the default TCP port Chapter City listens on when APP_ADDR / server.addr is unset.
+const DefaultPort = 9393
+
 const (
 	defaultAddr            = ":9393"
 	defaultAppEnv          = "production"

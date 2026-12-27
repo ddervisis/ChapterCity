@@ -120,6 +120,13 @@ type seedIDs struct {
 	ironCh10ID      uuid.UUID
 }
 
+type demoSeeder struct {
+	wc     *ent.Client
+	cfgDir string
+	now    time.Time
+	ids    seedIDs
+}
+
 func seedDemoDatabase(ctx context.Context, cfgDir, mangaDir, mockBaseURL string) (string, error) {
 	store, err := db.Open(ctx, filepath.Join(cfgDir, "chaptercity.db"))
 	if err != nil {
@@ -127,14 +134,19 @@ func seedDemoDatabase(ctx context.Context, cfgDir, mangaDir, mockBaseURL string)
 	}
 	defer func() { _ = store.Close() }()
 
-	wc := store.WriteClient()
-	qp, err := wc.QualityProfile.Query().First(ctx)
+	s := &demoSeeder{
+		wc:     store.WriteClient(),
+		cfgDir: cfgDir,
+		now:    time.Now().UTC(),
+	}
+
+	qp, err := s.wc.QualityProfile.Query().First(ctx)
 	if err != nil {
 		return "", fmt.Errorf("query default quality profile: %w", err)
 	}
-	rp, _ := wc.ReleaseProfile.Query().First(ctx)
+	rp, _ := s.wc.ReleaseProfile.Query().First(ctx)
 
-	libCreate := wc.Library.Create().
+	libCreate := s.wc.Library.Create().
 		SetName("Manga").
 		SetRootPath(mangaDir).
 		SetDefaultQualityProfileID(qp.ID)
@@ -146,11 +158,11 @@ func seedDemoDatabase(ctx context.Context, cfgDir, mangaDir, mockBaseURL string)
 		return "", fmt.Errorf("create demo root folder: %w", err)
 	}
 
-	cbzClient, err := wc.DownloadClient.Query().Where(downloadclient.KindEQ(downloadclient.KindBuiltinCbz)).First(ctx)
+	cbzClient, err := s.wc.DownloadClient.Query().Where(downloadclient.KindEQ(downloadclient.KindBuiltinCbz)).First(ctx)
 	if err != nil {
 		return "", fmt.Errorf("query builtin cbz client: %w", err)
 	}
-	qbitClient, err := wc.DownloadClient.Create().
+	qbitClient, err := s.wc.DownloadClient.Create().
 		SetName("qBittorrent").
 		SetKind(downloadclient.KindQbittorrent).
 		SetEnabled(false).
@@ -162,25 +174,24 @@ func seedDemoDatabase(ctx context.Context, cfgDir, mangaDir, mockBaseURL string)
 		return "", fmt.Errorf("create demo qbit client: %w", err)
 	}
 
-	torzIdxID, err := seedMockIndexers(ctx, wc, mockBaseURL)
+	torzIdxID, err := s.seedMockIndexers(ctx, mockBaseURL)
 	if err != nil {
 		return "", err
 	}
 
-	ids, err := seedDemoCatalog(ctx, wc, cfgDir, lib.ID, qp.ID)
-	if err != nil {
+	if err := s.seedCatalog(ctx, lib.ID, qp.ID); err != nil {
 		return "", err
 	}
 
-	if err := seedDemoActivity(ctx, wc, cbzClient.ID, qbitClient.ID, torzIdxID, ids); err != nil {
+	if err := s.seedActivity(ctx, cbzClient.ID, qbitClient.ID, torzIdxID); err != nil {
 		return "", err
 	}
 
-	return ids.starlightID.String(), nil
+	return s.ids.starlightID.String(), nil
 }
 
-func seedMockIndexers(ctx context.Context, wc *ent.Client, mockBaseURL string) (uuid.UUID, error) {
-	torz, err := wc.Indexer.Create().
+func (s *demoSeeder) seedMockIndexers(ctx context.Context, mockBaseURL string) (uuid.UUID, error) {
+	torz, err := s.wc.Indexer.Create().
 		SetName("NorthStar Tracker").
 		SetKind(indexer.KindTorznab).
 		SetEnabled(true).
@@ -194,7 +205,7 @@ func seedMockIndexers(ctx context.Context, wc *ent.Client, mockBaseURL string) (
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("create mock torznab indexer: %w", err)
 	}
-	if _, err := wc.Indexer.Create().
+	if _, err := s.wc.Indexer.Create().
 		SetName("Lantern Usenet").
 		SetKind(indexer.KindNewznab).
 		SetEnabled(true).
@@ -210,16 +221,14 @@ func seedMockIndexers(ctx context.Context, wc *ent.Client, mockBaseURL string) (
 	return torz.ID, nil
 }
 
-func seedDemoCatalog(ctx context.Context, wc *ent.Client, cfgDir string, libID, qpID uuid.UUID) (seedIDs, error) {
-	now := time.Now().UTC()
-	coverDir := filepath.Join(cfgDir, "media", "covers")
+func (s *demoSeeder) seedCatalog(ctx context.Context, libID, qpID uuid.UUID) error {
+	coverDir := filepath.Join(s.cfgDir, "media", "covers")
 	if err := os.MkdirAll(coverDir, 0o750); err != nil {
-		return seedIDs{}, err
+		return err
 	}
 
-	var ids seedIDs
 	for idx, ds := range demoCatalog() {
-		ser, err := wc.Series.Create().
+		ser, err := s.wc.Series.Create().
 			SetLibraryID(libID).
 			SetQualityProfileID(qpID).
 			SetSlug(ds.slug).
@@ -244,43 +253,43 @@ func seedDemoCatalog(ctx context.Context, wc *ent.Client, cfgDir string, libID, 
 			}).
 			Save(ctx)
 		if err != nil {
-			return seedIDs{}, err
+			return err
 		}
 
 		coverBytes, err := embeddedCovers.ReadFile("covers/" + ds.coverFile)
 		if err != nil {
-			return seedIDs{}, fmt.Errorf("read embedded cover %s: %w", ds.coverFile, err)
+			return fmt.Errorf("read embedded cover %s: %w", ds.coverFile, err)
 		}
 		coverKey := ser.ID.String() + "_demo.webp"
 		if err := os.WriteFile(filepath.Join(coverDir, coverKey), coverBytes, 0o600); err != nil {
-			return seedIDs{}, err
+			return err
 		}
-		if _, err := wc.Series.UpdateOneID(ser.ID).SetCoverKey(coverKey).Save(ctx); err != nil {
-			return seedIDs{}, err
+		if _, err := s.wc.Series.UpdateOneID(ser.ID).SetCoverKey(coverKey).Save(ctx); err != nil {
+			return err
 		}
 
 		switch ds.slug {
 		case "starlight-almanac":
-			ids.starlightID = ser.ID
+			s.ids.starlightID = ser.ID
 		case "iron-lantern":
-			ids.ironID = ser.ID
+			s.ids.ironID = ser.ID
 		case "cinder-and-compass":
-			ids.cinderID = ser.ID
+			s.ids.cinderID = ser.ID
 		}
 
-		if err := seedSeriesVolumes(ctx, wc, ser.ID, ds, idx, now, &ids); err != nil {
-			return seedIDs{}, err
+		if err := s.seedSeriesVolumes(ctx, ser.ID, ds, idx); err != nil {
+			return err
 		}
 	}
 
-	return ids, nil
+	return nil
 }
 
-func seedSeriesVolumes(ctx context.Context, wc *ent.Client, seriesID uuid.UUID, ds demoSeries, idx int, now time.Time, ids *seedIDs) error {
+func (s *demoSeeder) seedSeriesVolumes(ctx context.Context, seriesID uuid.UUID, ds demoSeries, idx int) error {
 	chCounter := 0
 	for vNum := 1; vNum <= ds.volumes; vNum++ {
-		volRel := now.AddDate(0, -(ds.volumes-vNum+1)*3, -idx*5)
-		vol, err := wc.Volume.Create().
+		volRel := s.now.AddDate(0, -(ds.volumes-vNum+1)*3, -idx*5)
+		vol, err := s.wc.Volume.Create().
 			SetSeriesID(seriesID).
 			SetVolumeNumber(float64(vNum)).
 			SetVolumeDisplay(strconv.Itoa(vNum)).
@@ -292,23 +301,23 @@ func seedSeriesVolumes(ctx context.Context, wc *ent.Client, seriesID uuid.UUID, 
 			return err
 		}
 
-		volPackMFID, err := maybeSeedVolumePack(ctx, wc, seriesID, ds, vNum)
+		volPackMFID, err := s.maybeSeedVolumePack(ctx, seriesID, ds, vNum)
 		if err != nil {
 			return err
 		}
 
-		if err := seedVolumeChapters(ctx, wc, seriesID, vol.ID, ds, volPackMFID, &chCounter, now, ids); err != nil {
+		if err := s.seedVolumeChapters(ctx, seriesID, vol.ID, ds, volPackMFID, &chCounter); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func maybeSeedVolumePack(ctx context.Context, wc *ent.Client, seriesID uuid.UUID, ds demoSeries, vNum int) (*uuid.UUID, error) {
+func (s *demoSeeder) maybeSeedVolumePack(ctx context.Context, seriesID uuid.UUID, ds demoSeries, vNum int) (*uuid.UUID, error) {
 	if vNum > ds.volPackEnd {
 		return nil, nil
 	}
-	mf, err := wc.MediaFile.Create().
+	mf, err := s.wc.MediaFile.Create().
 		SetSeriesID(seriesID).
 		SetRelativePath(fmt.Sprintf("%s/Vol.%02d [Lantern Press].cbz", ds.title, vNum)).
 		SetFileFormat(mediafile.FileFormatCbz).
@@ -332,13 +341,13 @@ func maybeSeedVolumePack(ctx context.Context, wc *ent.Client, seriesID uuid.UUID
 	return &id, nil
 }
 
-func seedVolumeChapters(ctx context.Context, wc *ent.Client, seriesID, volID uuid.UUID, ds demoSeries, volPackMFID *uuid.UUID, chCounter *int, now time.Time, ids *seedIDs) error {
+func (s *demoSeeder) seedVolumeChapters(ctx context.Context, seriesID, volID uuid.UUID, ds demoSeries, volPackMFID *uuid.UUID, chCounter *int) error {
 	adjectives := []string{"First", "Brass", "Silver", "Amber", "Lantern", "Quiet"}
 	for range ds.chPerVol {
 		*chCounter++
 		n := *chCounter
-		chRel := now.AddDate(0, 0, -(ds.volumes*ds.chPerVol-n)*10-2)
-		chCreate := wc.Chapter.Create().
+		chRel := s.now.AddDate(0, 0, -(ds.volumes*ds.chPerVol-n)*10-2)
+		chCreate := s.wc.Chapter.Create().
 			SetSeriesID(seriesID).
 			SetVolumeID(volID).
 			SetChapterKind(chapter.ChapterKindMain).
@@ -352,7 +361,7 @@ func seedVolumeChapters(ctx context.Context, wc *ent.Client, seriesID, volID uui
 		if volPackMFID != nil {
 			chCreate = chCreate.SetMediaFileID(*volPackMFID)
 		} else if n <= ds.ownedChs {
-			mf, err := wc.MediaFile.Create().
+			mf, err := s.wc.MediaFile.Create().
 				SetSeriesID(seriesID).
 				SetRelativePath(fmt.Sprintf("%s/Ch.%03d [SampleGroup].cbz", ds.title, n)).
 				SetFileFormat(mediafile.FileFormatCbz).
@@ -379,22 +388,21 @@ func seedVolumeChapters(ctx context.Context, wc *ent.Client, seriesID, volID uui
 			return err
 		}
 		if ds.slug == "starlight-almanac" && n == 13 {
-			ids.starlightCh13ID = chRow.ID
+			s.ids.starlightCh13ID = chRow.ID
 		}
 		if ds.slug == "iron-lantern" && n == 10 {
-			ids.ironCh10ID = chRow.ID
+			s.ids.ironCh10ID = chRow.ID
 		}
 	}
 	return nil
 }
 
-func seedDemoActivity(ctx context.Context, wc *ent.Client, cbzID, qbitID, torzIdxID uuid.UUID, ids seedIDs) error {
-	now := time.Now().UTC()
-	if _, err := wc.TrackedDownload.Create().
+func (s *demoSeeder) seedActivity(ctx context.Context, cbzID, qbitID, torzIdxID uuid.UUID) error {
+	if _, err := s.wc.TrackedDownload.Create().
 		SetDownloadClientID(cbzID).
 		SetExternalID("cbz-demo-1").
-		SetSeriesID(ids.starlightID).
-		SetNillableChapterID(&ids.starlightCh13ID).
+		SetSeriesID(s.ids.starlightID).
+		SetNillableChapterID(&s.ids.starlightCh13ID).
 		SetReleaseTitle("Starlight Almanac Ch. 13 [SampleGroup]").
 		SetProtocol(trackeddownload.ProtocolDirect).
 		SetQualityTier(trackeddownload.QualityTierDirectWebChapter).
@@ -406,16 +414,16 @@ func seedDemoActivity(ctx context.Context, wc *ent.Client, cbzID, qbitID, torzId
 		SetPagesTotal(34).
 		SetSizeBytes(24_800_000).
 		SetStatusMessage("Downloading page 18 / 34").
-		SetGrabbedAt(now.Add(-2 * time.Minute)).
+		SetGrabbedAt(s.now.Add(-2 * time.Minute)).
 		Save(ctx); err != nil {
 		return err
 	}
 
-	if _, err := wc.TrackedDownload.Create().
+	if _, err := s.wc.TrackedDownload.Create().
 		SetDownloadClientID(qbitID).
 		SetExternalID("qbit-demo-hash-2").
-		SetSeriesID(ids.ironID).
-		SetNillableChapterID(&ids.ironCh10ID).
+		SetSeriesID(s.ids.ironID).
+		SetNillableChapterID(&s.ids.ironCh10ID).
 		SetIndexerID(torzIdxID).
 		SetReleaseTitle("Iron Lantern Vol. 02 (Digital) [Lantern Press]").
 		SetProtocol(trackeddownload.ProtocolTorrent).
@@ -426,15 +434,15 @@ func seedDemoActivity(ctx context.Context, wc *ent.Client, cbzID, qbitID, torzId
 		SetProgressPct(68).
 		SetSizeBytes(148_200_000).
 		SetStatusMessage("Downloading via qBittorrent").
-		SetGrabbedAt(now.Add(-7 * time.Minute)).
+		SetGrabbedAt(s.now.Add(-7 * time.Minute)).
 		Save(ctx); err != nil {
 		return err
 	}
 
-	if _, err := wc.TrackedDownload.Create().
+	if _, err := s.wc.TrackedDownload.Create().
 		SetDownloadClientID(qbitID).
 		SetExternalID("qbit-demo-hash-3").
-		SetSeriesID(ids.cinderID).
+		SetSeriesID(s.ids.cinderID).
 		SetIndexerID(torzIdxID).
 		SetReleaseTitle("Cinder & Compass Vol. 01-02 Omnibus Pack [NorthStar]").
 		SetProtocol(trackeddownload.ProtocolTorrent).
@@ -445,20 +453,20 @@ func seedDemoActivity(ctx context.Context, wc *ent.Client, cbzID, qbitID, torzId
 		SetProgressPct(100).
 		SetSizeBytes(214_500_000).
 		SetStatusMessage("Multi-volume archive requires chapter mapping in Manual Import").
-		SetGrabbedAt(now.Add(-19 * time.Minute)).
+		SetGrabbedAt(s.now.Add(-19 * time.Minute)).
 		Save(ctx); err != nil {
 		return err
 	}
 
-	if _, err := wc.HistoryEvent.Create().
-		SetSeriesID(ids.starlightID).
+	if _, err := s.wc.HistoryEvent.Create().
+		SetSeriesID(s.ids.starlightID).
 		SetEventType(historyevent.EventTypeImported).
 		SetReleaseTitle("Starlight Almanac Vol. 02 (Digital) [Lantern Press]").
 		SetSourceName("NorthStar Tracker").
 		SetQualityTier("official_digital_volume").
 		SetLanguageCode("en").
 		SetDetailsJSON(map[string]any{"verified": true, "page_count": 192}).
-		SetOccurredAt(now.Add(-3 * time.Hour)).
+		SetOccurredAt(s.now.Add(-3 * time.Hour)).
 		Save(ctx); err != nil {
 		return err
 	}
