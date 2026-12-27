@@ -237,6 +237,26 @@ func TestThemeCookieZeroFOUCAndUniqueNavBadges(t *testing.T) {
 	if strings.Contains(body, `class="chip tabular-nums"`) {
 		t.Fatal("zero-count nav badges must not render empty chip pills")
 	}
+	assertDarkThemeStylesheet(t, srv)
+}
+
+func assertDarkThemeStylesheet(t *testing.T, srv *web.Server) {
+	t.Helper()
+
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/static/site.css", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /static/site.css = %d, want 200", rec.Code)
+	}
+	css := rec.Body.String()
+	for _, needle := range []string{"#15131c", "#1e1b28", "--color-border", "--color-accent"} {
+		if !strings.Contains(css, needle) {
+			t.Fatalf("/static/site.css missing dark-theme token %q", needle)
+		}
+	}
+	if strings.Contains(css, "#e6ddd0") {
+		t.Fatal("/static/site.css still contains retired light-sticker dark-mode override #e6ddd0")
+	}
 }
 
 func TestHTMXPartialAndErrorContract(t *testing.T) {

@@ -40,7 +40,9 @@
     --color-ink-soft: #433b4e;
     --color-muted: #615769;
     --color-line: #d5cad5;
+    --color-border: #231e2d;
     --color-control: #827789;
+    --color-accent: #6c5ce7;
 
     /* Pastel accent palette */
     --color-powder: #b9b6fb;

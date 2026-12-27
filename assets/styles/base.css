@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Base & Distinctive Dark Mode (dark plum canvas + light sticker surfaces)
+   Base & True Dark Theme (Dark Plum-Charcoal surfaces + crisp light ink)
    ========================================================================== */
 @layer base {
   :root {
@@ -11,154 +11,70 @@
 
   :root:where([data-theme="dark"], [data-theme="dark"] *) {
     color-scheme: dark;
-    --color-paper: #2b2733;
-    --color-paper-soft: #ece4d8;
-    --color-paper-deep: #d9cebf;
-    --color-photo: #ebebeb;
-    --color-ink: #f1eadf;
-    --color-ink-soft: #ddd3c6;
-    --color-muted: #bfb4c3;
-    --color-line: #4f4759;
-    --color-control: #948a9d;
-    --color-powder-deep: #cbc8ff;
-    --color-danger: #ff9dba;
-    --color-shadow: #14111a;
+    --color-paper: #15131c;
+    --color-paper-soft: #1e1b28;
+    --color-paper-deep: #2b263b;
+    --color-photo: #1e1b28;
+    --color-ink: #ede8f2;
+    --color-ink-soft: #cfc7d9;
+    --color-muted: #9c92ac;
+    --color-line: #352f46;
+    --color-border: #4d4566;
+    --color-control: #7c7291;
+    --color-accent: #a79bfa;
+    --color-powder: #3b336b;
+    --color-powder-soft: #25203a;
+    --color-powder-deep: #a79bfa;
+    --color-candy: #88264c;
+    --color-candy-soft: #441f31;
+    --color-butter: #7a5c18;
+    --color-butter-soft: #3a2c15;
+    --color-leaf: #2e7d52;
+    --color-leaf-soft: #1e4231;
+    --color-lilac: #533a75;
+    --color-lilac-soft: #2d223d;
+    --color-danger: #fb7185;
+    --color-shadow: #09070f;
+    --shadow-key-sm: 0 2px 0 rgb(0 0 0 / 0.45);
+    --shadow-key-lg: 0 6px 0 rgb(0 0 0 / 0.55);
+    --shadow-cap: inset 0 -4px 0 rgb(0 0 0 / 0.35), 0 3px 0 #09070f;
+    --shadow-cap-pressed: inset 0 -2px 0 rgb(0 0 0 / 0.35), 0 1px 0 #09070f;
+    --shadow-cap-down: inset 0 -1px 0 rgb(0 0 0 / 0.35), 0 0 0 #09070f;
   }
 
   @media (prefers-color-scheme: dark) {
     :root:where(:root:not([data-theme]), :root:not([data-theme]) *) {
       color-scheme: dark;
-      --color-paper: #2b2733;
-      --color-paper-soft: #ece4d8;
-      --color-paper-deep: #d9cebf;
-      --color-photo: #ebebeb;
-      --color-ink: #f1eadf;
-      --color-ink-soft: #ddd3c6;
-      --color-muted: #bfb4c3;
-      --color-line: #4f4759;
-      --color-control: #948a9d;
-      --color-powder-deep: #cbc8ff;
-      --color-danger: #ff9dba;
-      --color-shadow: #14111a;
+      --color-paper: #15131c;
+      --color-paper-soft: #1e1b28;
+      --color-paper-deep: #282436;
+      --color-photo: #1e1b28;
+      --color-ink: #ede8f2;
+      --color-ink-soft: #cfc7d9;
+      --color-muted: #9c92ac;
+      --color-line: #352f46;
+      --color-border: #4a4263;
+      --color-control: #7c7291;
+      --color-accent: #a79bfa;
+      --color-powder: #3b336b;
+      --color-powder-soft: #25203a;
+      --color-powder-deep: #a79bfa;
+      --color-candy: #88264c;
+      --color-candy-soft: #381b29;
+      --color-butter: #6b5317;
+      --color-butter-soft: #2e2618;
+      --color-leaf: #2e7d52;
+      --color-leaf-soft: #1b3529;
+      --color-lilac: #533a75;
+      --color-lilac-soft: #2a2138;
+      --color-danger: #fb7185;
+      --color-shadow: #09070f;
+      --shadow-key-sm: 0 2px 0 rgb(0 0 0 / 0.45);
+      --shadow-key-lg: 0 6px 0 rgb(0 0 0 / 0.55);
+      --shadow-cap: inset 0 -4px 0 rgb(0 0 0 / 0.35), 0 3px 0 #09070f;
+      --shadow-cap-pressed: inset 0 -2px 0 rgb(0 0 0 / 0.35), 0 1px 0 #09070f;
+      --shadow-cap-down: inset 0 -1px 0 rgb(0 0 0 / 0.35), 0 0 0 #09070f;
     }
-  }
-
-  /* Keep cards, caps, pastel bands, and dialogs crisp light "stickers" in dark mode */
-  :root
-    :where(
-      .surface,
-      .cap,
-      .cap-round,
-      .cap-card,
-      .chip,
-      .kbd-key,
-      .tactile-card,
-      .site-dialog,
-      .site-drawer,
-      .site-popover,
-      .alert-banner,
-      .context-menu,
-      .bg-paper-soft,
-      .bg-paper-deep,
-      .bg-white,
-      .bg-photo,
-      .bg-powder,
-      .bg-powder-soft,
-      .bg-candy,
-      .bg-candy-soft,
-      .bg-butter,
-      .bg-butter-soft,
-      .bg-leaf,
-      .bg-leaf-soft,
-      .bg-lilac,
-      .bg-lilac-soft,
-      .guide-prose blockquote,
-      .guide-prose th,
-      .guide-prose code
-    ):where([data-theme="dark"], [data-theme="dark"] *) {
-    color-scheme: light;
-    --color-paper: #e6ddd0;
-    --color-ink: #231e2d;
-    --color-ink-soft: #433b4e;
-    --color-muted: #574d5f;
-    --color-line: #c9bdb4;
-    --color-control: #7a6f81;
-    --color-powder-deep: #51448d;
-    --color-danger: #932449;
-    color: var(--color-ink);
-  }
-
-  @media (prefers-color-scheme: dark) {
-    :root
-      :where(
-        .surface,
-        .cap,
-        .cap-round,
-        .cap-card,
-        .chip,
-        .kbd-key,
-        .tactile-card,
-        .site-dialog,
-        .site-drawer,
-        .site-popover,
-        .alert-banner,
-        .bg-paper-soft,
-        .bg-paper-deep,
-        .bg-white,
-        .bg-photo,
-        .bg-powder,
-        .bg-powder-soft,
-        .bg-candy,
-        .bg-candy-soft,
-        .bg-butter,
-        .bg-butter-soft,
-        .bg-leaf,
-        .bg-leaf-soft,
-        .bg-lilac,
-        .bg-lilac-soft,
-        .guide-prose blockquote,
-        .guide-prose th,
-        .guide-prose code
-      ):where(:root:not([data-theme]), :root:not([data-theme]) *) {
-      color-scheme: light;
-      --color-paper: #e6ddd0;
-      --color-ink: #231e2d;
-      --color-ink-soft: #433b4e;
-      --color-muted: #574d5f;
-      --color-line: #c9bdb4;
-      --color-control: #7a6f81;
-      --color-powder-deep: #51448d;
-      --color-danger: #932449;
-      color: var(--color-ink);
-    }
-  }
-
-  /* Deepen inverted dark bands & ink buttons in dark mode */
-  :root
-    :where(.bg-ink, .aria-pressed\:bg-ink[aria-pressed="true"]):where(
-      [data-theme="dark"],
-      [data-theme="dark"] *
-    ) {
-    --color-ink: #17141d;
-  }
-
-  @media (prefers-color-scheme: dark) {
-    :root
-      :where(.bg-ink, .aria-pressed\:bg-ink[aria-pressed="true"]):where(
-        :root:not([data-theme]),
-        :root:not([data-theme]) *
-      ) {
-      --color-ink: #17141d;
-    }
-  }
-
-  :root
-    :where(.bg-powder-deep):where([data-theme="dark"], [data-theme="dark"] *) {
-    --color-powder-deep: #51448d;
-  }
-
-  :root :where(.bg-danger):where([data-theme="dark"], [data-theme="dark"] *) {
-    --color-danger: #932449;
   }
 
   * {
@@ -210,5 +126,63 @@
   ::selection {
     background: var(--color-ink);
     color: var(--color-paper-soft);
+  }
+}
+
+/* Dark-mode utility refinements: keep borders subtle plum-slate (never harsh white),
+   keep progress fills vivid, and swap select chevron SVG stroke to crisp light ink. */
+@layer utilities {
+  [data-theme="dark"] .border-ink {
+    border-color: var(--color-border);
+  }
+
+  [data-theme="dark"] .volume-group-card > summary {
+    background-color: var(--color-powder-soft);
+  }
+
+  [data-theme="dark"] .chip {
+    background-color: #302a42;
+    border-color: #52496e;
+    color: var(--color-ink);
+  }
+
+  [data-theme="dark"] .progress-fill.bg-leaf {
+    background-color: #34d399;
+  }
+
+  [data-theme="dark"] .progress-fill.bg-powder {
+    background-color: #8b7ff5;
+  }
+
+  [data-theme="dark"] .select-chevron {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ede8f2' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme]) .border-ink {
+      border-color: var(--color-border);
+    }
+
+    :root:not([data-theme]) .volume-group-card > summary {
+      background-color: var(--color-powder-soft);
+    }
+
+    :root:not([data-theme]) .chip {
+      background-color: #302a42;
+      border-color: #52496e;
+      color: var(--color-ink);
+    }
+
+    :root:not([data-theme]) .progress-fill.bg-leaf {
+      background-color: #34d399;
+    }
+
+    :root:not([data-theme]) .progress-fill.bg-powder {
+      background-color: #8b7ff5;
+    }
+
+    :root:not([data-theme]) .select-chevron {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ede8f2' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+    }
   }
 }
