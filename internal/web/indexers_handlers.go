@@ -72,24 +72,14 @@ func buildIndexersPageView(ctx context.Context, acq AcquisitionService) (view.In
 	}
 
 	loadedDefs := acq.ListDefinitions()
-	defIDs := make(map[string]struct{}, len(loadedDefs))
+	defNames := make(map[string]string, len(loadedDefs))
 	for _, loaded := range loadedDefs {
-		defIDs[loaded.Def.ID] = struct{}{}
+		defNames[loaded.Def.ID] = loaded.Def.Name
 	}
 
 	allMapped := mapIndexersToView(idxRows)
-	idxByDefID := make(map[string]*view.IndexerRowView, len(allMapped))
-	for i := range allMapped {
-		row := allMapped[i]
-		if row.Kind == string(entindexer.KindDirectYaml) && row.DefinitionID != "" {
-			if _, hasDef := defIDs[row.DefinitionID]; hasDef {
-				rowCopy := row
-				idxByDefID[row.DefinitionID] = &rowCopy
-				continue
-			}
-		}
-		data.Indexers = append(data.Indexers, row)
-	}
+	configured, idxByDefID := splitIndexersByYAMLDef(allMapped, defNames)
+	data.Indexers = configured
 
 	for _, loaded := range loadedDefs {
 		linked := idxByDefID[loaded.Def.ID]
@@ -110,6 +100,40 @@ func buildIndexersPageView(ctx context.Context, acq AcquisitionService) (view.In
 	}
 
 	return data, nil
+}
+
+// splitIndexersByYAMLDef binds at most one direct_yaml indexer per loaded definition ID
+// (preferring the canonical definition name) so legacy duplicate rows stay visible and
+// deletable in Configured Indexers instead of being silently hidden.
+func splitIndexersByYAMLDef(rows []view.IndexerRowView, defNames map[string]string) ([]view.IndexerRowView, map[string]*view.IndexerRowView) {
+	configured := make([]view.IndexerRowView, 0, len(rows))
+	idxByDefID := make(map[string]*view.IndexerRowView, len(rows))
+	for i := range rows {
+		row := rows[i]
+		if row.Kind != string(entindexer.KindDirectYaml) || row.DefinitionID == "" {
+			configured = append(configured, row)
+			continue
+		}
+		defName, hasDef := defNames[row.DefinitionID]
+		if !hasDef {
+			configured = append(configured, row)
+			continue
+		}
+		existing, taken := idxByDefID[row.DefinitionID]
+		if !taken {
+			rowCopy := row
+			idxByDefID[row.DefinitionID] = &rowCopy
+			continue
+		}
+		if strings.EqualFold(row.Name, defName) && !strings.EqualFold(existing.Name, defName) {
+			configured = append(configured, *existing)
+			rowCopy := row
+			idxByDefID[row.DefinitionID] = &rowCopy
+			continue
+		}
+		configured = append(configured, row)
+	}
+	return configured, idxByDefID
 }
 
 func handleIndexersGlobalPost(acq AcquisitionService) echo.HandlerFunc {

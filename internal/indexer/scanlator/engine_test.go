@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -754,5 +755,106 @@ func assertStoreDef(t *testing.T, store *scanlator.Store, id string, wantTier sc
 	got, ok := store.Get(id)
 	if !ok || got.Tier != wantTier || got.Def.Name != wantName {
 		t.Fatalf("store.Get(%q) = %+v (ok=%t), want tier=%s name=%q", id, got, ok, wantTier, wantName)
+	}
+}
+
+func TestAdapterSearchRejectsUnrelatedSeriesAndUsesAlias(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/search":
+			q := strings.ToLower(r.URL.Query().Get("q"))
+			switch {
+			case strings.Contains(q, "lantern of iron"):
+				_, _ = w.Write([]byte(`<div class="card"><a href="/series/lantern">The Lantern of Iron</a></div>`))
+			default:
+				// Simulate a site returning unrelated "Popular / Latest" cards when a title is missing.
+				_, _ = w.Write([]byte(`<div class="card"><a href="/series/unrelated">Completely Unrelated Chronicle of Another Realm</a></div>`))
+			}
+		case "/series/lantern":
+			_, _ = w.Write([]byte(`<div class="ch"><a href="/read/lantern-2">Chapter 2</a></div>`))
+		case "/series/unrelated":
+			_, _ = w.Write([]byte(`<div class="ch"><a href="/read/unrelated-2">Chapter 2</a></div>`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	defYAML := `schema_version: 1
+id: strict-match-test
+name: Strict Match Scans
+base_url: ` + srv.URL + `
+preset: generic_html
+rate_limit_ms: 1
+search:
+  request:
+    path: "/search?q={{query}}"
+  mode: html
+  list_selector: "div.card"
+  title:
+    selector: "a"
+  url:
+    selector: "a"
+    attr: href
+    filters:
+      - name: url_resolve
+chapters:
+  request:
+    path: "{{series_url}}"
+  mode: html
+  list_selector: "div.ch"
+  number:
+    selector: "a"
+    filters:
+      - name: parse_chapter_number
+  url:
+    selector: "a"
+    attr: href
+    filters:
+      - name: url_resolve
+pages:
+  request:
+    path: "{{chapter_url}}"
+  mode: html
+  image_selector: "img"
+  image_attr: src
+`
+	def, err := scanlator.ParseDefinition([]byte(defYAML))
+	if err != nil {
+		t.Fatalf("ParseDefinition: %v", err)
+	}
+	adapter := &scanlator.Adapter{
+		IndexerID:   "idx-strict",
+		IndexerName: "Strict Match Scans",
+		Def:         def,
+		Engine:      scanlator.NewEngine(srv.Client()),
+	}
+
+	ch2 := 2.0
+	// 1. Site returns only unrelated fallback cards -> must return 0 releases, never the wrong series.
+	none, err := adapter.Search(t.Context(), indexer.SearchQuery{
+		SeriesTitle:   "Iron Lantern",
+		ChapterNumber: &ch2,
+	})
+	if err != nil {
+		t.Fatalf("Search unrelated err = %v", err)
+	}
+	if len(none) != 0 {
+		t.Fatalf("Search returned unrelated series: %+v, want 0 releases", none)
+	}
+
+	// 2. Primary query returns unrelated fallback cards, alias query matches with leading article ("The Lantern of Iron").
+	matched, err := adapter.Search(t.Context(), indexer.SearchQuery{
+		SeriesTitle:   "Iron Lantern",
+		Aliases:       []string{"Lantern of Iron"},
+		ChapterNumber: &ch2,
+	})
+	if err != nil {
+		t.Fatalf("Search alias err = %v", err)
+	}
+	if len(matched) != 1 || !strings.Contains(matched[0].Title, "The Lantern of Iron") {
+		t.Fatalf("Search alias = %+v, want 1 match for The Lantern of Iron", matched)
 	}
 }

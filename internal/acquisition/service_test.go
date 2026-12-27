@@ -120,6 +120,15 @@ func TestAcquisitionIndexersYAMLSearchAndGrab(t *testing.T) {
 	if err := acqSvc.TestIndexer(ctx, yamlIdx.ID); err != nil {
 		t.Fatalf("TestIndexer direct_yaml: %v", err)
 	}
+	if _, dupErr := acqSvc.CreateIndexer(ctx, acquisition.IndexerInput{
+		Name:         "Duplicate Test",
+		Kind:         entindexer.KindDirectYaml,
+		DefinitionID: "sample-scans",
+		Enabled:      true,
+		Priority:     25,
+	}); !errors.Is(dupErr, domain.ErrConflict) {
+		t.Fatalf("duplicate direct_yaml CreateIndexer err = %v, want domain.ErrConflict", dupErr)
+	}
 
 	assertSearchAndGrabSeries(t, store, acqSvc)
 }

@@ -401,14 +401,9 @@ func (a *Adapter) Search(ctx context.Context, q indexer.SearchQuery) ([]indexer.
 
 func (a *Adapter) searchOnActiveDomain(ctx context.Context, q indexer.SearchQuery) ([]indexer.Release, error) {
 	q.ReportProgress("Searching series catalog…")
-	hits, err := a.searchWithAliasFallback(ctx, q)
-	if err != nil || len(hits) == 0 {
+	best, err := a.searchWithAliasFallback(ctx, q)
+	if err != nil || best.URL == "" {
 		return nil, err
-	}
-
-	best := pickBestSeriesHit(q.SeriesTitle, q.Aliases, hits)
-	if best.URL == "" {
-		return nil, nil
 	}
 
 	if q.ChapterNumber != nil {
@@ -432,7 +427,7 @@ func (a *Adapter) searchOnActiveDomain(ctx context.Context, q indexer.SearchQuer
 	return out, nil
 }
 
-func (a *Adapter) searchWithAliasFallback(ctx context.Context, q indexer.SearchQuery) ([]indexer.SeriesMatch, error) {
+func (a *Adapter) searchWithAliasFallback(ctx context.Context, q indexer.SearchQuery) (indexer.SeriesMatch, error) {
 	queries := make([]string, 0, 1+len(q.Aliases))
 	if strings.TrimSpace(q.SeriesTitle) != "" {
 		queries = append(queries, strings.TrimSpace(q.SeriesTitle))
@@ -447,19 +442,26 @@ func (a *Adapter) searchWithAliasFallback(ctx context.Context, q indexer.SearchQ
 		}
 	}
 
-	var lastErr error
+	var (
+		lastErr    error
+		anySuccess bool
+	)
 	for _, queryText := range queries {
 		hits, err := a.Engine.SearchSeriesWithProxies(ctx, a.Def, queryText, a.proxies())
 		if err != nil {
 			lastErr = err
 			continue
 		}
-		if len(hits) > 0 {
-			return hits, nil
+		anySuccess = true
+		if best := pickBestSeriesHit(q.SeriesTitle, q.Aliases, hits); best.URL != "" {
+			return best, nil
 		}
 	}
 
-	return nil, lastErr
+	if anySuccess {
+		return indexer.SeriesMatch{}, nil
+	}
+	return indexer.SeriesMatch{}, lastErr
 }
 
 func chapterMatchesQuery(ch indexer.ChapterEntry, q indexer.SearchQuery) bool {
@@ -1310,17 +1312,113 @@ func pickBestSeriesHit(title string, aliases []string, hits []indexer.SeriesMatc
 		targets = append(targets, norm)
 	}
 	for _, a := range aliases {
-		if norm := domain.NormalizeTitle(a); norm != "" {
+		if norm := domain.NormalizeTitle(a); norm != "" && !slices.Contains(targets, norm) {
 			targets = append(targets, norm)
 		}
 	}
+	if len(targets) == 0 {
+		return indexer.SeriesMatch{}
+	}
 
+	var (
+		best      indexer.SeriesMatch
+		bestScore float64
+	)
 	for _, h := range hits {
-		norm := domain.NormalizeTitle(h.Title)
-		if slices.Contains(targets, norm) {
-			return h
+		normHit := domain.NormalizeTitle(h.Title)
+		if normHit == "" {
+			continue
+		}
+		for _, target := range targets {
+			score := scoreSeriesTitleMatch(target, normHit)
+			if score > bestScore {
+				bestScore = score
+				best = h
+			}
 		}
 	}
 
-	return hits[0]
+	if bestScore == 0 {
+		return indexer.SeriesMatch{}
+	}
+	return best
+}
+
+func scoreSeriesTitleMatch(normTarget, normHit string) float64 {
+	if normTarget == normHit {
+		return 1.0
+	}
+
+	tCore := stripLeadingArticle(normTarget)
+	hCore := stripLeadingArticle(normHit)
+	if tCore != "" && tCore == hCore {
+		return 0.95
+	}
+	if prefixScore := multiWordPrefixScore(tCore, hCore); prefixScore > 0 {
+		return prefixScore
+	}
+
+	tSet := uniqueTitleTokens(tCore)
+	hSet := uniqueTitleTokens(hCore)
+	overlap := countSharedTokens(tSet, hSet)
+	if overlap == 0 {
+		return 0
+	}
+
+	jaccard := float64(overlap) / float64(len(tSet)+len(hSet)-overlap)
+	if len(tSet) == 1 {
+		if len(hSet) <= 2 && jaccard >= 0.5 {
+			return jaccard
+		}
+		return 0
+	}
+	if overlap >= 2 && jaccard >= 0.6 {
+		return jaccard
+	}
+	return 0
+}
+
+// multiWordPrefixScore matches titles where one side omits a subtitle (e.g.
+// "Starlight Almanac" vs "Starlight Almanac: Paper Moon") while requiring at
+// least 2 words in the shared prefix so single common words never false-match.
+func multiWordPrefixScore(a, b string) float64 {
+	shorter, longer := a, b
+	if len(shorter) > len(longer) {
+		shorter, longer = b, a
+	}
+	if len(strings.Fields(shorter)) < 2 || !strings.HasPrefix(longer, shorter+" ") {
+		return 0
+	}
+	return 0.8 + 0.1*(float64(len(shorter))/float64(len(longer)))
+}
+
+func countSharedTokens(a, b map[string]struct{}) int {
+	if len(a) == 0 || len(b) == 0 {
+		return 0
+	}
+	overlap := 0
+	for tok := range a {
+		if _, ok := b[tok]; ok {
+			overlap++
+		}
+	}
+	return overlap
+}
+
+func stripLeadingArticle(norm string) string {
+	for _, prefix := range []string{"the ", "a ", "an "} {
+		if trimmed, ok := strings.CutPrefix(norm, prefix); ok && trimmed != "" {
+			return trimmed
+		}
+	}
+	return norm
+}
+
+func uniqueTitleTokens(norm string) map[string]struct{} {
+	fields := strings.Fields(norm)
+	set := make(map[string]struct{}, len(fields))
+	for _, f := range fields {
+		set[f] = struct{}{}
+	}
+	return set
 }
