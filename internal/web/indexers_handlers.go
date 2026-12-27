@@ -255,14 +255,29 @@ func renderProxyTestResult(c echo.Context, acq AcquisitionService, label string,
 
 func handleIndexersReloadDefinitions(acq AcquisitionService) echo.HandlerFunc {
 	return func(c echo.Context) error {
+		SetVaryHTMX(c)
 		if acq == nil {
 			return domain.ErrNotFound
 		}
 		if err := acq.ReloadDefinitions(); err != nil {
-			return redirectWithError(c, "/settings/indexers", "Reload failed: "+err.Error())
+			msg := "Reload failed: " + err.Error()
+			if IsHTMXPartial(c.Request()) {
+				c.Response().Header().Set("HX-Reswap", "none")
+				return Render(c, http.StatusBadRequest, components.ToastErrorOOB(msg))
+			}
+			return redirectWithError(c, "/settings/indexers", msg)
 		}
 
-		return redirectWithNotice(c, "/settings/indexers", "Reloaded YAML scanlator definitions from disk.")
+		const msg = "Reloaded YAML scanlator definitions from disk."
+		if IsHTMXPartial(c.Request()) {
+			data, err := buildIndexersPageView(c.Request().Context(), acq)
+			if err != nil {
+				return err
+			}
+			return Render(c, http.StatusOK, pages.YAMLDefinitionsSwapResponse(data, ReadShowAdvanced(c.Request()), msg))
+		}
+
+		return redirectWithNotice(c, "/settings/indexers", msg)
 	}
 }
 

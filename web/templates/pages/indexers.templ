@@ -145,38 +145,7 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 				</section>
 			</div>
 			@ConfiguredIndexersSection(data, meta.ShowAdvanced)
-			<section id="yaml-definitions-section" class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
-				<div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-line pb-3">
-					<div>
-						<h2 class="font-display text-xl font-black text-ink">YAML Scanlator Definitions ({ fmt.Sprintf("%d", len(data.Definitions)) })</h2>
-						<p class="mt-0.5 text-xs font-semibold text-muted">
-							Toggle sources on or off in place with the power icon. <strong>Custom</strong> definitions take priority over <strong>Synced</strong> ones.
-						</p>
-					</div>
-					<form method="post" action="/settings/indexers/reload">
-						<button type="submit" class="cap min-h-9 bg-paper px-3.5 text-xs text-ink hover:bg-powder-soft">
-							Reload Sources
-						</button>
-					</form>
-				</div>
-				if len(data.Definitions) == 0 {
-					<div class="mt-4 flex flex-col items-center gap-3 rounded-xl border-2 border-dashed border-line bg-paper p-8 text-center">
-						<p class="font-display text-base font-black text-ink">No YAML scanlator definitions loaded</p>
-						<p class="max-w-md text-xs font-semibold text-muted">
-							Configure a Remote Definition Manifest URL or local path above and click <strong>Choose Sources</strong>, or add your own custom YAML definition.
-						</p>
-						<button type="button" popovertarget="new-yaml-dialog" class="cap mt-1 min-h-9 bg-paper-soft px-4 text-xs text-ink hover:bg-butter-soft">
-							+ New Custom YAML
-						</button>
-					</div>
-				} else {
-					<div class="mt-4 grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-						for _, def := range data.Definitions {
-							@YAMLDefinitionCard(def, data.Definitions, meta.ShowAdvanced)
-						}
-					</div>
-				}
-			</section>
+			@YAMLDefinitionsSection(data, meta.ShowAdvanced)
 			@addIndexerPickerDialog()
 			@indexerFormModal("add-idx-torznab", "Add Torznab Indexer", "/settings/indexers", view.IndexerRowView{
 				Kind:                    "torznab",
@@ -764,6 +733,50 @@ templ ConfiguredIndexersSection(data view.IndexersPageView, showAdvanced bool) {
 // ConfiguredIndexersSwapResponse swaps #configured-indexers-section in place via HTMX and emits an OOB toast.
 templ ConfiguredIndexersSwapResponse(data view.IndexersPageView, showAdvanced bool, toastMsg string) {
 	@ConfiguredIndexersSection(data, showAdvanced)
+	if toastMsg != "" {
+		@components.ToastOOB(toastMsg)
+	}
+}
+
+// YAMLDefinitionsSection renders the YAML scanlator definitions grid with an HTMX reload icon action.
+templ YAMLDefinitionsSection(data view.IndexersPageView, showAdvanced bool) {
+	<section id="yaml-definitions-section" class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
+		<div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-line pb-3">
+			<div>
+				<h2 class="font-display text-xl font-black text-ink">YAML Scanlator Definitions ({ fmt.Sprintf("%d", len(data.Definitions)) })</h2>
+				<p class="mt-0.5 text-xs font-semibold text-muted">
+					Toggle sources on or off in place with the power icon. <strong>Custom</strong> definitions take priority over <strong>Synced</strong> ones.
+				</p>
+			</div>
+			<form method="post" action="/settings/indexers/reload" hx-post="/settings/indexers/reload" hx-target="#yaml-definitions-section" hx-swap="outerHTML" class="inline-flex">
+				<button type="submit" class="icon-action" title="Reload Sources" aria-label="Reload Sources">
+					<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#refresh"></use></svg>
+				</button>
+			</form>
+		</div>
+		if len(data.Definitions) == 0 {
+			<div class="mt-4 flex flex-col items-center gap-3 rounded-xl border-2 border-dashed border-line bg-paper p-8 text-center">
+				<p class="font-display text-base font-black text-ink">No YAML scanlator definitions loaded</p>
+				<p class="max-w-md text-xs font-semibold text-muted">
+					Configure a Remote Definition Manifest URL or local path above and click <strong>Choose Sources</strong>, or add your own custom YAML definition.
+				</p>
+				<button type="button" popovertarget="new-yaml-dialog" class="cap mt-1 min-h-9 bg-paper-soft px-4 text-xs text-ink hover:bg-butter-soft">
+					+ New Custom YAML
+				</button>
+			</div>
+		} else {
+			<div class="mt-4 grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+				for _, def := range data.Definitions {
+					@YAMLDefinitionCard(def, data.Definitions, showAdvanced)
+				}
+			</div>
+		}
+	</section>
+}
+
+// YAMLDefinitionsSwapResponse swaps #yaml-definitions-section in place via HTMX and emits an OOB toast.
+templ YAMLDefinitionsSwapResponse(data view.IndexersPageView, showAdvanced bool, toastMsg string) {
+	@YAMLDefinitionsSection(data, showAdvanced)
 	if toastMsg != "" {
 		@components.ToastOOB(toastMsg)
 	}

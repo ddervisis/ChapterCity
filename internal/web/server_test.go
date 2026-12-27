@@ -1748,6 +1748,8 @@ func assertHTMXDefinitionToggle(t *testing.T, srv *web.Server, defID, defName st
 		}
 	}
 
+	assertHTMXDefinitionsReload(t, srv)
+
 	// Re-running Sync Definitions Now with unchanged manifest renders up-to-date toast after redirect.
 	syncAgain := postSameOriginForm(t, srv, "/settings/indexers/sync", url.Values{})
 	if syncAgain.Code != http.StatusSeeOther {
@@ -1761,6 +1763,20 @@ func assertHTMXDefinitionToggle(t *testing.T, srv *web.Server, defID, defName st
 	srv.Handler().ServeHTTP(afterRec, getAfterSync)
 	if afterRec.Code != http.StatusOK || !strings.Contains(afterRec.Body.String(), "All 1 definition(s) already up to date.") {
 		t.Fatalf("expected up-to-date toast on /settings/indexers, code=%d", afterRec.Code)
+	}
+}
+
+func assertHTMXDefinitionsReload(t *testing.T, srv *web.Server) {
+	t.Helper()
+
+	reloadReq := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/settings/indexers/reload", nil)
+	reloadReq.Header.Set("HX-Request", "true")
+	reloadReq.Header.Set("Sec-Fetch-Site", "same-origin")
+	reloadRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(reloadRec, reloadReq)
+	reloadBody := reloadRec.Body.String()
+	if reloadRec.Code != http.StatusOK || !strings.Contains(reloadBody, `id="yaml-definitions-section"`) || !strings.Contains(reloadBody, `/static/icons.svg#refresh`) || !strings.Contains(reloadBody, "Reloaded YAML scanlator definitions from disk.") {
+		t.Fatalf("HTMX YAML reload = %d, missing definitions section or toast", reloadRec.Code)
 	}
 }
 
