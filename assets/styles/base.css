@@ -130,8 +130,8 @@
 }
 
 /* Dark-mode utility refinements: keep borders subtle plum-slate (never harsh white),
-   lift neutral .cap buttons to crisp Cool Silver-Mist keycaps, keep accent badges/buttons vivid,
-   and swap select chevron SVG stroke to crisp light ink. */
+   lift neutral .cap buttons & info pills to Cool Silver-Mist, highlight active tabs in vivid violet,
+   keep toggle knobs crisp white, lift Calendar chips, and swap select chevron SVG stroke to light ink. */
 @layer utilities {
   [data-theme="dark"] .border-ink {
     border-color: var(--color-border);
@@ -141,12 +141,22 @@
     background-color: var(--color-powder-soft);
   }
 
-  [data-theme="dark"] .chip {
-    background-color: #302a42;
-    border-color: #52496e;
-    color: var(--color-ink);
+  /* Option B: Cool Silver-Mist info pills & metadata chips */
+  [data-theme="dark"] .chip,
+  [data-theme="dark"] header .inline-flex.bg-paper-soft,
+  [data-theme="dark"] .volume-group-card > summary span.bg-paper-soft {
+    background-color: #dcd6ea;
+    border-color: #a99fc4;
+    color: #15131c;
   }
 
+  [data-theme="dark"] .volume-group-card > summary span.bg-paper-soft.text-muted {
+    background-color: #4b4368;
+    border-color: #7c729e;
+    color: #ede8f2;
+  }
+
+  /* Neutral tactile keycaps */
   [data-theme="dark"] .cap:where(.bg-paper, .bg-paper-soft, .bg-paper-deep, .bg-powder-soft, .bg-photo) {
     background-color: #dcd6ea;
     border-color: #a99fc4;
@@ -157,6 +167,19 @@
     background-color: #ede8f6;
     border-color: #c3b9e0;
     color: #15131c;
+  }
+
+  /* Active tabs, segmented buttons, & theme switcher active pill in vivid violet */
+  [data-theme="dark"] .cap:where(.bg-ink, .bg-powder),
+  [data-theme="dark"] [aria-pressed="true"].aria-pressed\:bg-ink {
+    background-color: #6c5ce7;
+    border-color: #a79bfa;
+    color: #ffffff;
+  }
+
+  [data-theme="dark"] .cap:where(.bg-ink, .bg-powder):hover:not(:disabled) {
+    background-color: #7c6df0;
+    color: #ffffff;
   }
 
   [data-theme="dark"] .cap:where(.bg-leaf) {
@@ -187,6 +210,61 @@
     background-color: #962a52;
   }
 
+  /* Toggles, checkboxes, radios, and profile status dots */
+  [data-theme="dark"] .toggle {
+    background-color: #4b4368;
+    border-color: #8c82b0;
+  }
+
+  [data-theme="dark"] .toggle::after {
+    background-color: #ffffff;
+    border-color: #4d4566;
+  }
+
+  [data-theme="dark"] .toggle:checked {
+    background-color: #2ea062;
+    border-color: #4ade80;
+  }
+
+  [data-theme="dark"] input[type="checkbox"]:not(.toggle),
+  [data-theme="dark"] input[type="radio"] {
+    accent-color: #a79bfa;
+  }
+
+  [data-theme="dark"] .size-2\.5.bg-leaf {
+    background-color: #34d399;
+    border-color: #a7f3d0;
+  }
+
+  [data-theme="dark"] .size-2\.5.bg-paper-deep {
+    background-color: #948ab8;
+    border-color: #b7aed6;
+  }
+
+  /* Calendar release entries & legend chips */
+  [data-theme="dark"] .cal-entry.bg-paper {
+    background-color: #383152;
+    border-color: #726899;
+  }
+
+  [data-theme="dark"] .cal-entry.bg-powder-soft,
+  [data-theme="dark"] span.rounded-md.bg-powder-soft {
+    background-color: #2b4a7a;
+    border-color: #60a5fa;
+  }
+
+  [data-theme="dark"] .cal-entry.bg-butter-soft,
+  [data-theme="dark"] span.rounded-md.bg-butter-soft {
+    background-color: #5645a8;
+    border-color: #a79bfa;
+  }
+
+  [data-theme="dark"] .cal-entry.bg-lilac-soft,
+  [data-theme="dark"] span.rounded-md.bg-lilac-soft {
+    background-color: #443266;
+    border-color: #9f87cc;
+  }
+
   [data-theme="dark"] .progress-fill.bg-leaf {
     background-color: #34d399;
   }
@@ -208,10 +286,18 @@
       background-color: var(--color-powder-soft);
     }
 
-    :root:not([data-theme]) .chip {
-      background-color: #302a42;
-      border-color: #52496e;
-      color: var(--color-ink);
+    :root:not([data-theme]) .chip,
+    :root:not([data-theme]) header .inline-flex.bg-paper-soft,
+    :root:not([data-theme]) .volume-group-card > summary span.bg-paper-soft {
+      background-color: #dcd6ea;
+      border-color: #a99fc4;
+      color: #15131c;
+    }
+
+    :root:not([data-theme]) .volume-group-card > summary span.bg-paper-soft.text-muted {
+      background-color: #4b4368;
+      border-color: #7c729e;
+      color: #ede8f2;
     }
 
     :root:not([data-theme]) .cap:where(.bg-paper, .bg-paper-soft, .bg-paper-deep, .bg-powder-soft, .bg-photo) {
@@ -224,6 +310,18 @@
       background-color: #ede8f6;
       border-color: #c3b9e0;
       color: #15131c;
+    }
+
+    :root:not([data-theme]) .cap:where(.bg-ink, .bg-powder),
+    :root:not([data-theme]) [aria-pressed="true"].aria-pressed\:bg-ink {
+      background-color: #6c5ce7;
+      border-color: #a79bfa;
+      color: #ffffff;
+    }
+
+    :root:not([data-theme]) .cap:where(.bg-ink, .bg-powder):hover:not(:disabled) {
+      background-color: #7c6df0;
+      color: #ffffff;
     }
 
     :root:not([data-theme]) .cap:where(.bg-leaf) {
@@ -252,6 +350,59 @@
 
     :root:not([data-theme]) .cap:where(.bg-candy, .bg-candy-soft):hover:not(:disabled) {
       background-color: #962a52;
+    }
+
+    :root:not([data-theme]) .toggle {
+      background-color: #4b4368;
+      border-color: #8c82b0;
+    }
+
+    :root:not([data-theme]) .toggle::after {
+      background-color: #ffffff;
+      border-color: #4d4566;
+    }
+
+    :root:not([data-theme]) .toggle:checked {
+      background-color: #2ea062;
+      border-color: #4ade80;
+    }
+
+    :root:not([data-theme]) input[type="checkbox"]:not(.toggle),
+    :root:not([data-theme]) input[type="radio"] {
+      accent-color: #a79bfa;
+    }
+
+    :root:not([data-theme]) .size-2\.5.bg-leaf {
+      background-color: #34d399;
+      border-color: #a7f3d0;
+    }
+
+    :root:not([data-theme]) .size-2\.5.bg-paper-deep {
+      background-color: #948ab8;
+      border-color: #b7aed6;
+    }
+
+    :root:not([data-theme]) .cal-entry.bg-paper {
+      background-color: #383152;
+      border-color: #726899;
+    }
+
+    :root:not([data-theme]) .cal-entry.bg-powder-soft,
+    :root:not([data-theme]) span.rounded-md.bg-powder-soft {
+      background-color: #2b4a7a;
+      border-color: #60a5fa;
+    }
+
+    :root:not([data-theme]) .cal-entry.bg-butter-soft,
+    :root:not([data-theme]) span.rounded-md.bg-butter-soft {
+      background-color: #5645a8;
+      border-color: #a79bfa;
+    }
+
+    :root:not([data-theme]) .cal-entry.bg-lilac-soft,
+    :root:not([data-theme]) span.rounded-md.bg-lilac-soft {
+      background-color: #443266;
+      border-color: #9f87cc;
     }
 
     :root:not([data-theme]) .progress-fill.bg-leaf {
