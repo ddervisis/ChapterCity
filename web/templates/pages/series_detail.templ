@@ -14,7 +14,7 @@ import (
 // with a flush icon-over-text toolbar, full-width hero, and HTMX-switched tabs.
 templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 	@layouts.AppShell(meta) {
-		<div class="surface flex flex-wrap items-center gap-1.5 border-b-2 border-ink bg-paper-soft px-4 py-2 md:px-6" role="toolbar" aria-label="Series actions">
+		<div class="surface flex flex-wrap items-center gap-1 border-b-2 border-ink bg-paper-soft px-4 py-1.5 md:px-6" role="toolbar" aria-label="Series actions">
 			<form
 				method="post"
 				action={ templ.SafeURL("/series/" + data.ID + "/refresh") }
@@ -23,14 +23,14 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 				hx-indicator="#sidebar-task-refresh"
 				hx-disabled-elt="find button"
 			>
-				<button type="submit" class="cap flex min-h-12 min-w-28 flex-col items-center justify-center gap-1 bg-paper px-3 py-1.5 text-[11px] leading-none text-ink hover:bg-powder-soft disabled:opacity-55">
-					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#refresh"></use></svg>
+				<button type="submit" class="toolbar-action">
+					<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#refresh"></use></svg>
 					<span>Refresh &amp; Scan</span>
 				</button>
 			</form>
 			<form method="post" action={ templ.SafeURL("/series/" + data.ID + "/search/auto") } hx-post={ "/series/" + data.ID + "/search/auto" } hx-swap="none">
-				<button type="submit" class="cap flex min-h-12 min-w-28 flex-col items-center justify-center gap-1 bg-paper px-3 py-1.5 text-[11px] leading-none text-ink hover:bg-powder-soft">
-					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
+				<button type="submit" class="toolbar-action">
+					<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
 					<span>Search Monitored</span>
 				</button>
 			</form>
@@ -40,12 +40,12 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 				hx-get={ "/series/" + data.ID + "/search" }
 				hx-target="#interactive-search-body"
 				hx-indicator="#interactive-search-dialog"
-				class="cap flex min-h-12 min-w-28 flex-col items-center justify-center gap-1 bg-paper px-3 py-1.5 text-[11px] leading-none text-ink hover:bg-powder-soft"
+				class="toolbar-action"
 			>
-				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
+				<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#user"></use></svg>
 				<span>Interactive Search</span>
 			</button>
-			<span class="mx-1 hidden h-9 w-0.5 bg-line sm:block" aria-hidden="true"></span>
+			<span class="mx-1.5 hidden h-9 w-0.5 bg-line sm:block" aria-hidden="true"></span>
 			<button
 				type="button"
 				popovertarget="manage-files-dialog"
@@ -54,7 +54,7 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 				hx-indicator="#manage-files-dialog"
 				class={ toolbarFilesLinkClass(data.UnmatchedFiles) }
 			>
-				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#file"></use></svg>
+				<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#file"></use></svg>
 				if data.UnmatchedFiles > 0 {
 					<span>Manage Files ({ fmt.Sprintf("%d", data.UnmatchedFiles) })</span>
 				} else if data.TotalMediaFiles > 0 {
@@ -66,26 +66,26 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 			<button
 				type="button"
 				popovertarget="monitoring-dialog"
-				class="cap flex min-h-12 min-w-22 flex-col items-center justify-center gap-1 bg-paper px-3 py-1.5 text-[11px] leading-none text-ink hover:bg-powder-soft"
+				class="toolbar-action"
 			>
-				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bookmark"></use></svg>
+				<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#bookmark"></use></svg>
 				<span>Monitoring</span>
 			</button>
 			<button
 				type="button"
 				popovertarget="edit-series-dialog"
-				class="cap flex min-h-12 min-w-20 flex-col items-center justify-center gap-1 bg-paper px-3 py-1.5 text-[11px] leading-none text-ink hover:bg-powder-soft"
+				class="toolbar-action"
 			>
-				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#edit"></use></svg>
+				<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#edit"></use></svg>
 				<span>Edit</span>
 			</button>
-			<span class="mx-1 hidden h-9 w-0.5 bg-line sm:block" aria-hidden="true"></span>
+			<span class="mx-1.5 hidden h-9 w-0.5 bg-line sm:block" aria-hidden="true"></span>
 			<button
 				type="button"
 				popovertarget="delete-series-dialog"
-				class="cap flex min-h-12 min-w-20 flex-col items-center justify-center gap-1 bg-candy-soft px-3 py-1.5 text-[11px] leading-none text-danger"
+				class="toolbar-action toolbar-action--danger"
 			>
-				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#trash"></use></svg>
+				<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#trash"></use></svg>
 				<span>Delete</span>
 			</button>
 		</div>
@@ -2318,12 +2318,11 @@ func isLangOptionSelected(currentCode, optCode string) bool {
 }
 
 func toolbarFilesLinkClass(unmatched int) string {
-	base := "cap flex min-h-12 min-w-24 flex-col items-center justify-center gap-1 px-3 py-1.5 text-[11px] leading-none text-ink no-underline"
 	if unmatched > 0 {
-		return base + " bg-butter"
+		return "toolbar-action toolbar-action--active"
 	}
 
-	return base + " bg-paper hover:bg-powder-soft"
+	return "toolbar-action"
 }
 
 func seriesTabClass(active bool) string {
