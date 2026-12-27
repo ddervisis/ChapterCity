@@ -918,6 +918,7 @@ templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view
 			hx-trigger="toggle once"
 			hx-target={ "#" + volumeChaptersBodyID(grp.VolumeID) }
 			hx-swap="innerHTML"
+			hx-disinherit="hx-target hx-swap"
 		}
 		class="volume-group-card surface overflow-hidden rounded-2xl border-2 border-ink bg-paper-soft shadow-key-sm"
 	>
@@ -1121,6 +1122,7 @@ templ VolumeChapterRowsChunk(seriesID string, grp view.VolumeGroupView, tablePre
 		<tr
 			hx-get={ chapterGroupAppendURL(seriesID, grp.VolumeID, grp.ChapterPage+1, tablePrefs.SortCol, tablePrefs.SortDir, grp.ChapterQuery) }
 			hx-trigger="intersect once, click"
+			hx-target="this"
 			hx-swap="outerHTML"
 			class="cursor-pointer"
 		>

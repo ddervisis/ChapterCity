@@ -132,8 +132,8 @@ func assertInitialSeriesDetailIsLightweight(t *testing.T, srv *web.Server, serie
 	if strings.Contains(body, `id="chapter-row-`) {
 		t.Fatal("initial GET /series/:id must not eagerly render chapter rows for >50 chapter series")
 	}
-	if !strings.Contains(body, `hx-trigger="toggle once"`) || !strings.Contains(body, "/series/"+seriesID+"/chapters-page") {
-		t.Fatal("expected collapsed Chapters card with HTMX toggle-once lazy-load trigger")
+	if !strings.Contains(body, `hx-trigger="toggle once"`) || !strings.Contains(body, `hx-disinherit="hx-target hx-swap"`) || !strings.Contains(body, "/series/"+seriesID+"/chapters-page") {
+		t.Fatal("expected collapsed Chapters card with HTMX toggle-once lazy-load trigger and hx-disinherit")
 	}
 	if strings.Contains(body, `class="manage-files-row"`) || strings.Contains(body, `<datalist`) {
 		t.Fatal("initial GET /series/:id must not eagerly render Manage Files rows or target datalist")
@@ -150,14 +150,14 @@ func assertLazyChaptersPaginationSortAndFilter(t *testing.T, srv *web.Server, se
 
 	p1 := fetchHTMXHTML(t, srv, "/series/"+seriesID+"/chapters-page?page=1")
 	assertHTMLMatches(t, "chapters page 1", p1,
-		[]string{"250 chapters", "Arc Chapter 1", revealedAttr, "append=1", "page=2"},
+		[]string{"250 chapters", "Arc Chapter 1", revealedAttr, `hx-target="this"`, "append=1", "page=2"},
 		[]string{"Arc Chapter 51", "Page 1 / 5"},
 	)
 
 	// Scroll append chunk returns raw <tr> rows + next revealed sentinel without re-wrapping <table>.
 	chunk2 := fetchHTMXHTML(t, srv, "/series/"+seriesID+"/chapters-page?page=2&append=1")
 	assertHTMLMatches(t, "chapters append chunk 2", chunk2,
-		[]string{"Arc Chapter 51", "Arc Chapter 100", revealedAttr, "append=1", "page=3"},
+		[]string{"Arc Chapter 51", "Arc Chapter 100", revealedAttr, `hx-target="this"`, "append=1", "page=3"},
 		[]string{"<table", "Arc Chapter 50<"},
 	)
 
