@@ -6,14 +6,14 @@ templ SettingsAdvancedToggle(showAdvanced bool, returnTo string) {
 		<input type="hidden" name="return_to" value={ returnTo }/>
 		if showAdvanced {
 			<input type="hidden" name="show_advanced" value="0"/>
-			<button type="submit" class="cap flex min-h-12 w-32 flex-col items-center justify-center gap-1 bg-butter px-2 py-1.5 text-[11px] leading-none whitespace-nowrap text-ink">
-				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
+			<button type="submit" class="toolbar-action toolbar-action--active">
+				<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
 				<span>Hide Advanced</span>
 			</button>
 		} else {
 			<input type="hidden" name="show_advanced" value="1"/>
-			<button type="submit" class="cap flex min-h-12 w-32 flex-col items-center justify-center gap-1 bg-paper px-2 py-1.5 text-[11px] leading-none whitespace-nowrap text-ink hover:bg-powder-soft">
-				<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
+			<button type="submit" class="toolbar-action">
+				<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
 				<span>Show Advanced</span>
 			</button>
 		}
@@ -27,9 +27,9 @@ templ SettingsSaveButton(formID string, dirty bool) {
 			id="settings-save-btn"
 			type="submit"
 			form={ formID }
-			class="cap flex min-h-12 w-32 flex-col items-center justify-center gap-1 bg-leaf px-2 py-1.5 text-[11px] leading-none whitespace-nowrap text-ink"
+			class="toolbar-action toolbar-action--save"
 		>
-			<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#save"></use></svg>
+			<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#save"></use></svg>
 			<span>Save Changes</span>
 		</button>
 	} else {
@@ -38,9 +38,9 @@ templ SettingsSaveButton(formID string, dirty bool) {
 			type="button"
 			disabled
 			aria-disabled="true"
-			class="cap flex min-h-12 w-32 cursor-not-allowed flex-col items-center justify-center gap-1 bg-paper-deep px-2 py-1.5 text-[11px] leading-none whitespace-nowrap text-muted opacity-70"
+			class="toolbar-action"
 		>
-			<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#save"></use></svg>
+			<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#save"></use></svg>
 			<span>No Changes</span>
 		</button>
 	}

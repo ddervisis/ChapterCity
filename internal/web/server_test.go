@@ -196,7 +196,7 @@ func TestThemeCookieZeroFOUCAndUniqueNavBadges(t *testing.T) {
 	ctx := t.Context()
 	srv, _, _ := newTestServer(t, domain.AuthNone, nil)
 
-	form := url.Values{"theme": {"dark"}, "return_to": {"/system/status"}}
+	form := url.Values{"theme": {"dark"}, testFormReturnTo: {"/system/status"}}
 	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/preferences/theme", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Sec-Fetch-Site", "same-origin")
@@ -951,7 +951,8 @@ func assertManageFilesManualMapping(t *testing.T, srv *web.Server, libSvc *libra
 	if rescanRec.Code != http.StatusSeeOther {
 		t.Fatalf("refresh = %d, want 303", rescanRec.Code)
 	}
-	assertGETContains(t, srv, seriesPath+"?tab=files", "1 unmatched", "UnparseableSpecial.cbz")
+	assertGETContains(t, srv, seriesPath+"/files-dialog", "UnparseableSpecial.cbz")
+	assertGETContains(t, srv, seriesPath, "Manage Files (1)")
 
 	allSeries, _ := libSvc.ListSeries(ctx, library.SeriesListFilter{})
 	detail, _ := libSvc.GetSeriesDetail(ctx, allSeries[0].ID)
@@ -978,23 +979,19 @@ func assertManageFilesManualMapping(t *testing.T, srv *web.Server, libSvc *libra
 	if mapRec.Code != http.StatusSeeOther {
 		t.Fatalf("POST /files/manage save = %d, want 303", mapRec.Code)
 	}
-	assertGETContains(t, srv, seriesPath+"?tab=files", "Files on Disk (2)", "2 / 2 Owned", "100%", "Manual", "SampleGroup")
+	assertGETContains(t, srv, seriesPath, "2 / 2 Owned", "Manage Files (2)")
+	assertGETContains(t, srv, seriesPath+"/files-dialog", "100%", "Manual", "SampleGroup")
 
 	// Refresh & Scan must preserve the user's manual mapping (still 2 / 2 Owned and 100% Manual).
 	rescanAgain := postSameOriginForm(t, srv, seriesPath+"/refresh", url.Values{})
 	if rescanAgain.Code != http.StatusSeeOther {
 		t.Fatalf("second refresh = %d, want 303", rescanAgain.Code)
 	}
-	assertGETContains(t, srv, seriesPath+"?tab=files", "Files on Disk (2)", "2 / 2 Owned", "100%", "Manual")
+	assertGETContains(t, srv, seriesPath, "2 / 2 Owned")
+	assertGETContains(t, srv, seriesPath+"/files-dialog", "100%", "Manual")
 
-	// HTMX tab switch syncs #series-refresh-tab and #series-monitoring-tab out-of-band.
-	tabReq := httptest.NewRequestWithContext(ctx, http.MethodGet, seriesPath+"?tab=files", nil)
-	tabReq.Header.Set("HX-Request", "true")
-	tabRec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(tabRec, tabReq)
-	if tabRec.Code != http.StatusOK || !strings.Contains(tabRec.Body.String(), `id="series-refresh-tab" type="hidden" name="tab" value="files" hx-swap-oob="outerHTML"`) {
-		t.Fatalf("HTMX tab switch missing OOB tab input sync: status=%d", tabRec.Code)
-	}
+	// Alternate Titles hover card renders beside the title in the hero (no redundant tabs).
+	assertGETContains(t, srv, seriesPath, "Alternate Titles", "Starlight Harbor Tales", "Use as Title")
 
 	// Per-row Select Language dialog HTMX POST OOB-updates pill and closes only the inner language dialog.
 	assertBulkFileHTMX(t, srv, seriesPath, url.Values{
@@ -1021,7 +1018,7 @@ func assertManageFilesManualMapping(t *testing.T, srv *web.Server, libSvc *libra
 	if delRec.Code != http.StatusSeeOther {
 		t.Fatalf("POST /files/manage delete = %d, want 303", delRec.Code)
 	}
-	assertGETContains(t, srv, seriesPath+"?tab=files", "Files on Disk (1)", "1 / 2 Owned")
+	assertGETContains(t, srv, seriesPath, "1 / 2 Owned", "Manage Files (1)")
 }
 
 func assertBulkFileHTMX(t *testing.T, srv *web.Server, seriesPath string, form url.Values, needles ...string) {

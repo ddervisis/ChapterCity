@@ -871,6 +871,15 @@
     transition: opacity 140ms ease, transform 140ms ease, visibility 140ms ease;
   }
 
+  .hover-card::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: -0.75rem;
+    height: 0.75rem;
+  }
+
   .hover-card-wrap:hover .hover-card,
   .hover-card-wrap:focus-within .hover-card {
     opacity: 1;
@@ -1236,6 +1245,11 @@
   }
 
   /* Collapsible Volume group cards (.volume-group-card) */
+  .volume-group-card:not([open]) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 56px;
+  }
+
   .volume-group-card > summary::-webkit-details-marker {
     display: none;
   }
@@ -1447,5 +1461,107 @@
 
   #compare-candidates-dialog.htmx-request #compare-candidates-body {
     display: none;
+  }
+
+  /* Zero-JS clean loading state for lazy-loaded Manage Files modal */
+  #manage-files-dialog .files-loading-state {
+    display: none;
+  }
+
+  #manage-files-dialog.htmx-request .files-loading-state {
+    display: flex;
+  }
+
+  #manage-files-dialog.htmx-request #manage-files-dialog-body {
+    display: none;
+  }
+
+  /* Compact flat Servarr-style flush toolbar icon-over-2-line-label action (.toolbar-action) */
+  .toolbar-action {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.2rem;
+    min-width: 4rem;
+    max-width: 5.25rem;
+    height: 3.35rem;
+    padding: 0.375rem 0.375rem 0.25rem;
+    border: 0;
+    border-radius: 0.5rem;
+    background: transparent;
+    color: var(--color-ink);
+    font-family: var(--font-display);
+    font-size: 0.65625rem;
+    font-weight: 800;
+    line-height: 1.1;
+    text-align: center;
+    text-decoration: none;
+    cursor: pointer;
+    transition: color 120ms ease, opacity 120ms ease;
+  }
+
+  .toolbar-action > svg {
+    transition: color 120ms ease;
+  }
+
+  .toolbar-action:hover:not(:disabled) > svg {
+    color: #6c5ce7;
+  }
+
+  .toolbar-action:focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 1px;
+  }
+
+  .toolbar-action:disabled {
+    color: var(--color-muted);
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .toolbar-action--active > svg {
+    color: #d97706;
+  }
+
+  .toolbar-action--active:hover:not(:disabled) > svg {
+    color: #6c5ce7;
+  }
+
+  .toolbar-action--save > svg {
+    color: #16a34a;
+  }
+
+  .toolbar-action--save:hover:not(:disabled) > svg {
+    color: #15803d;
+  }
+
+  .toolbar-action--danger {
+    color: var(--color-danger);
+  }
+
+  .toolbar-action--danger:hover:not(:disabled) > svg {
+    color: #e11d48;
+  }
+
+  /* Borderless Servarr-style sidebar navigation links (text/icon color shift on hover & active) */
+  .sidebar-nav-link {
+    color: var(--color-ink);
+    transition: color 120ms ease;
+  }
+
+  .sidebar-nav-link:hover,
+  .sidebar-nav-link--active {
+    color: #6c5ce7;
+  }
+
+  .sidebar-sub-link {
+    color: var(--color-ink-soft);
+    transition: color 120ms ease;
+  }
+
+  .sidebar-sub-link:hover,
+  .sidebar-sub-link--active {
+    color: #6c5ce7;
   }
 }

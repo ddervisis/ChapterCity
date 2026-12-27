@@ -12,7 +12,7 @@ import (
 // ProfilesPage renders Settings -> Profiles (Quality Profiles + Release Profiles).
 templ ProfilesPage(meta view.PageMeta, data view.ProfilesPageView) {
 	@layouts.AppShell(meta) {
-		<div class="surface flex flex-wrap items-center gap-2 border-b-2 border-ink bg-paper-soft px-4 py-2 md:px-6" role="toolbar" aria-label="Profile settings actions">
+		<div class="surface flex flex-wrap items-center gap-1 border-b-2 border-ink bg-paper-soft px-4 py-1 md:px-6" role="toolbar" aria-label="Profile settings actions">
 			@components.SettingsAdvancedToggle(meta.ShowAdvanced, "/settings/profiles")
 		</div>
 		<section class="flex w-full flex-col gap-8 p-4 md:p-6">

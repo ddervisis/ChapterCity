@@ -2,14 +2,14 @@
    Form Controls — native HTML inputs with tactile toon styling
    ========================================================================== */
 @layer components {
-  /* Custom native select chevron */
+  /* Custom native select chevron — !important prevents Tailwind px-* utilities from clobbering chevron clearance */
   .select-chevron {
     appearance: none;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23231e2d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
-    background-position: right 0.75rem center;
+    background-position: right 0.65rem center;
     background-repeat: no-repeat;
     background-size: 1rem;
-    padding-right: 2.5rem;
+    padding-inline-end: 2.25rem !important;
   }
 
   /* Pure-CSS tactile toggle switch on native <input type="checkbox"> */

@@ -69,14 +69,14 @@ func handleSeriesManageFiles(libSvc LibraryService) echo.HandlerFunc {
 
 		returnURL := sanitizeReturnPath(c.FormValue("return_to"))
 		if returnURL == "/" {
-			returnURL = "/series/" + id.String() + "?tab=files"
+			returnURL = "/series/" + id.String()
 		}
 
 		if strings.EqualFold(strings.TrimSpace(c.FormValue("action")), "delete") {
 			return handleDeleteSelectedFiles(c, libSvc, id, formParams["delete_ids"], returnURL)
 		}
 
-		mappings := parseFileMappings(formParams)
+		mappings := parseFileMappings(formParams, loadLabelLookupIfNeeded(c, libSvc, id, formParams))
 		mappedCount, err := libSvc.MapSeriesFiles(c.Request().Context(), id, mappings)
 		if err != nil {
 			if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrInvalidInput) {
@@ -251,7 +251,56 @@ func parseUUIDSlice(raw []string) []uuid.UUID {
 	return out
 }
 
-func parseFileMappings(params map[string][]string) []library.FileMapping {
+func loadLabelLookupIfNeeded(c echo.Context, libSvc LibraryService, seriesID uuid.UUID, params map[string][]string) map[string]fileMappingTarget {
+	if !hasUnresolvedMappingLabel(params) {
+		return nil
+	}
+
+	detail, err := libSvc.GetSeriesDetail(c.Request().Context(), seriesID)
+	if err != nil {
+		return nil
+	}
+
+	return buildTargetLabelLookup(detail)
+}
+
+func hasUnresolvedMappingLabel(params map[string][]string) bool {
+	for key, vals := range params {
+		if !strings.HasPrefix(key, "map_") || len(vals) == 0 {
+			continue
+		}
+		v := strings.TrimSpace(vals[0])
+		if v != "" && parseFileMappingTarget(v).kind == mappingTargetUnmatched {
+			return true
+		}
+	}
+	return false
+}
+
+func buildTargetLabelLookup(detail *library.SeriesDetail) map[string]fileMappingTarget {
+	lookup := make(map[string]fileMappingTarget, len(detail.VolumeGroups)*2)
+	addTargetOptions(lookup, buildVolumeSelectOptions(detail.VolumeGroups))
+	addTargetOptions(lookup, buildChapterSelectOptions(detail.VolumeGroups))
+	for _, g := range detail.VolumeGroups {
+		if g.Volume != nil {
+			lookup[strings.ToLower("Volume "+g.Volume.VolumeDisplay)] = fileMappingTarget{kind: mappingTargetVolume, id: g.Volume.ID}
+		}
+		for _, ch := range g.Chapters {
+			lookup[strings.ToLower("Ch. "+ch.NumberDisplay)] = fileMappingTarget{kind: mappingTargetChapter, id: ch.ID}
+		}
+	}
+	return lookup
+}
+
+func addTargetOptions(lookup map[string]fileMappingTarget, opts []view.SelectOption) {
+	for _, opt := range opts {
+		if target := parseFileMappingTarget(opt.ID); target.kind != mappingTargetUnmatched {
+			lookup[strings.ToLower(opt.Label)] = target
+		}
+	}
+}
+
+func parseFileMappings(params map[string][]string, labelLookup map[string]fileMappingTarget) []library.FileMapping {
 	var out []library.FileMapping
 	for key, vals := range params {
 		rawID, ok := strings.CutPrefix(key, "map_")
@@ -265,10 +314,15 @@ func parseFileMappings(params map[string][]string) []library.FileMapping {
 
 		val := ""
 		if len(vals) > 0 {
-			val = vals[0]
+			val = strings.TrimSpace(vals[0])
 		}
 
 		target := parseFileMappingTarget(val)
+		if target.kind == mappingTargetUnmatched && val != "" && labelLookup != nil {
+			if resolved, ok := labelLookup[strings.ToLower(val)]; ok {
+				target = resolved
+			}
+		}
 		m := library.FileMapping{MediaFileID: mfID}
 		switch target.kind {
 		case mappingTargetChapter:

@@ -11,7 +11,7 @@ import (
 // DownloadClientsPage renders Settings -> Download Clients (/settings/downloaders).
 templ DownloadClientsPage(meta view.PageMeta, data view.DownloadClientsPageView) {
 	@layouts.AppShell(meta) {
-		<div class="surface flex flex-wrap items-center gap-2 border-b-2 border-ink bg-paper-soft px-4 py-2 md:px-6" role="toolbar" aria-label="Download client settings actions">
+		<div class="surface flex flex-wrap items-center gap-1 border-b-2 border-ink bg-paper-soft px-4 py-1 md:px-6" role="toolbar" aria-label="Download client settings actions">
 			@components.SettingsAdvancedToggle(meta.ShowAdvanced, "/settings/downloaders")
 		</div>
 		<section class="flex w-full flex-col gap-6 p-4 md:p-6">

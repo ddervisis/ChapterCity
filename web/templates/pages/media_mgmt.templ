@@ -12,7 +12,7 @@ import (
 // Recycle Bin, CBZ image format, and Root Folders (Libraries).
 templ MediaManagementPage(meta view.PageMeta, data view.MediaManagementView) {
 	@layouts.AppShell(meta) {
-		<div class="surface sticky top-16 z-30 flex flex-wrap items-center gap-2 border-b-2 border-ink bg-paper-soft px-4 py-2 md:px-6" role="toolbar" aria-label="Media management actions">
+		<div class="surface sticky top-16 z-30 flex flex-wrap items-center gap-1 border-b-2 border-ink bg-paper-soft px-4 py-1 md:px-6" role="toolbar" aria-label="Media management actions">
 			@components.SettingsAdvancedToggle(meta.ShowAdvanced, "/settings/media")
 			@components.SettingsSaveButton("media-mgmt-form", false)
 		</div>

@@ -13,7 +13,7 @@ import (
 templ GeneralSettingsPage(meta view.PageMeta, data view.GeneralSettingsView) {
 	@layouts.AppShell(meta) {
 		<form id="general-settings-form" method="post" action="/settings/general" class="hidden"></form>
-		<div class="surface sticky top-16 z-30 flex flex-wrap items-center gap-2 border-b-2 border-ink bg-paper-soft px-4 py-2 md:px-6" role="toolbar" aria-label="General settings actions">
+		<div class="surface sticky top-16 z-30 flex flex-wrap items-center gap-1 border-b-2 border-ink bg-paper-soft px-4 py-1 md:px-6" role="toolbar" aria-label="General settings actions">
 			@components.SettingsAdvancedToggle(meta.ShowAdvanced, "/settings/general")
 			@components.SettingsSaveButton("general-settings-form", false)
 		</div>
