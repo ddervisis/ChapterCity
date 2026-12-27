@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -38,7 +40,8 @@ const (
 type CDPClient struct {
 	Endpoint            string
 	HTTPClient          *http.Client
-	AllowPrivateTargets bool // Test-only override; production always enforces netutil.ValidatePublicURL.
+	CallTimeout         time.Duration // Optional per-call timeout cap (defaults to cdpDefaultTimeout).
+	AllowPrivateTargets bool          // Test-only override; production always enforces netutil.ValidatePublicURL.
 }
 
 type cdpTargetInfo struct {
@@ -92,7 +95,7 @@ func (c *CDPClient) Ping(ctx context.Context) error {
 	req.Host = "localhost"
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return sanitizeProxyError("headless browser", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
@@ -119,7 +122,7 @@ func (c *CDPClient) FetchHTML(ctx context.Context, targetURL string, waitMS int,
 			return nil, err
 		}
 	}
-	callCtx, cancel := ensureDeadline(ctx, cdpDefaultTimeout)
+	callCtx, cancel := clampDeadline(ctx, c.callTimeout())
 	defer cancel()
 
 	tab, err := c.openTab(callCtx)
@@ -156,7 +159,7 @@ func (c *CDPClient) EvalJSON(ctx context.Context, baseURL, script string, waitMS
 			return nil, err
 		}
 	}
-	callCtx, cancel := ensureDeadline(ctx, cdpDefaultTimeout)
+	callCtx, cancel := clampDeadline(ctx, c.callTimeout())
 	defer cancel()
 
 	originKey := c.baseEndpoint() + "|" + extractOrigin(baseURL)
@@ -172,11 +175,14 @@ func (c *CDPClient) EvalJSON(ctx context.Context, baseURL, script string, waitMS
 
 	out, err := c.evalOnSlot(callCtx, slot, baseURL, script, waitMS)
 	if err != nil && slot.tab != nil {
-		// Retry once on a fresh tab in case Chromium restarted or dropped the socket.
+		// Always discard the poisoned warm tab; only retry on a fresh tab when the call context
+		// is still alive and attempt 1 did not time out (so the real error is never overwritten).
 		c.closeTab(slot.tab.id)
 		_ = slot.tab.closeConn()
 		slot.tab = nil
-		out, err = c.evalOnSlot(callCtx, slot, baseURL, script, waitMS)
+		if callCtx.Err() == nil && !isCDPTimeoutError(err) {
+			out, err = c.evalOnSlot(callCtx, slot, baseURL, script, waitMS)
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -232,7 +238,7 @@ func (c *CDPClient) openTab(ctx context.Context) (*cdpTabConn, error) {
 	conn, err := dialCDPWebSocket(ctx, wsURL)
 	if err != nil {
 		c.closeTab(target.ID)
-		return nil, fmt.Errorf("dial CDP websocket: %w", err)
+		return nil, sanitizeProxyError("dial headless browser websocket", err)
 	}
 	tab := &cdpTabConn{id: target.ID, ws: conn}
 	if _, err := tab.call(ctx, "Page.enable", nil); err != nil {
@@ -255,7 +261,7 @@ func (c *CDPClient) createTarget(ctx context.Context) (cdpTargetInfo, error) {
 		req.Host = "localhost"
 		resp, err := client.Do(req)
 		if err != nil {
-			return cdpTargetInfo{}, fmt.Errorf("CDP create tab: %w", err)
+			return cdpTargetInfo{}, sanitizeProxyError("headless browser create tab", err)
 		}
 		if resp.StatusCode == http.StatusMethodNotAllowed && method == http.MethodPut {
 			_ = resp.Body.Close()
@@ -332,12 +338,12 @@ func (t *cdpTabConn) call(ctx context.Context, method string, params map[string]
 		_ = t.ws.SetDeadline(dl)
 	}
 	if err := t.ws.SendJSON(cdpRPCRequest{ID: id, Method: method, Params: params}); err != nil {
-		return nil, fmt.Errorf("CDP send %s: %w", method, err)
+		return nil, sanitizeProxyError("CDP send "+method, err)
 	}
 	for {
 		var msg cdpRPCMessage
 		if err := t.ws.RecvJSON(&msg); err != nil {
-			return nil, fmt.Errorf("CDP recv %s: %w", method, err)
+			return nil, sanitizeProxyError("CDP recv "+method, err)
 		}
 		if msg.ID != id {
 			continue
@@ -359,7 +365,7 @@ func (t *cdpTabConn) navigateAndWait(ctx context.Context, targetURL string, wait
 		Method: "Page.navigate",
 		Params: map[string]any{"url": targetURL},
 	}); err != nil {
-		return fmt.Errorf("CDP Page.navigate: %w", err)
+		return sanitizeProxyError("CDP Page.navigate", err)
 	}
 
 	gotResp := false
@@ -367,7 +373,7 @@ func (t *cdpTabConn) navigateAndWait(ctx context.Context, targetURL string, wait
 	for !gotResp || !gotLoad {
 		var msg cdpRPCMessage
 		if err := t.ws.RecvJSON(&msg); err != nil {
-			return fmt.Errorf("CDP wait load: %w", err)
+			return sanitizeProxyError("CDP wait load", err)
 		}
 		if msg.ID == id {
 			if msg.Error != nil {
@@ -410,7 +416,7 @@ func (t *cdpTabConn) evaluateString(ctx context.Context, expr string, awaitPromi
 		if res.ExceptionDetails.Exception != nil && res.ExceptionDetails.Exception.Description != "" {
 			detail = res.ExceptionDetails.Exception.Description
 		}
-		return "", fmt.Errorf("CDP script error: %s", detail)
+		return "", fmt.Errorf("CDP script error: %s", trimJSErrorDetail(detail))
 	}
 	if s, ok := res.Result.Value.(string); ok {
 		return s, nil
@@ -448,11 +454,45 @@ func (p *cdpTabPool) acquire(key string) *cdpWarmSlot {
 	return s
 }
 
-func ensureDeadline(ctx context.Context, fallback time.Duration) (context.Context, context.CancelFunc) {
-	if _, ok := ctx.Deadline(); ok {
+func (c *CDPClient) callTimeout() time.Duration {
+	if c != nil && c.CallTimeout > 0 {
+		return c.CallTimeout
+	}
+	return cdpDefaultTimeout
+}
+
+func clampDeadline(ctx context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+	if limit <= 0 {
+		limit = cdpDefaultTimeout
+	}
+	if dl, ok := ctx.Deadline(); ok && time.Until(dl) <= limit {
 		return ctx, func() {}
 	}
-	return context.WithTimeout(ctx, fallback)
+	return context.WithTimeout(ctx, limit)
+}
+
+func isCDPTimeoutError(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.Is(err, os.ErrDeadlineExceeded) {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
+}
+
+func trimJSErrorDetail(raw string) string {
+	s := strings.TrimSpace(raw)
+	if idx := strings.IndexAny(s, "\r\n"); idx >= 0 {
+		s = strings.TrimSpace(s[:idx])
+	}
+	if idx := strings.Index(s, " at "); idx > 0 {
+		s = strings.TrimSpace(s[:idx])
+	}
+	const maxLen = 240
+	runes := []rune(s)
+	if len(runes) > maxLen {
+		return string(runes[:maxLen-1]) + "…"
+	}
+	return s
 }
 
 func clampWaitMS(ms int) int {

@@ -1,4 +1,5 @@
-.PHONY: dev down generate assets lint test build migrate-diff docker-build screenshots
+.PHONY: help dev down generate assets lint test build migrate-diff docker-build screenshots
+.DEFAULT_GOAL := help
 
 export DEV_UID := $(shell id -u)
 export DEV_GID := $(shell id -g)
@@ -8,6 +9,9 @@ DEV_RUN := $(DC) run --rm dev
 
 GEN_CMD := if [ -f ent/generate.go ]; then go generate ./ent; fi && templ generate
 ASSETS_CMD := tailwindcss -i assets/styles/site.css -o static/site.css --minify
+
+help:
+	@echo "Targets: dev, down, generate, assets, lint, test, build, migrate-diff NAME=<slug>, docker-build, screenshots"
 
 dev:
 	$(DC) up --build

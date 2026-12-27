@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -181,7 +182,7 @@ func (f *FlareSolverrClient) FetchHTMLWithWait(ctx context.Context, targetURL st
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("call flaresolverr: %w", err)
+		return nil, sanitizeProxyError("flaresolverr", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -223,7 +224,7 @@ func (f *FlareSolverrClient) Test(ctx context.Context) error {
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("connect to flaresolverr: %w", RedactURLError(err))
+		return sanitizeProxyError("connect to flaresolverr", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -245,6 +246,22 @@ func IsCloudflareChallenge(statusCode int, hdr http.Header, body []byte) bool {
 
 	lower := strings.ToLower(string(body[:min(len(body), 4096)]))
 	return strings.Contains(lower, "just a moment") || strings.Contains(lower, "cf-browser-verification") || strings.Contains(lower, "challenges.cloudflare.com")
+}
+
+// sanitizeProxyError wraps transport errors for internal proxy services (FlareSolverr, Headless Browser CDP)
+// without leaking internal Docker/LAN URLs, hosts, or IP:port addresses while preserving sentinel unwrapping.
+func sanitizeProxyError(label string, err error) error {
+	if err == nil {
+		return nil
+	}
+	inner := err
+	if uErr, ok := errors.AsType[*url.Error](inner); ok && uErr.Err != nil {
+		inner = uErr.Err
+	}
+	if opErr, ok := errors.AsType[*net.OpError](inner); ok && opErr.Err != nil {
+		return fmt.Errorf("%s: %s: %w", label, opErr.Op, opErr.Err)
+	}
+	return fmt.Errorf("%s: %w", label, inner)
 }
 
 // RedactURLError strips sensitive query parameters (apikey, token, password) from *url.Error
