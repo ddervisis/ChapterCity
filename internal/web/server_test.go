@@ -225,8 +225,8 @@ func TestThemeCookieZeroFOUCAndUniqueNavBadges(t *testing.T) {
 		t.Fatalf("GET / = %d, want 200", getRec.Code)
 	}
 	body := getRec.Body.String()
-	if !strings.Contains(body, `data-theme="dark"`) {
-		t.Fatal(`expected data-theme="dark" on <html>`)
+	if !strings.Contains(body, `id="theme-state" hidden data-theme="dark"`) {
+		t.Fatal(`expected hidden #theme-state marker with data-theme="dark" in rendered HTML`)
 	}
 	if !strings.Contains(getRec.Header().Get("Vary"), "HX-Request") {
 		t.Fatalf("Vary = %q, want HX-Request", getRec.Header().Get("Vary"))
@@ -239,7 +239,37 @@ func TestThemeCookieZeroFOUCAndUniqueNavBadges(t *testing.T) {
 	if strings.Contains(body, `class="chip tabular-nums"`) {
 		t.Fatal("zero-count nav badges must not render empty chip pills")
 	}
+	assertHTMXThemeSwitchNoReload(t, srv)
 	assertDarkThemeStylesheet(t, srv)
+}
+
+func assertHTMXThemeSwitchNoReload(t *testing.T, srv *web.Server) {
+	t.Helper()
+
+	form := url.Values{"theme": {"light"}, testFormReturnTo: {"/settings/indexers"}}
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/preferences/theme", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.Header.Set("HX-Request", "true")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("HTMX POST /preferences/theme = %d, want 200", rec.Code)
+	}
+	if rec.Header().Get("HX-Refresh") != "" {
+		t.Fatal("HTMX theme switch must not emit HX-Refresh full-page reload")
+	}
+	body := rec.Body.String()
+	for _, needle := range []string{
+		`id="theme-state" hidden data-theme="light" hx-swap-oob="outerHTML"`,
+		`id="theme-switcher-desktop"`,
+		`id="theme-switcher-mobile"`,
+	} {
+		if !strings.Contains(body, needle) {
+			t.Fatalf("HTMX theme switch response missing %q", needle)
+		}
+	}
 }
 
 func assertDarkThemeStylesheet(t *testing.T, srv *web.Server) {
@@ -276,8 +306,8 @@ func assertDarkAutoThemeParity(t *testing.T) {
 	}
 	src := string(raw)
 
-	darkTokens := extractBraceBlock(t, src, `:root:where([data-theme="dark"], [data-theme="dark"] *)`)
-	autoTokens := extractBraceBlock(t, src, `:root:where(:root:not([data-theme]), :root:not([data-theme]) *)`)
+	darkTokens := extractBraceBlock(t, src, `:root:has(#theme-state[data-theme="dark"])`)
+	autoTokens := extractBraceBlock(t, src, `:root:has(#theme-state[data-theme="auto"])`)
 	if normalizeCSSForParity(darkTokens) != normalizeCSSForParity(autoTokens) {
 		t.Fatalf("Dark and Auto token blocks in assets/styles/base.css drifted:\nDark: %s\nAuto: %s", darkTokens, autoTokens)
 	}
@@ -288,7 +318,7 @@ func assertDarkAutoThemeParity(t *testing.T) {
 		t.Fatal("@layer utilities missing @media (prefers-color-scheme: dark) block")
 	}
 	darkUtils := utilBlock[:mediaStart]
-	autoUtils := strings.ReplaceAll(extractBraceBlock(t, utilBlock[mediaStart:], "@media (prefers-color-scheme: dark)"), ":root:not([data-theme])", `[data-theme="dark"]`)
+	autoUtils := strings.ReplaceAll(extractBraceBlock(t, utilBlock[mediaStart:], "@media (prefers-color-scheme: dark)"), `:root:has(#theme-state[data-theme="auto"])`, `:root:has(#theme-state[data-theme="dark"])`)
 	if normalizeCSSForParity(darkUtils) != normalizeCSSForParity(autoUtils) {
 		t.Fatal("Dark and Auto utility rules in assets/styles/base.css drifted")
 	}
