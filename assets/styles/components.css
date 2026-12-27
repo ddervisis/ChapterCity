@@ -1173,27 +1173,86 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: 0.3rem;
+    padding: 0.35rem;
     border: 0;
     border-radius: 0.5rem;
     background: transparent;
-    color: var(--color-muted);
+    color: var(--color-ink-soft);
     cursor: pointer;
-    transition: color 100ms ease, background-color 100ms ease, transform 80ms ease, opacity 120ms ease;
+    transition: color 120ms ease, transform 80ms ease, opacity 120ms ease;
   }
 
-  .icon-action:hover {
-    color: var(--color-ink);
-    background-color: color-mix(in srgb, var(--color-ink) 7%, transparent);
+  .icon-action:hover:not(:disabled) {
+    color: var(--color-accent);
   }
 
   .icon-action--active {
-    color: var(--color-ink-soft);
+    color: var(--color-ink);
   }
 
-  .icon-action--active:hover {
-    color: var(--color-ink);
-    background-color: color-mix(in srgb, var(--color-ink) 8%, transparent);
+  .icon-action--active:hover:not(:disabled) {
+    color: var(--color-accent);
+  }
+
+  .icon-action--test:hover:not(:disabled) {
+    color: #ca8a04;
+  }
+
+  .icon-action--enable:hover:not(:disabled) {
+    color: #16a34a;
+  }
+
+  .icon-action--danger:hover:not(:disabled) {
+    color: #e11d48;
+  }
+
+  /* Sonarr-style joined input-addon icon buttons (Browse / Proxy Test) */
+  .input-addon-group {
+    display: flex;
+    width: 100%;
+    align-items: stretch;
+  }
+
+  .input-addon-group > input {
+    border-top-right-radius: 0 !important;
+    border-bottom-right-radius: 0 !important;
+    border-right-width: 0 !important;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .input-addon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 2.625rem;
+    border: 2px solid var(--color-border);
+    border-top-right-radius: 0.75rem;
+    border-bottom-right-radius: 0.75rem;
+    background-color: var(--color-paper-deep);
+    color: var(--color-ink-soft);
+    cursor: pointer;
+    transition: color 120ms ease, background-color 120ms ease, opacity 120ms ease;
+  }
+
+  .input-addon-btn:hover:not(:disabled) {
+    color: var(--color-accent);
+  }
+
+  .input-addon-btn--test:hover:not(:disabled) {
+    color: #ca8a04;
+  }
+
+  .input-addon-btn:focus-visible {
+    outline: 2px solid var(--color-powder-deep);
+    outline-offset: 2px;
+  }
+
+  .input-addon-btn:disabled,
+  .input-addon-btn[aria-disabled="true"] {
+    opacity: 0.42;
+    cursor: not-allowed;
   }
 
   .icon-action:active {

@@ -83,13 +83,19 @@ templ ConnectionsPage(meta view.PageMeta, data view.ConnectionsPageView) {
 											}
 										</td>
 										<td class="px-3.5 py-2 text-right whitespace-nowrap">
-											<div class="inline-flex items-center justify-end gap-1.5">
-												<form method="post" action={ templ.SafeURL("/settings/connections/" + cn.ID + "/test") } hx-post={ "/settings/connections/" + cn.ID + "/test" } hx-swap="none" class="inline-block">
-													<button type="submit" class="cap min-h-8 bg-paper-soft px-2.5 text-[11px] text-ink hover:bg-powder-soft">Test</button>
+											<div class="inline-flex items-center justify-end gap-0.5">
+												<form method="post" action={ templ.SafeURL("/settings/connections/" + cn.ID + "/test") } hx-post={ "/settings/connections/" + cn.ID + "/test" } hx-swap="none" class="inline-flex">
+													<button type="submit" class="icon-action icon-action--test" title={ "Test " + cn.Name } aria-label={ "Test " + cn.Name }>
+														<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bolt"></use></svg>
+													</button>
 												</form>
-												<button type="button" popovertarget={ "edit-conn-" + cn.ID } class="cap min-h-8 bg-paper-soft px-2.5 text-[11px] text-ink hover:bg-butter-soft">Edit</button>
-												<form method="post" action={ templ.SafeURL("/settings/connections/" + cn.ID + "/delete") } class="inline-block">
-													<button type="submit" class="cap min-h-8 bg-candy-soft px-2.5 text-[11px] text-danger">Delete</button>
+												<button type="button" popovertarget={ "edit-conn-" + cn.ID } class="icon-action" title={ "Edit " + cn.Name } aria-label={ "Edit " + cn.Name }>
+													<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#edit"></use></svg>
+												</button>
+												<form method="post" action={ templ.SafeURL("/settings/connections/" + cn.ID + "/delete") } class="inline-flex">
+													<button type="submit" class="icon-action icon-action--danger" title={ "Delete " + cn.Name } aria-label={ "Delete " + cn.Name }>
+														<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#trash"></use></svg>
+													</button>
 												</form>
 											</div>
 										</td>

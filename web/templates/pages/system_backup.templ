@@ -67,11 +67,17 @@ templ SystemBackupPage(meta view.PageMeta, data view.SystemBackupPageView) {
 											@components.RelativeTime(b.CreatedAt)
 										</td>
 										<td class="px-3.5 py-2 text-right whitespace-nowrap">
-											<div class="inline-flex items-center justify-end gap-1.5">
-												<a href={ templ.SafeURL("/system/backup/" + b.Name + "/download") } class="cap min-h-8 bg-paper-soft px-2.5 text-[11px] text-ink no-underline hover:bg-powder-soft">Download</a>
-												<button type="button" popovertarget={ backupRestoreDialogID(i) } class="cap min-h-8 bg-butter-soft px-2.5 text-[11px] text-ink">Restore</button>
-												<form method="post" action={ templ.SafeURL("/system/backup/" + b.Name + "/delete") } class="inline-block">
-													<button type="submit" class="cap min-h-8 bg-candy-soft px-2.5 text-[11px] text-danger">Delete</button>
+											<div class="inline-flex items-center justify-end gap-0.5">
+												<a href={ templ.SafeURL("/system/backup/" + b.Name + "/download") } class="icon-action" title={ "Download " + b.Name } aria-label={ "Download " + b.Name }>
+													<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#download"></use></svg>
+												</a>
+												<button type="button" popovertarget={ backupRestoreDialogID(i) } class="icon-action icon-action--enable" title={ "Restore " + b.Name } aria-label={ "Restore " + b.Name }>
+													<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#refresh"></use></svg>
+												</button>
+												<form method="post" action={ templ.SafeURL("/system/backup/" + b.Name + "/delete") } class="inline-flex">
+													<button type="submit" class="icon-action icon-action--danger" title={ "Delete " + b.Name } aria-label={ "Delete " + b.Name }>
+														<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#trash"></use></svg>
+													</button>
 												</form>
 											</div>
 										</td>

@@ -52,7 +52,7 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 						<div class="mt-3 flex flex-col gap-3">
 							<div class="flex flex-col gap-1.5">
 								<label class="font-display text-xs font-extrabold text-ink uppercase" for="flaresolverr-url">FlareSolverr URL (Optional)</label>
-								<div class="flex items-center gap-2">
+								<div class="input-addon-group">
 									<input
 										id="flaresolverr-url"
 										form="indexers-global-form"
@@ -68,7 +68,7 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 							</div>
 							<div class="flex flex-col gap-1.5">
 								<label class="font-display text-xs font-extrabold text-ink uppercase" for="browser-cdp-url">Headless Browser URL (Optional)</label>
-								<div class="flex items-center gap-2">
+								<div class="input-addon-group">
 									<input
 										id="browser-cdp-url"
 										form="indexers-global-form"
@@ -92,7 +92,7 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 							<label class="font-display text-xs font-extrabold text-ink uppercase" for="source-manifest-url">
 								Source Manifest URL or Local Path (Optional)
 							</label>
-							<div class="flex items-center gap-2">
+							<div class="input-addon-group">
 								<input
 									id="source-manifest-url"
 									form="indexers-global-form"
@@ -102,16 +102,19 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 									placeholder="https://definitions.example/manifest.json or /scanlators/manifest.json"
 									class="h-10 min-w-0 flex-1 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"
 								/>
-								<input
+								<button
 									type="button"
-									value="Browse"
 									popovertarget="fs-browser-dialog"
 									hx-get="/settings/fs-browse?target=source-manifest-url"
 									hx-include="#source-manifest-url"
 									hx-target="#fs-browser-body"
 									hx-swap="innerHTML"
-									class="cap min-h-10 shrink-0 cursor-pointer bg-paper-soft px-3.5 text-xs text-ink hover:bg-powder-soft"
-								/>
+									class="input-addon-btn"
+									title="Browse filesystem"
+									aria-label="Browse filesystem for source manifest"
+								>
+									<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#folder"></use></svg>
+								</button>
 							</div>
 							<p class="text-[11px] font-semibold text-muted">
 								Web link or local file listing verified scanlator sources to download and keep up to date.
@@ -206,15 +209,19 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 											}
 										</td>
 										<td class="px-3.5 py-2 text-right whitespace-nowrap">
-											<div class="inline-flex items-center gap-1.5">
-												<form method="post" action={ templ.SafeURL("/settings/indexers/" + idx.ID + "/test") } hx-post={ "/settings/indexers/" + idx.ID + "/test" } hx-swap="none" class="inline-block">
-													<button type="submit" class="cap min-h-7 bg-paper-soft px-2.5 text-[11px] text-ink hover:bg-powder-soft">Test</button>
+											<div class="inline-flex items-center gap-0.5">
+												<form method="post" action={ templ.SafeURL("/settings/indexers/" + idx.ID + "/test") } hx-post={ "/settings/indexers/" + idx.ID + "/test" } hx-swap="none" class="inline-flex">
+													<button type="submit" class="icon-action icon-action--test" title={ "Test " + idx.Name } aria-label={ "Test " + idx.Name }>
+														<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bolt"></use></svg>
+													</button>
 												</form>
-												<button type="button" popovertarget={ "edit-indexer-" + idx.ID } class="cap min-h-7 bg-paper-soft px-2.5 text-[11px] text-ink hover:bg-butter-soft">
-													Edit
+												<button type="button" popovertarget={ "edit-indexer-" + idx.ID } class="icon-action" title={ "Edit " + idx.Name } aria-label={ "Edit " + idx.Name }>
+													<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#edit"></use></svg>
 												</button>
-												<form method="post" action={ templ.SafeURL("/settings/indexers/" + idx.ID + "/delete") } class="inline-block">
-													<button type="submit" class="cap min-h-7 bg-candy-soft px-2.5 text-[11px] text-danger">Delete</button>
+												<form method="post" action={ templ.SafeURL("/settings/indexers/" + idx.ID + "/delete") } class="inline-flex">
+													<button type="submit" class="icon-action icon-action--danger" title={ "Delete " + idx.Name } aria-label={ "Delete " + idx.Name }>
+														<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#trash"></use></svg>
+													</button>
 												</form>
 											</div>
 										</td>
@@ -255,11 +262,62 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 				} else {
 					<div class="mt-4 grid gap-3 md:grid-cols-2 lg:grid-cols-3">
 						for _, def := range data.Definitions {
-							<article class="flex flex-col justify-between gap-3 rounded-2xl border-2 border-ink bg-paper p-4">
+							<article class="flex flex-col justify-between gap-2.5 rounded-2xl border-2 border-ink bg-paper p-4">
 								<div>
 									<div class="flex items-start justify-between gap-2">
-										<h3 class="font-display text-base font-black text-ink">{ def.Name }</h3>
-										<span class={ defTierBadgeClass(def.Tier) }>{ def.Tier }</span>
+										<div class="flex min-w-0 flex-wrap items-center gap-1.5">
+											<h3 class="font-display text-base font-black text-ink">{ def.Name }</h3>
+											<span class={ defTierBadgeClass(def.Tier) }>{ def.Tier }</span>
+										</div>
+										<div class="inline-flex shrink-0 items-center gap-0.5">
+											if !def.HasIndexer {
+												<form method="post" action="/settings/indexers" class="inline-flex">
+													<input type="hidden" name="name" value={ def.Name }/>
+													<input type="hidden" name="kind" value="direct_yaml"/>
+													<input type="hidden" name="definition_id" value={ def.ID }/>
+													<input type="hidden" name="priority" value="25"/>
+													<input type="hidden" name="rate_limit_rpm" value="30"/>
+													<input type="hidden" name="enabled" value="true"/>
+													<input type="hidden" name="enable_rss" value="true"/>
+													<input type="hidden" name="enable_interactive_search" value="true"/>
+													<input type="hidden" name="enable_auto_search" value="true"/>
+													if def.UseFlareSolverr {
+														<input type="hidden" name="use_flaresolverr" value="true"/>
+													}
+													<button type="submit" class="icon-action icon-action--enable" title={ "Enable " + def.Name + " as Indexer" } aria-label={ "Enable " + def.Name + " as Indexer" }>
+														<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#power"></use></svg>
+													</button>
+												</form>
+											}
+											<button
+												type="button"
+												popovertarget={ "test-yaml-" + def.ID }
+												hx-get={ "/settings/indexers/definitions/" + def.ID + "/test/reset" }
+												hx-target={ "#test-yaml-body-" + def.ID }
+												hx-swap="innerHTML"
+												class="icon-action icon-action--test"
+												title={ "Test Scraper — " + def.Name }
+												aria-label={ "Test Scraper — " + def.Name }
+											>
+												<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bolt"></use></svg>
+											</button>
+											<button
+												type="button"
+												popovertarget={ "edit-yaml-" + def.ID }
+												class="icon-action"
+												title={ "Edit YAML — " + def.Name }
+												aria-label={ "Edit YAML — " + def.Name }
+											>
+												<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#edit"></use></svg>
+											</button>
+											if def.Tier == "custom" {
+												<form method="post" action={ templ.SafeURL("/settings/indexers/definitions/" + def.ID + "/delete") } class="inline-flex">
+													<button type="submit" class="icon-action icon-action--danger" title={ "Revert custom override — " + def.Name } aria-label={ "Revert custom override — " + def.Name }>
+														<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#trash"></use></svg>
+													</button>
+												</form>
+											}
+										</div>
 									</div>
 									<p class="mt-1 font-mono text-[11px] font-semibold break-all text-muted">
 										<span>{ def.ID }</span>
@@ -272,52 +330,13 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 											}
 										}
 									</p>
-									<div class="mt-2 flex flex-wrap gap-1.5 text-[11px]">
+									<div class="mt-2.5 flex flex-wrap gap-1.5 text-[11px]">
 										<span class="chip">preset: { def.Preset }</span>
 										<span class="chip uppercase">{ def.Language }</span>
 										<span class="chip tabular-nums">{ fmt.Sprintf("%dms", def.RateLimitMS) }</span>
 									</div>
 								</div>
-								<div class="flex flex-wrap items-center gap-1.5 border-t border-line pt-3">
-									if !def.HasIndexer {
-									<form method="post" action="/settings/indexers" class="inline-block">
-										<input type="hidden" name="name" value={ def.Name }/>
-										<input type="hidden" name="kind" value="direct_yaml"/>
-										<input type="hidden" name="definition_id" value={ def.ID }/>
-										<input type="hidden" name="priority" value="25"/>
-										<input type="hidden" name="rate_limit_rpm" value="30"/>
-										<input type="hidden" name="enabled" value="true"/>
-										<input type="hidden" name="enable_rss" value="true"/>
-										<input type="hidden" name="enable_interactive_search" value="true"/>
-										<input type="hidden" name="enable_auto_search" value="true"/>
-										if def.UseFlareSolverr {
-											<input type="hidden" name="use_flaresolverr" value="true"/>
-										}
-										<button type="submit" class="cap min-h-8 bg-leaf px-3 text-[11px] text-ink">
-											Enable as Indexer
-										</button>
-									</form>
-								}
-								<button type="button" popovertarget={ "edit-yaml-" + def.ID } class="cap min-h-8 bg-paper-soft px-3 text-[11px] text-ink hover:bg-powder-soft">
-									Edit YAML
-								</button>
-								<button
-									type="button"
-									popovertarget={ "test-yaml-" + def.ID }
-									hx-get={ "/settings/indexers/definitions/" + def.ID + "/test/reset" }
-									hx-target={ "#test-yaml-body-" + def.ID }
-									hx-swap="innerHTML"
-									class="cap min-h-8 bg-butter-soft px-3 text-[11px] text-ink"
-								>
-									Test Scraper
-								</button>
-								if def.Tier == "custom" {
-									<form method="post" action={ templ.SafeURL("/settings/indexers/definitions/" + def.ID + "/delete") } class="inline-block">
-										<button type="submit" class="cap min-h-8 bg-candy-soft px-2.5 text-[11px] text-danger">Revert</button>
-									</form>
-								}
-							</div>
-						</article>
+							</article>
 						<div id={ "edit-yaml-" + def.ID } popover="auto" class="site-dialog surface w-[min(42rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg" role="dialog" aria-label={ "Edit YAML — " + def.Name }>
 							<h3 class="border-b-2 border-line pb-3 font-display text-lg font-black text-ink">Edit YAML Override — { def.ID }</h3>
 							<form method="post" action="/settings/indexers/definitions" class="mt-4 flex flex-col gap-4">
@@ -836,8 +855,8 @@ func apiKeyPlaceholder(hasKey bool) string {
 	return "Optional API key"
 }
 
-// ProxyTestButton renders an inline Test button for FlareSolverr or Headless Browser (CDP),
-// disabled whenever the textbox does not hold a valid http(s) URL.
+// ProxyTestButton renders a joined Sonarr-style input-addon lightning Test button for FlareSolverr
+// or Headless Browser (CDP), disabled whenever the textbox does not hold a valid http(s) URL.
 templ ProxyTestButton(id, postURL, includeSel string, enabled, oob bool) {
 	if enabled {
 		<button
@@ -849,9 +868,11 @@ templ ProxyTestButton(id, postURL, includeSel string, enabled, oob bool) {
 			if oob {
 				hx-swap-oob="outerHTML"
 			}
-			class="cap min-h-10 shrink-0 bg-paper-soft px-3.5 text-xs text-ink hover:bg-powder-soft"
+			class="input-addon-btn input-addon-btn--test"
+			title="Test connection"
+			aria-label="Test proxy connection"
 		>
-			Test
+			<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bolt"></use></svg>
 		</button>
 	} else {
 		<button
@@ -862,9 +883,11 @@ templ ProxyTestButton(id, postURL, includeSel string, enabled, oob bool) {
 			if oob {
 				hx-swap-oob="outerHTML"
 			}
-			class="cap min-h-10 shrink-0 cursor-not-allowed bg-paper-deep px-3.5 text-xs text-muted opacity-70"
+			class="input-addon-btn input-addon-btn--test"
+			title="Enter a valid http(s) URL to test"
+			aria-label="Test proxy connection"
 		>
-			Test
+			<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bolt"></use></svg>
 		</button>
 	}
 }
