@@ -1622,10 +1622,7 @@
     color: #15803d;
   }
 
-  .toolbar-action--danger {
-    color: var(--color-danger);
-  }
-
+  .toolbar-action--danger:hover:not(:disabled),
   .toolbar-action--danger:hover:not(:disabled) > svg {
     color: #e11d48;
   }

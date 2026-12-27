@@ -290,7 +290,9 @@
   }
 
   :root:has(#theme-state[data-theme="dark"]) .icon-action--danger:hover:not(:disabled),
-  :root:has(#theme-state[data-theme="dark"]) .icon-action--power-on:hover:not(:disabled) {
+  :root:has(#theme-state[data-theme="dark"]) .icon-action--power-on:hover:not(:disabled),
+  :root:has(#theme-state[data-theme="dark"]) .toolbar-action--danger:hover:not(:disabled),
+  :root:has(#theme-state[data-theme="dark"]) .toolbar-action--danger:hover:not(:disabled) > svg {
     color: #fb7185;
   }
 
@@ -451,7 +453,9 @@
     }
 
     :root:has(#theme-state[data-theme="auto"]) .icon-action--danger:hover:not(:disabled),
-    :root:has(#theme-state[data-theme="auto"]) .icon-action--power-on:hover:not(:disabled) {
+    :root:has(#theme-state[data-theme="auto"]) .icon-action--power-on:hover:not(:disabled),
+    :root:has(#theme-state[data-theme="auto"]) .toolbar-action--danger:hover:not(:disabled),
+    :root:has(#theme-state[data-theme="auto"]) .toolbar-action--danger:hover:not(:disabled) > svg {
       color: #fb7185;
     }
 
