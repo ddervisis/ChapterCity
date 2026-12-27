@@ -117,7 +117,7 @@ func handleSeriesIndex(authSvc AuthService, libSvc LibraryService) echo.HandlerF
 	}
 }
 
-func handleAddSeriesGet(authSvc AuthService, libSvc LibraryService) echo.HandlerFunc {
+func handleAddSeriesGet(authSvc AuthService, libSvc LibraryService, coverProxy *coverPreviewCache) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		SetVaryHTMX(c)
 		ctx := c.Request().Context()
@@ -158,7 +158,7 @@ func handleAddSeriesGet(authSvc AuthService, libSvc LibraryService) echo.Handler
 			if sErr != nil {
 				data.SearchError = "Metadata lookup failed: " + sErr.Error()
 			} else {
-				data.Results = mapSearchHitsToView(hits)
+				data.Results = mapSearchHitsToView(hits, coverProxy)
 			}
 		}
 
@@ -412,7 +412,7 @@ func findChapterRowView(groups []view.VolumeGroupView, chapterID string) (view.C
 	return view.ChapterRowView{}, false
 }
 
-func mapSearchHitsToView(hits []library.ExternalSearchHit) []view.SearchResultView {
+func mapSearchHitsToView(hits []library.ExternalSearchHit, coverProxy *coverPreviewCache) []view.SearchResultView {
 	out := make([]view.SearchResultView, 0, len(hits))
 	for _, h := range hits {
 		r := h.Result
@@ -439,6 +439,11 @@ func mapSearchHitsToView(hits []library.ExternalSearchHit) []view.SearchResultVi
 
 		candidates := uniqueNonEmpty(append([]string{r.TitleEnglish, r.TitleRomaji, r.TitleNative}, r.Synonyms...))
 
+		coverURL := r.CoverURL
+		if coverProxy != nil {
+			coverURL = coverProxy.register(r.CoverURL)
+		}
+
 		out = append(out, view.SearchResultView{
 			AniListID:       alStr,
 			MangaDexID:      r.MangaDexID,
@@ -451,7 +456,7 @@ func mapSearchHitsToView(hits []library.ExternalSearchHit) []view.SearchResultVi
 			StartDate:       r.StartDate,
 			StartYear:       yearStr,
 			IsAdult:         r.IsAdult,
-			CoverURL:        r.CoverURL,
+			CoverURL:        coverURL,
 			Description:     r.DescriptionHTML,
 			Genres:          r.Genres,
 			Authors:         r.Authors,
