@@ -13,7 +13,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -421,28 +420,14 @@ type candidateNumbers struct {
 
 func parseCandidateNumbers(cand discoveredArchive) candidateNumbers {
 	parsed := domain.ParseReleaseTitle(path.Base(cand.relPath))
-	out := candidateNumbers{
-		kind:    parsed.ChapterKind,
-		volNum:  parsed.VolumeStart,
-		chStart: parsed.ChapterStart,
-		chEnd:   parsed.ChapterEnd,
-		isVol:   parsed.IsVolumePack,
+	resolved := media.ResolveArchiveNumbers(parsed, cand.info.ComicInfo)
+	return candidateNumbers{
+		kind:    resolved.ChapterKind,
+		volNum:  resolved.VolumeStart,
+		chStart: resolved.ChapterStart,
+		chEnd:   resolved.ChapterEnd,
+		isVol:   resolved.IsVolumePack,
 	}
-	if cand.info.ComicInfo == nil {
-		return out
-	}
-
-	ci := cand.info.ComicInfo
-	if v, err := strconv.ParseFloat(strings.TrimSpace(ci.Volume), 64); err == nil && v >= 0 {
-		out.volNum = &v
-	}
-	if ch, err := strconv.ParseFloat(strings.TrimSpace(ci.Number), 64); err == nil {
-		out.chStart = &ch
-		out.chEnd = &ch
-		out.isVol = false
-	}
-
-	return out
 }
 
 func (s *Service) resolveExplicitTarget(ctx context.Context, seriesID uuid.UUID, volID, chID *uuid.UUID, isManual bool) (resolvedTarget, bool, error) {

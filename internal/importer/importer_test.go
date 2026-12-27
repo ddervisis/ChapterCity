@@ -314,3 +314,55 @@ func TestImportRejectsZeroPageCBZ(t *testing.T) {
 		t.Fatalf("expected 0-page CBZ rejected as PendingManual with 0 imported, got %+v, err=%v", res, err)
 	}
 }
+
+func TestImportVolumeCBZWithComicInfoNumber(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	f := newImporterFixture(t)
+	pngBytes := makeTestPNG(t)
+
+	// Add a second chapter under Volume 1 so we prove the volume pack links ALL volume chapters,
+	// not just single Chapter 1 (which ComicInfo <Number>1</Number> previously caused).
+	ch1, err := f.store.ReadClient().Chapter.Get(ctx, f.ch1ID)
+	if err != nil || ch1.VolumeID == nil {
+		t.Fatalf("load ch1: %v", err)
+	}
+	if _, err := f.store.WriteClient().Chapter.Create().
+		SetSeriesID(f.seriesID).SetVolumeID(*ch1.VolumeID).
+		SetChapterKind(chapter.ChapterKindMain).SetNumberNumeric(2).SetNumberDisplay("2").
+		SetTitle("Second Bell").Save(ctx); err != nil {
+		t.Fatalf("create ch2: %v", err)
+	}
+
+	// Volume CBZ whose embedded ComicInfo.xml puts the volume number in <Number>1</Number>.
+	if err := media.PackageCBZ(f.dlRoot, "Starlight Almanac - Vol. 01.cbz", []media.PageInput{{Extension: testExtPNG, Data: pngBytes}}, media.PackageOptions{
+		ComicInfo: &media.ComicInfo{Series: testSeriesTitle, Number: "1"},
+	}); err != nil {
+		t.Fatalf("PackageCBZ vol1: %v", err)
+	}
+
+	td, err := f.store.WriteClient().TrackedDownload.Create().
+		SetDownloadClientID(f.clientID).SetExternalID("vol-num-1").SetSeriesID(f.seriesID).
+		SetReleaseTitle("Starlight Almanac - Vol. 01").SetProtocol(trackeddownload.ProtocolTorrent).
+		SetQualityTier(trackeddownload.QualityTierScanlatorVolume).
+		SetOutputPath(filepath.Join(f.dlDir, "Starlight Almanac - Vol. 01.cbz")).SetState(trackeddownload.StateCompleted).Save(ctx)
+	if err != nil {
+		t.Fatalf("create volume tracked: %v", err)
+	}
+
+	res, err := f.impSvc.ImportTrackedDownload(ctx, td.ID, nil)
+	if err != nil || res.ImportedFiles != 1 {
+		t.Fatalf("ImportTrackedDownload(vol with ComicInfo Number) = %+v, err=%v", res, err)
+	}
+
+	chs, err := f.store.ReadClient().Chapter.Query().Where(chapter.SeriesIDEQ(f.seriesID)).WithMediaFile().All(ctx)
+	if err != nil || len(chs) < 2 {
+		t.Fatalf("query chapters = %d, err=%v", len(chs), err)
+	}
+	for _, ch := range chs {
+		if ch.Edges.MediaFile == nil || !ch.Edges.MediaFile.IsVolumePack {
+			t.Fatalf("expected Ch. %s owned via volume pack, got %+v", ch.NumberDisplay, ch.Edges.MediaFile)
+		}
+	}
+}

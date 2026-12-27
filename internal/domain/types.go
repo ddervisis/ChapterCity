@@ -170,6 +170,20 @@ func (q QualityTier) IsVolumeTier() bool {
 		q == QualityTierRawVolume
 }
 
+// ToVolumeTier promotes a single-chapter QualityTier to its corresponding collected-volume tier.
+func (q QualityTier) ToVolumeTier() QualityTier {
+	switch q {
+	case QualityTierOfficialDigitalChapter, QualityTierOfficialDigitalVolume:
+		return QualityTierOfficialDigitalVolume
+	case QualityTierDirectWebChapter, QualityTierScanlatorVolume:
+		return QualityTierScanlatorVolume
+	case QualityTierRawChapter, QualityTierRawVolume:
+		return QualityTierRawVolume
+	default:
+		return q
+	}
+}
+
 // Label returns a human-readable display name for a QualityTier.
 func (q QualityTier) Label() string {
 	switch q {

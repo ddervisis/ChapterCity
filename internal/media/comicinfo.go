@@ -5,10 +5,16 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
+
+	"github.com/ddervisis/ChapterCity/internal/domain"
 )
 
-const maxComicInfoBytes = 1 << 20 // 1 MiB cap for ComicInfo.xml parsing.
+const (
+	maxComicInfoBytes  = 1 << 20 // 1 MiB cap for ComicInfo.xml parsing.
+	maxPlausibleVolNum = 1900    // ComicVine-style <Volume> tags often store publication year (e.g. 2018).
+)
 
 // ComicInfo represents standard Anansi/Komga/Kavita ComicInfo.xml metadata embedded inside CBZ/CBR archives.
 type ComicInfo struct {
@@ -16,6 +22,7 @@ type ComicInfo struct {
 	Series          string   `xml:"Series,omitempty"`
 	Number          string   `xml:"Number,omitempty"`
 	Volume          string   `xml:"Volume,omitempty"`
+	Format          string   `xml:"Format,omitempty"`
 	Title           string   `xml:"Title,omitempty"`
 	Summary         string   `xml:"Summary,omitempty"`
 	Writer          string   `xml:"Writer,omitempty"`
@@ -28,6 +35,143 @@ type ComicInfo struct {
 	Web             string   `xml:"Web,omitempty"`
 	ScanInformation string   `xml:"ScanInformation,omitempty"`
 	Manga           string   `xml:"Manga,omitempty"` // "YesAndRightToLeft", "Yes", or "No"
+}
+
+// IsVolumeFormat reports whether ComicInfo.Format denotes a collected volume/tankobon/TPB edition.
+func (ci *ComicInfo) IsVolumeFormat() bool {
+	if ci == nil {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(ci.Format)) {
+	case "volume", "vol", "tpb", "trade paperback", "graphic novel",
+		"collected edition", "omnibus", "tankobon", "tankōbon",
+		"hardcover", "hc", "softcover", "sc", "box set", "boxset",
+		"anthology", "deluxe edition":
+		return true
+	default:
+		return false
+	}
+}
+
+// ResolvedArchiveNumbers captures the canonical volume/chapter classification obtained by
+// combining filename release parsing with optional embedded ComicInfo.xml metadata.
+type ResolvedArchiveNumbers struct {
+	ChapterKind   domain.ChapterKind
+	VolumeStart   *float64
+	VolumeEnd     *float64
+	ChapterStart  *float64
+	ChapterEnd    *float64
+	IsVolumePack  bool
+	FromComicInfo bool
+}
+
+// ResolveArchiveNumbers merges filename-parsed release numbers with optional ComicInfo.xml metadata.
+// When the filename explicitly identifies a volume pack (e.g. "Vol. 03.cbz" with no chapter marker)
+// or ComicInfo.Format identifies a collected volume (e.g. "Trade Paperback", "Volume", "Tankobon"),
+// ComicInfo.Number is treated as a volume sort index rather than demoting the archive to a single chapter.
+func ResolveArchiveNumbers(parsed domain.ParsedRelease, ci *ComicInfo) ResolvedArchiveNumbers {
+	out := ResolvedArchiveNumbers{
+		ChapterKind:  parsed.ChapterKind,
+		VolumeStart:  parsed.VolumeStart,
+		VolumeEnd:    parsed.VolumeEnd,
+		ChapterStart: parsed.ChapterStart,
+		ChapterEnd:   parsed.ChapterEnd,
+		IsVolumePack: parsed.IsVolumePack,
+	}
+	if ci == nil {
+		return out
+	}
+
+	ciVol, hasCIVol := parseComicInfoVolume(ci.Volume)
+	ciNum, hasCINum := parseComicInfoNumber(ci.Number)
+
+	if parsed.IsVolumePack || ci.IsVolumeFormat() {
+		resolveExplicitVolumeArchive(&out, parsed, ciVol, hasCIVol, ciNum, hasCINum)
+		return out
+	}
+
+	if hasCIVol {
+		v := ciVol
+		out.VolumeStart = &v
+		out.VolumeEnd = &v
+		out.FromComicInfo = true
+	}
+	if hasCINum {
+		ch := ciNum
+		out.ChapterKind = domain.ChapterKindMain
+		out.ChapterStart = &ch
+		out.ChapterEnd = &ch
+		out.IsVolumePack = false
+		out.FromComicInfo = true
+	} else if out.VolumeStart != nil && out.ChapterStart == nil {
+		out.IsVolumePack = true
+	}
+
+	return out
+}
+
+func resolveExplicitVolumeArchive(
+	out *ResolvedArchiveNumbers,
+	parsed domain.ParsedRelease,
+	ciVol float64,
+	hasCIVol bool,
+	ciNum float64,
+	hasCINum bool,
+) {
+	out.IsVolumePack = true
+	out.ChapterStart = nil
+	out.ChapterEnd = nil
+
+	if parsed.IsVolumePack && parsed.VolumeStart != nil {
+		isMultiVol := parsed.VolumeEnd != nil && *parsed.VolumeEnd > *parsed.VolumeStart
+		if !isMultiVol && hasCIVol && !hasCINum {
+			v := ciVol
+			out.VolumeStart = &v
+			out.VolumeEnd = &v
+			out.FromComicInfo = true
+			return
+		}
+		if (hasCIVol && ciVol == *parsed.VolumeStart) || (hasCINum && ciNum == *parsed.VolumeStart) {
+			out.FromComicInfo = true
+		}
+		return
+	}
+
+	// Volume identified via ComicInfo.Format (or filename without a volume number).
+	if v, ok := pickComicInfoVolumeNumber(ciVol, hasCIVol, ciNum, hasCINum); ok {
+		out.VolumeStart = &v
+		out.VolumeEnd = &v
+		out.FromComicInfo = true
+	}
+}
+
+func pickComicInfoVolumeNumber(ciVol float64, hasCIVol bool, ciNum float64, hasCINum bool) (float64, bool) {
+	if hasCIVol && (!hasCINum || ciVol == ciNum) {
+		return ciVol, true
+	}
+	if hasCINum {
+		return ciNum, true
+	}
+	if hasCIVol {
+		return ciVol, true
+	}
+	return 0, false
+}
+
+func parseComicInfoVolume(raw string) (float64, bool) {
+	v, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+	if err != nil || v < 0 || v >= maxPlausibleVolNum {
+		return 0, false
+	}
+	return v, true
+}
+
+func parseComicInfoNumber(raw string) (float64, bool) {
+	v, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+	if err != nil || v < 0 {
+		return 0, false
+	}
+	return v, true
 }
 
 // MarshalComicInfo serializes ci as UTF-8 XML with an XML header.
@@ -72,6 +216,7 @@ func UnmarshalComicInfoLimited(r io.Reader, maxBytes int64) (*ComicInfo, int64, 
 	ci.Series = strings.TrimSpace(ci.Series)
 	ci.Number = strings.TrimSpace(ci.Number)
 	ci.Volume = strings.TrimSpace(ci.Volume)
+	ci.Format = strings.TrimSpace(ci.Format)
 	ci.Title = strings.TrimSpace(ci.Title)
 	ci.LanguageISO = strings.TrimSpace(ci.LanguageISO)
 	ci.ScanInformation = strings.TrimSpace(ci.ScanInformation)
