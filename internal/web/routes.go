@@ -50,6 +50,7 @@ type ServerDeps struct {
 	Health      HealthChecker
 	Library     LibraryService
 	Covers      CoverReader
+	PublicHTTP  *http.Client
 	Tasks       TaskQueueService
 	Acquisition AcquisitionService
 	Notify      NotifyService
@@ -140,7 +141,7 @@ func NewServer(deps ServerDeps) *Server {
 	})
 	ui.GET("/media/covers/:key", handleCoverServe(covers))
 	ui.GET("/api/v1/docs", handleAPIDocsPage(authSvc, libSvc, api))
-	registerShellRoutes(ui, cfg, deps.LogLevelVar, authSvc, libSvc, tasks, acq, notifySvc, sysSvc, scraperTests, searchRuns)
+	registerShellRoutes(ui, cfg, deps.LogLevelVar, authSvc, libSvc, deps.PublicHTTP, tasks, acq, notifySvc, sysSvc, scraperTests, searchRuns)
 
 	// OpenAPI 3.0.3 JSON spec accepts either header-only X-Api-Key or an authenticated Web UI session.
 	e.GET("/api/v1/openapi.json", handleOpenAPISpec(api), openAPIAuthMiddleware(authSvc))
@@ -204,16 +205,18 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	return s.httpSrv.Shutdown(ctx)
 }
 
-func registerShellRoutes(g *echo.Group, cfg *config.Config, logLevelVar *slog.LevelVar, authSvc AuthService, libSvc LibraryService, tasks TaskQueueService, acq AcquisitionService, notifySvc NotifyService, sysSvc SystemOpsService, scraperTests *scraperTestTracker, searchRuns *interactiveSearchTracker) {
-	registerConsoleRoutes(g, authSvc, libSvc, tasks, acq, searchRuns)
+func registerShellRoutes(g *echo.Group, cfg *config.Config, logLevelVar *slog.LevelVar, authSvc AuthService, libSvc LibraryService, publicHTTP *http.Client, tasks TaskQueueService, acq AcquisitionService, notifySvc NotifyService, sysSvc SystemOpsService, scraperTests *scraperTestTracker, searchRuns *interactiveSearchTracker) {
+	registerConsoleRoutes(g, authSvc, libSvc, publicHTTP, tasks, acq, searchRuns)
 	registerSettingsRoutes(g, cfg, logLevelVar, authSvc, libSvc, acq, notifySvc, scraperTests)
 	registerSystemRoutes(g, authSvc, libSvc, tasks, sysSvc)
 }
 
-func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibraryService, tasks TaskQueueService, acq AcquisitionService, searchRuns *interactiveSearchTracker) {
+func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibraryService, publicHTTP *http.Client, tasks TaskQueueService, acq AcquisitionService, searchRuns *interactiveSearchTracker) {
 	searchCache := newInteractiveSearchCache()
+	coverProxy := newCoverPreviewCache(publicHTTP)
 	g.GET("/", handleSeriesIndex(authSvc, libSvc))
-	g.GET("/add", handleAddSeriesGet(authSvc, libSvc))
+	g.GET("/add", handleAddSeriesGet(authSvc, libSvc, coverProxy))
+	g.GET("/add/cover/:token", handleAddCoverProxy(coverProxy))
 	g.POST("/add", handleAddSeriesPost(libSvc))
 	g.GET("/add/import", handleImportExistingGet(authSvc, libSvc))
 	g.GET("/add/import/search", handleImportExistingSearch(libSvc))

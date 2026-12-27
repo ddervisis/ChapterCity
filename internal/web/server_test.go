@@ -127,6 +127,7 @@ func newTestServerWithMeta(t *testing.T, method domain.AuthMethod, healthErr err
 		Health:      stubHealth{err: healthErr},
 		Library:     libSvc,
 		Covers:      covers,
+		PublicHTTP:  &http.Client{},
 		Tasks:       taskQueue,
 		Acquisition: acqSvc,
 		Notify:      notifySvc,
@@ -533,6 +534,90 @@ func TestM1LibraryProfilesAddSeriesAndDetailFlow(t *testing.T) {
 
 	assertGETContains(t, srv, loc, "Volume 1", "Ch. 1")
 	assertGETContains(t, srv, "/?q=Harbor", "Starlight Almanac")
+}
+
+func TestAddSeriesCoverProxyRoute(t *testing.T) {
+	t.Parallel()
+
+	var pngBuf bytes.Buffer
+	img := image.NewRGBA(image.Rect(0, 0, 10, 14))
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatalf("png.Encode: %v", err)
+	}
+	pngBytes := pngBuf.Bytes()
+
+	imgSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/covers/sample.png" {
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(pngBytes)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(imgSrv.Close)
+
+	meta := &stubMetaService{
+		hits: []metadata.SearchResult{{
+			MangaDexID:     testSampleMDID,
+			TitleCanonical: "Starlight Almanac",
+			MediaType:      domain.MediaTypeManga,
+			Status:         domain.PublicationStatusReleasing,
+			CoverURL:       imgSrv.URL + "/covers/sample.png",
+			Sources:        []string{"mangadex"},
+		}},
+	}
+	srv, _, _, _ := newTestServerWithMeta(t, domain.AuthNone, nil, meta)
+
+	addRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(addRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/add?q=Starlight", nil))
+	body := addRec.Body.String()
+	if addRec.Code != http.StatusOK {
+		t.Fatalf("GET /add?q=Starlight = %d, want 200", addRec.Code)
+	}
+	if strings.Contains(body, imgSrv.URL) {
+		t.Fatalf("expected /add HTML to proxy cover URL instead of exposing %q directly", imgSrv.URL)
+	}
+
+	const marker = `src="/add/cover/`
+	_, rest, ok := strings.Cut(body, marker)
+	if !ok {
+		t.Fatalf("expected proxied cover src %q in /add HTML", marker)
+	}
+	tok, _, ok := strings.Cut(rest, `"`)
+	if !ok || tok == "" {
+		t.Fatalf("failed to parse cover proxy token from %q", rest)
+	}
+
+	// Valid token returns validated PNG with nosniff and private cache headers.
+	assertCoverProxyResponse(t, srv, "/add/cover/"+tok, pngBytes)
+
+	// Unknown token returns 404 (cannot be abused as an open proxy).
+	missRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(missRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/add/cover/nonexistent-token", nil))
+	if missRec.Code != http.StatusNotFound {
+		t.Fatalf("GET /add/cover/nonexistent-token = %d, want 404", missRec.Code)
+	}
+}
+
+func assertCoverProxyResponse(t *testing.T, srv *web.Server, path string, wantBytes []byte) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s = %d, want 200", path, rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "image/png" {
+		t.Fatalf("Content-Type = %q, want image/png", ct)
+	}
+	if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Fatalf("X-Content-Type-Options = %q, want nosniff", got)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "private, max-age=3600" {
+		t.Fatalf("Cache-Control = %q, want private, max-age=3600", got)
+	}
+	if !bytes.Equal(rec.Body.Bytes(), wantBytes) {
+		t.Fatalf("proxied PNG bytes mismatch (got %d bytes, want %d)", rec.Body.Len(), len(wantBytes))
+	}
 }
 
 func assertSettingsUpdateRoutes(t *testing.T, srv *web.Server, libSvc *library.Service, libID, rootPath, qpID string) {

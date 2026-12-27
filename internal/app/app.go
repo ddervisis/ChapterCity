@@ -269,6 +269,7 @@ func provideAppServices(ctx context.Context, injector do.Injector) {
 			Health:      do.MustInvokeAs[web.HealthChecker](i),
 			Library:     do.MustInvokeAs[web.LibraryService](i),
 			Covers:      do.MustInvokeAs[web.CoverReader](i),
+			PublicHTTP:  do.MustInvokeNamed[*http.Client](i, "http-public"),
 			Tasks:       do.MustInvokeAs[web.TaskQueueService](i),
 			Acquisition: do.MustInvokeAs[web.AcquisitionService](i),
 			Notify:      do.MustInvokeAs[web.NotifyService](i),

@@ -71,16 +71,8 @@ func newHTTPErrorHandler(logger *slog.Logger) echo.HTTPErrorHandler {
 }
 
 func classifyError(err error) (status int, code, message string) {
-	if he, ok := errors.AsType[*echo.HTTPError](err); ok {
-		status = he.Code
-		if msg, ok := he.Message.(string); ok && msg != "" {
-			message = msg
-		} else {
-			message = http.StatusText(status)
-		}
-		return status, statusToCode(status), message
-	}
-
+	// Check domain sentinel errors BEFORE *echo.HTTPError because slog-echo wraps
+	// non-HTTPError handler errors in echo.NewHTTPError(500).SetInternal(err).
 	switch {
 	case errors.Is(err, domain.ErrUnauthorized):
 		return http.StatusUnauthorized, "unauthorized", "Authentication required."
@@ -94,9 +86,19 @@ func classifyError(err error) (status int, code, message string) {
 		return http.StatusTooManyRequests, "rate_limited", "Too many attempts. Please wait and try again."
 	case errors.Is(err, domain.ErrConflict):
 		return http.StatusConflict, "conflict", "Resource conflict."
-	default:
-		return http.StatusInternalServerError, "internal_error", "Internal server error."
 	}
+
+	if he, ok := errors.AsType[*echo.HTTPError](err); ok {
+		status = he.Code
+		if msg, ok := he.Message.(string); ok && msg != "" {
+			message = msg
+		} else {
+			message = http.StatusText(status)
+		}
+		return status, statusToCode(status), message
+	}
+
+	return http.StatusInternalServerError, "internal_error", "Internal server error."
 }
 
 func statusToCode(status int) string {

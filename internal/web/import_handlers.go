@@ -85,7 +85,7 @@ func handleImportExistingSearch(libSvc LibraryService) echo.HandlerFunc {
 				if len(hits) > 5 {
 					hits = hits[:5]
 				}
-				matches = mapSearchHitsToView(hits)
+				matches = mapSearchHitsToView(hits, nil)
 			}
 		}
 
@@ -167,7 +167,7 @@ func mapUnmappedFoldersToView(folders []library.UnmappedFolder) []view.UnmappedF
 			ComicInfoSeries:  f.ComicInfoSeries,
 			ArchiveCount:     f.ArchiveCount,
 			SampleFiles:      f.SampleFiles,
-			SuggestedMatches: mapSearchHitsToView(hits),
+			SuggestedMatches: mapSearchHitsToView(hits, nil),
 		})
 	}
 
