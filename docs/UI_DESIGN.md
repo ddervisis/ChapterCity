@@ -5,8 +5,8 @@
 Chapter City pairs Servarr's proven operational clarity with **[Toonkit](https://github.com/ddervisis/toonkit)**'s warm-paper, bold-ink, tactile keycap design system:
 
 - **Default Toonkit Palette**:
-  - Light canvas: `--color-paper: #fbf6ed`, sticker surfaces `#fff9f2` (`bg-paper-soft`), `--color-ink: #231e2d`, accents `--color-powder` (`#b9b6fb`), `--color-candy` (`#ff87ad`), `--color-butter` (`#f5c84b`), `--color-leaf` (`#8fd0a8`), `--color-lilac` (`#c9a8e6`).
-  - Dark mode: deep slate canvas (`#2b2733`) with Toonkit's **light-sticker `.surface` contract** — cards, `.cap` buttons, tables, modals, and sidebar panels stay crisp high-contrast warm-paper stickers with zero muddy dark-on-dark ambiguity.
+  - Light mode: warm-paper canvas (`--color-paper: #fbf6ed`), card surfaces `#fff9f2` (`bg-paper-soft`), `--color-ink: #231e2d`, `--color-border: #231e2d`, `--color-accent: #6c5ce7`, accents `--color-powder` (`#b9b6fb`), `--color-candy` (`#ff87ad`), `--color-butter` (`#f5c84b`), `--color-leaf` (`#8fd0a8`), `--color-lilac` (`#c9a8e6`).
+  - Dark mode (`[data-theme="dark"]` & `prefers-color-scheme: dark` in Auto mode): **Dark Plum-Charcoal** semantic palette — deep canvas (`#15131c`), elevated dark cards/sidebar/modals (`#1e1b28`), nested wells/headers (`#2b263b`), crisp off-white text (`#ede8f2`), subtle plum-slate borders (`--color-border: #4d4566`, overriding `.border-ink` so 2px outlines never flash stark white), darkened accent bands (`#3b336b` indigo header, `#25203a` hero & volume/chapter card headers, `#1e4231` emerald Owned/Official badges), lifted `#302a42` `.chip` pills, bright `#a79bfa` violet hover/active accents, vivid progress bars, and light SVG `.select-chevron` arrows.
 - **Zero-Node, Zero-Custom-JS Asset Pipeline**:
   - Standalone Tailwind CSS v4 CLI compiles `assets/styles/site.css` -> `static/site.css --minify` (all `@import` lines strictly above `@source "../../web/templates"` and `@custom-variant dark`).
   - Self-hosted Nunito WOFF2 display fonts (`static/fonts/`), `static/icons.svg` sprite, `static/favicon.svg`, and vendored `static/htmx.min.js` embedded via `//go:embed`.
