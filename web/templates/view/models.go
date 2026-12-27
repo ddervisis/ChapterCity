@@ -158,10 +158,14 @@ type SeriesCardView struct {
 	IsAdult           bool
 	CoverURL          string
 	StartYear         string
+	OwnedVolumes      int
+	TotalVolumes      int
 	OwnedChapters     int
 	TotalChapters     int
 	MissingMonitored  int
 	ProgressPct       int
+	ProgressLabel     string
+	ProgressHint      string
 }
 
 // SeriesIndexView backs the Series Index page (/).
@@ -293,11 +297,13 @@ type ImportExistingPageView struct {
 
 // ChapterSwapOOB bundles out-of-band counter and toast updates for HTMX chapter/volume swaps.
 type ChapterSwapOOB struct {
-	WantedCount int
-	Owned       int
-	Total       int
-	UpdateOwned bool
-	ToastMsg    string
+	WantedCount  int
+	OwnedVolumes int
+	TotalVolumes int
+	Owned        int
+	Total        int
+	UpdateOwned  bool
+	ToastMsg     string
 }
 
 // ManageFilesBulkSwapView bundles OOB cell & nested-dialog updates after per-row or bulk Manage Files edits.
@@ -314,6 +320,17 @@ type ManageFilesBulkSwapView struct {
 	ToastMsg           string
 }
 
+// VolumePackFileView summarizes an owned volume-pack archive attached to a Volume card.
+type VolumePackFileView struct {
+	Filename       string
+	Format         string
+	QualityLabel   string
+	LanguageLabel  string
+	ScanlatorGroup string
+	PageCount      int
+	SizeLabel      string
+}
+
 // VolumeGroupView groups chapters under one collapsible Volume (or Unassigned).
 type VolumeGroupView struct {
 	VolumeID        string
@@ -325,6 +342,7 @@ type VolumeGroupView struct {
 	OwnedCount      int
 	TotalCount      int
 	Chapters        []ChapterRowView
+	VolumeFiles     []VolumePackFileView
 }
 
 // MediaFileRowView represents one physical archive file on disk in the Manage Files dialog & tab.
@@ -395,6 +413,8 @@ type SeriesDetailView struct {
 	ChapterOptions                   []SelectOption
 	QualityTierOptions               []SelectOption
 	LanguageOptions                  []SelectOption
+	OwnedVolumes                     int
+	TotalVolumes                     int
 	OwnedChapters                    int
 	TotalChapters                    int
 	MissingMonitored                 int

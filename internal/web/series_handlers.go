@@ -66,10 +66,7 @@ func handleSeriesIndex(authSvc AuthService, libSvc LibraryService) echo.HandlerF
 
 		cards := make([]view.SeriesCardView, 0, len(items))
 		for _, it := range items {
-			pct := 0
-			if it.TotalChapters > 0 {
-				pct = (it.OwnedChapters * 100) / it.TotalChapters
-			}
+			progressLabel, progressHint, pct := computeSeriesCardProgress(it)
 			yearStr := ""
 			if it.StartYear != nil {
 				yearStr = strconv.Itoa(*it.StartYear)
@@ -85,10 +82,14 @@ func handleSeriesIndex(authSvc AuthService, libSvc LibraryService) echo.HandlerF
 				IsAdult:           it.IsAdult,
 				CoverURL:          media.PublicURL(it.CoverKey),
 				StartYear:         yearStr,
+				OwnedVolumes:      it.OwnedVolumes,
+				TotalVolumes:      it.TotalVolumes,
 				OwnedChapters:     it.OwnedChapters,
 				TotalChapters:     it.TotalChapters,
 				MissingMonitored:  it.MissingMonitored,
 				ProgressPct:       pct,
+				ProgressLabel:     progressLabel,
+				ProgressHint:      progressHint,
 			})
 		}
 
@@ -115,6 +116,30 @@ func handleSeriesIndex(authSvc AuthService, libSvc LibraryService) echo.HandlerF
 		meta := buildPageMeta(c, authSvc, libSvc, "Series", "series", "")
 		return Render(c, http.StatusOK, pages.SeriesIndexPage(meta, data))
 	}
+}
+
+func computeSeriesCardProgress(it library.SeriesListItem) (label, hint string, pct int) {
+	chPct := 0
+	if it.TotalChapters > 0 {
+		chPct = min((it.OwnedChapters*100)/it.TotalChapters, 100)
+	}
+	volPct := 0
+	if it.TotalVolumes > 0 {
+		volPct = min((it.OwnedVolumes*100)/it.TotalVolumes, 100)
+	}
+
+	if it.OwnedVolumes > 0 && it.TotalVolumes > 0 && (it.OwnedChapters == 0 || volPct >= chPct) {
+		label = fmt.Sprintf("%d / %d Vols", it.OwnedVolumes, it.TotalVolumes)
+		hint = label
+		if it.TotalChapters > 0 {
+			hint = fmt.Sprintf("%d / %d Vols · %d / %d Ch.", it.OwnedVolumes, it.TotalVolumes, it.OwnedChapters, it.TotalChapters)
+		}
+		return label, hint, volPct
+	}
+
+	label = fmt.Sprintf("%d / %d", it.OwnedChapters, it.TotalChapters)
+	hint = fmt.Sprintf("%d / %d chapters owned", it.OwnedChapters, it.TotalChapters)
+	return label, hint, chPct
 }
 
 func handleAddSeriesGet(authSvc AuthService, libSvc LibraryService, coverProxy *coverPreviewCache) echo.HandlerFunc {
@@ -540,6 +565,8 @@ func mapSeriesDetailToView(d *library.SeriesDetail, activeTab string, tablePrefs
 		ChapterOptions:                   buildChapterSelectOptions(d.VolumeGroups),
 		QualityTierOptions:               toQualityTierOptions(),
 		LanguageOptions:                  toLanguageOptions(),
+		OwnedVolumes:                     d.OwnedVolumes,
+		TotalVolumes:                     d.TotalVolumes,
 		OwnedChapters:                    d.OwnedChapters,
 		TotalChapters:                    d.TotalChapters,
 		MissingMonitored:                 d.MissingMonitored,
@@ -586,8 +613,8 @@ func mapMediaFilesToView(d *library.SeriesDetail) []view.MediaFileRowView {
 	for _, mf := range d.MediaFiles {
 		linked := chByMediaFile[mf.ID]
 		target, label := resolveMediaFileTarget(mf, linked, volByNum)
-		isManualVol := mf.MatchSource == mediafile.MatchSourceManual && mf.IsVolumePack && target != ""
-		matched := len(linked) > 0 || isManualVol
+		isMatchedVol := mf.IsVolumePack && target != "" && mf.MatchSource != mediafile.MatchSourceUnmatched
+		matched := len(linked) > 0 || isMatchedVol
 		conf := mf.MatchConfidence
 		src := string(mf.MatchSource)
 		if !matched {
@@ -775,11 +802,18 @@ func mapVolumeGroupsWithActivity(d *library.SeriesDetail) []view.VolumeGroupView
 
 	// Count linked chapters per MediaFile so volume-pack scores include exact BatchCoverage (1:1 with Interactive Search).
 	mfChapterCount := countChaptersPerMediaFile(d.VolumeGroups)
+	unassignedHeading := "Chapters"
+	for _, g := range d.VolumeGroups {
+		if g.Volume != nil && len(g.Chapters) > 0 {
+			unassignedHeading = "Unassigned Chapters"
+			break
+		}
+	}
 
 	out := make([]view.VolumeGroupView, 0, len(d.VolumeGroups))
 	for i, g := range d.VolumeGroups {
 		vg := view.VolumeGroupView{
-			Heading:         "Unassigned Chapters",
+			Heading:         unassignedHeading,
 			SeriesMonitored: d.Series.Monitored,
 			DefaultOpen:     i == 0,
 		}
@@ -808,9 +842,29 @@ func mapVolumeGroupsWithActivity(d *library.SeriesDetail) []view.VolumeGroupView
 			vg.Chapters = append(vg.Chapters, row)
 		}
 		vg.TotalCount = len(vg.Chapters)
+		vg.VolumeFiles = mapVolumePackFilesToView(g.VolumeFiles)
 		out = append(out, vg)
 	}
 
+	return out
+}
+
+func mapVolumePackFilesToView(files []*ent.MediaFile) []view.VolumePackFileView {
+	if len(files) == 0 {
+		return nil
+	}
+	out := make([]view.VolumePackFileView, 0, len(files))
+	for _, mf := range files {
+		out = append(out, view.VolumePackFileView{
+			Filename:       path.Base(mf.RelativePath),
+			Format:         strings.ToUpper(string(mf.FileFormat)),
+			QualityLabel:   domain.QualityTier(mf.QualityTier).Label(),
+			LanguageLabel:  domain.LanguageLabel(mf.LanguageCode),
+			ScanlatorGroup: mf.ScanlatorGroup,
+			PageCount:      mf.PageCount,
+			SizeLabel:      formatByteSize(mf.SizeBytes),
+		})
+	}
 	return out
 }
 

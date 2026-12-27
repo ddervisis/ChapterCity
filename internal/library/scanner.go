@@ -10,7 +10,6 @@ import (
 	"os"
 	"path"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -53,14 +52,22 @@ type scannedArchive struct {
 	parsed        domain.ParsedRelease
 	chKind        domain.ChapterKind
 	volNum        *float64
+	volEnd        *float64
 	chStart       *float64
 	chEnd         *float64
 	isVol         bool
 	fromComicInfo bool
+	qualityTier   domain.QualityTier
 	comicSeries   string
 	title         string
 	lang          string
 	group         string
+}
+
+type scanLinkOutcome struct {
+	chaptersLinked     int
+	matched            bool
+	createdDiskChapter bool
 }
 
 // RescanSeriesDisk walks Library.root_path/Series.folder_name strictly inside os.Root,
@@ -453,17 +460,29 @@ func scanSeriesFolder(libRoot *os.Root, folderName string) (found []scannedArchi
 
 func buildScannedArchive(relPath string, info *media.ArchiveInfo) scannedArchive {
 	parsed := domain.ParseReleaseTitle(path.Base(relPath))
+	resolved := media.ResolveArchiveNumbers(parsed, info.ComicInfo)
+	tier := parsed.QualityTier
+	if resolved.IsVolumePack {
+		tier = tier.ToVolumeTier()
+	}
+	if info.ComicInfo != nil && info.ComicInfo.HasOfficialPublisher() {
+		tier = tier.ToOfficialTier()
+	}
+
 	out := scannedArchive{
-		relPath: relPath,
-		info:    info,
-		parsed:  parsed,
-		chKind:  parsed.ChapterKind,
-		volNum:  parsed.VolumeStart,
-		chStart: parsed.ChapterStart,
-		chEnd:   parsed.ChapterEnd,
-		isVol:   parsed.IsVolumePack,
-		lang:    parsed.LanguageCode,
-		group:   parsed.ScanlatorGroup,
+		relPath:       relPath,
+		info:          info,
+		parsed:        parsed,
+		chKind:        resolved.ChapterKind,
+		volNum:        resolved.VolumeStart,
+		volEnd:        resolved.VolumeEnd,
+		chStart:       resolved.ChapterStart,
+		chEnd:         resolved.ChapterEnd,
+		isVol:         resolved.IsVolumePack,
+		fromComicInfo: resolved.FromComicInfo,
+		qualityTier:   tier,
+		lang:          parsed.LanguageCode,
+		group:         parsed.ScanlatorGroup,
 	}
 
 	if info.ComicInfo == nil {
@@ -480,23 +499,6 @@ func buildScannedArchive(relPath string, info *media.ArchiveInfo) scannedArchive
 	}
 	if ci.ScanInformation != "" && out.group == "" {
 		out.group = ci.ScanInformation
-	}
-	if ci.Volume != "" {
-		if v, err := strconv.ParseFloat(ci.Volume, 64); err == nil && v >= 0 {
-			out.volNum = &v
-			out.fromComicInfo = true
-		}
-	}
-	if ci.Number != "" {
-		if ch, err := strconv.ParseFloat(ci.Number, 64); err == nil {
-			out.chKind = domain.ChapterKindMain
-			out.chStart = &ch
-			out.chEnd = &ch
-			out.isVol = false
-			out.fromComicInfo = true
-		}
-	} else if out.volNum != nil && out.chStart == nil {
-		out.isVol = true
 	}
 
 	return out
@@ -539,13 +541,25 @@ func (s *Service) reconcileOneScannedFile(ctx context.Context, seriesID uuid.UUI
 	}
 	res.FilesUpserted++
 
-	matched, createdDiskChapter, mErr := s.linkScannedFileToChapters(ctx, seriesID, mf, item)
+	if existing != nil {
+		// Clear previous automatic chapter links so re-scans self-heal if classification changes
+		// (e.g. a volume pack previously mis-linked to a single chapter).
+		if _, clrErr := s.store.WriteClient().Chapter.Update().
+			Where(chapter.SeriesIDEQ(seriesID), chapter.MediaFileIDEQ(mf.ID)).
+			ClearMediaFile().
+			Save(ctx); clrErr != nil {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("clear stale links %q: %v", item.relPath, clrErr))
+			return
+		}
+	}
+
+	outcome, mErr := s.linkScannedFileToChapters(ctx, seriesID, mf, item)
 	if mErr != nil {
 		res.Warnings = append(res.Warnings, fmt.Sprintf("link %q: %v", item.relPath, mErr))
 		return
 	}
 
-	confidence, source := computeMatchConfidence(titleSet, item, matched > 0, createdDiskChapter)
+	confidence, source := computeMatchConfidence(titleSet, item, outcome.matched, outcome.createdDiskChapter)
 	if _, cErr := s.store.WriteClient().MediaFile.UpdateOneID(mf.ID).
 		SetMatchConfidence(confidence).
 		SetMatchSource(source).
@@ -553,8 +567,8 @@ func (s *Service) reconcileOneScannedFile(ctx context.Context, seriesID uuid.UUI
 		res.Warnings = append(res.Warnings, fmt.Sprintf("update confidence %q: %v", item.relPath, cErr))
 	}
 
-	res.ChaptersMatched += matched
-	if matched == 0 {
+	res.ChaptersMatched += outcome.chaptersLinked
+	if !outcome.matched {
 		res.UnmatchedFiles++
 	}
 }
@@ -618,7 +632,7 @@ func (s *Service) updateMediaFile(ctx context.Context, id uuid.UUID, item scanne
 		SetFileFormat(mediafile.FileFormat(item.info.Format)).
 		SetSizeBytes(item.info.SizeBytes).
 		SetPageCount(item.info.PageCount).
-		SetQualityTier(mediafile.QualityTier(item.parsed.QualityTier)).
+		SetQualityTier(mediafile.QualityTier(item.qualityTier)).
 		SetLanguageCode(item.lang).
 		SetScanlatorGroup(item.group).
 		SetIsVolumePack(item.isVol).
@@ -650,7 +664,7 @@ func (s *Service) createMediaFile(ctx context.Context, seriesID uuid.UUID, item 
 		SetFileFormat(mediafile.FileFormat(item.info.Format)).
 		SetSizeBytes(item.info.SizeBytes).
 		SetPageCount(item.info.PageCount).
-		SetQualityTier(mediafile.QualityTier(item.parsed.QualityTier)).
+		SetQualityTier(mediafile.QualityTier(item.qualityTier)).
 		SetLanguageCode(item.lang).
 		SetScanlatorGroup(item.group).
 		SetIsVolumePack(item.isVol).
@@ -669,20 +683,13 @@ func (s *Service) createMediaFile(ctx context.Context, seriesID uuid.UUID, item 
 	return c.Save(ctx)
 }
 
-func (s *Service) linkScannedFileToChapters(ctx context.Context, seriesID uuid.UUID, mf *ent.MediaFile, item scannedArchive) (matched int, createdDisk bool, err error) {
+func (s *Service) linkScannedFileToChapters(ctx context.Context, seriesID uuid.UUID, mf *ent.MediaFile, item scannedArchive) (scanLinkOutcome, error) {
 	if item.isVol && item.volNum != nil {
-		n, lErr := s.linkVolumePackToChapters(ctx, seriesID, mf.ID, *item.volNum, item.parsed.VolumeEnd)
-		if lErr != nil || n > 0 {
-			return n, false, lErr
-		}
-		if item.chStart != nil {
-			chEnd := *item.chStart
-			if item.chEnd != nil && *item.chEnd >= *item.chStart {
-				chEnd = *item.chEnd
-			}
-			return s.linkChapterRangeToMediaFile(ctx, seriesID, mf.ID, item, *item.chStart, chEnd)
-		}
-		return 0, false, nil
+		linked, matchedVol, lErr := s.linkVolumePackToChapters(ctx, seriesID, mf.ID, *item.volNum, item.volEnd)
+		return scanLinkOutcome{
+			chaptersLinked: linked,
+			matched:        matchedVol,
+		}, lErr
 	}
 
 	if item.chStart != nil {
@@ -690,10 +697,15 @@ func (s *Service) linkScannedFileToChapters(ctx context.Context, seriesID uuid.U
 		if item.chEnd != nil && *item.chEnd >= *item.chStart {
 			chEnd = *item.chEnd
 		}
-		return s.linkChapterRangeToMediaFile(ctx, seriesID, mf.ID, item, *item.chStart, chEnd)
+		n, createdDisk, lErr := s.linkChapterRangeToMediaFile(ctx, seriesID, mf.ID, item, *item.chStart, chEnd)
+		return scanLinkOutcome{
+			chaptersLinked:     n,
+			matched:            n > 0,
+			createdDiskChapter: createdDisk,
+		}, lErr
 	}
 
-	return 0, false, nil
+	return scanLinkOutcome{}, nil
 }
 
 func buildSeriesTitleSet(ser *ent.Series) []string {
@@ -765,7 +777,7 @@ func computeMatchConfidence(seriesTitles []string, item scannedArchive, matched,
 	return min(score, 95), mediafile.MatchSourceFilename
 }
 
-func (s *Service) linkVolumePackToChapters(ctx context.Context, seriesID, mediaFileID uuid.UUID, vStart float64, vEndPtr *float64) (int, error) {
+func (s *Service) linkVolumePackToChapters(ctx context.Context, seriesID, mediaFileID uuid.UUID, vStart float64, vEndPtr *float64) (linked int, matchedVolume bool, err error) {
 	vEnd := vStart
 	if vEndPtr != nil && *vEndPtr >= vStart {
 		vEnd = *vEndPtr
@@ -779,10 +791,18 @@ func (s *Service) linkVolumePackToChapters(ctx context.Context, seriesID, mediaF
 		).
 		All(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("query matching volumes: %w", err)
+		return 0, false, fmt.Errorf("query matching volumes: %w", err)
+	}
+	if len(vols) == 0 && vEnd == vStart {
+		// Single volume pack on disk beyond canonical metadata volume list: create the Volume row.
+		vol, vErr := s.ensureVolume(ctx, seriesID, vStart)
+		if vErr != nil {
+			return 0, false, fmt.Errorf("ensure disk volume %v: %w", vStart, vErr)
+		}
+		vols = []*ent.Volume{vol}
 	}
 	if len(vols) == 0 {
-		return 0, nil
+		return 0, false, nil
 	}
 
 	volIDs := make([]uuid.UUID, 0, len(vols))
@@ -798,10 +818,10 @@ func (s *Service) linkVolumePackToChapters(ctx context.Context, seriesID, mediaF
 		SetMediaFileID(mediaFileID).
 		Save(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("link volume pack chapters: %w", err)
+		return 0, false, fmt.Errorf("link volume pack chapters: %w", err)
 	}
 
-	return n, nil
+	return n, true, nil
 }
 
 func (s *Service) linkChapterRangeToMediaFile(ctx context.Context, seriesID, mediaFileID uuid.UUID, item scannedArchive, chStart, chEnd float64) (int, bool, error) {

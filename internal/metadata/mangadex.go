@@ -247,13 +247,12 @@ func (c *MangaDexClient) FetchChapters(ctx context.Context, mangaID string, allo
 	return chapters, nil
 }
 
-func parseMangaDexChapter(chStr, volStr, title, translatedLang, publishAt, createdAt string) (CanonicalChapter, bool) {
+func parseMangaDexChapter(chStr, _, title, translatedLang, publishAt, createdAt string) (CanonicalChapter, bool) {
 	kind, num, display, ok := parseMangaDexChapterNumber(chStr)
 	if !ok {
 		return CanonicalChapter{}, false
 	}
 
-	volNum, volDisplay := parseMangaDexVolume(volStr)
 	releasedAt := parseFirstRFC3339(publishAt, createdAt)
 	lang := ""
 	if strings.TrimSpace(translatedLang) != "" {
@@ -267,12 +266,13 @@ func parseMangaDexChapter(chStr, volStr, title, translatedLang, publishAt, creat
 		cleanTitle = strings.TrimSpace(title)
 	}
 
+	// Do not trust MangaDex per-chapter volume tags: crowdsourced uploads across languages frequently
+	// leave most chapters untagged or mis-tag season numbers as volumes (e.g. Ch. 45 tagged Vol. 1).
+	// Authoritative volume counts still come from AniList/MangaUpdates/MangaDex series-level metadata.
 	return CanonicalChapter{
 		Kind:          kind,
 		NumberNumeric: num,
 		NumberDisplay: display,
-		VolumeNumber:  volNum,
-		VolumeDisplay: volDisplay,
 		Title:         cleanTitle,
 		Language:      lang,
 		ReleasedAt:    releasedAt,
@@ -296,19 +296,6 @@ func parseMangaDexChapterNumber(chStr string) (domain.ChapterKind, float64, stri
 	}
 
 	return label.Kind, label.NumberNumeric, label.NumberDisplay, true
-}
-
-func parseMangaDexVolume(volStr string) (*float64, string) {
-	trimmed := strings.TrimSpace(volStr)
-	if trimmed == "" {
-		return nil, ""
-	}
-	parsed, err := strconv.ParseFloat(trimmed, 64)
-	if err != nil || parsed < 0 {
-		return nil, ""
-	}
-
-	return &parsed, domain.FormatChapterNumber(parsed)
 }
 
 func parseFirstRFC3339(timestamps ...string) *time.Time {

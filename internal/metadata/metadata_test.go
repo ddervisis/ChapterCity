@@ -297,10 +297,10 @@ func TestMangaDexDiscardsNonEnglishChapterTitles(t *testing.T) {
 	if err != nil || len(chs) != 2 {
 		t.Fatalf("FetchChapters = %+v, err=%v", chs, err)
 	}
-	if chs[0].Title != "" || chs[0].VolumeDisplay != "1" || chs[0].ReleasedAt == nil {
-		t.Fatalf("expected Polish chapter to discard Title while keeping volume & date, got %+v", chs[0])
+	if chs[0].Title != "" || chs[0].VolumeNumber != nil || chs[0].VolumeDisplay != "" || chs[0].ReleasedAt == nil {
+		t.Fatalf("expected Polish chapter to discard Title & MangaDex volume tag while keeping date, got %+v", chs[0])
 	}
-	if chs[1].Title != "Harbor Dawn" {
-		t.Fatalf("expected English chapter to preserve Title, got %+v", chs[1])
+	if chs[1].Title != "Harbor Dawn" || chs[1].VolumeNumber != nil {
+		t.Fatalf("expected English chapter to preserve Title and drop MangaDex volume tag, got %+v", chs[1])
 	}
 }

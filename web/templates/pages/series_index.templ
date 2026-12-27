@@ -128,8 +128,8 @@ templ SeriesResultsFragment(data view.SeriesIndexView) {
 									<span class="chip">No</span>
 								}
 							</td>
-							<td class="px-4 py-2.5 text-right font-mono text-xs font-black tabular-nums">
-								{ fmt.Sprintf("%d / %d", s.OwnedChapters, s.TotalChapters) }
+							<td class="px-4 py-2.5 text-right font-mono text-xs font-black tabular-nums" title={ s.ProgressHint }>
+								{ seriesCardProgressText(s) }
 							</td>
 						</tr>
 					}
@@ -162,7 +162,7 @@ templ SeriesResultsFragment(data view.SeriesIndexView) {
 						<div class="mt-auto flex flex-col gap-1">
 							<div class="flex items-center justify-between text-[11px] font-extrabold text-muted">
 								<span class="uppercase">{ s.MediaType }</span>
-								<span class="tabular-nums text-ink">{ fmt.Sprintf("%d / %d", s.OwnedChapters, s.TotalChapters) }</span>
+								<span class="tabular-nums text-ink" title={ s.ProgressHint }>{ seriesCardProgressText(s) }</span>
 							</div>
 							<div class="progress-track h-2">
 								<div class="progress-fill bg-leaf" style={ fmt.Sprintf("width:%d%%", s.ProgressPct) }></div>
@@ -173,6 +173,13 @@ templ SeriesResultsFragment(data view.SeriesIndexView) {
 			}
 		</div>
 	}
+}
+
+func seriesCardProgressText(s view.SeriesCardView) string {
+	if s.ProgressLabel != "" {
+		return s.ProgressLabel
+	}
+	return fmt.Sprintf("%d / %d", s.OwnedChapters, s.TotalChapters)
 }
 
 func seriesIndexSortHeader(data view.SeriesIndexView, label, col, defaultDir, class string, rightAlign bool) view.SortHeader {

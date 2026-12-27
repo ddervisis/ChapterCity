@@ -212,11 +212,15 @@ func handleOPDSSeriesList(libSvc LibraryService, sortMode, baseURL string) echo.
 					opdsLink{Rel: "http://opds-spec.org/image/thumbnail", Href: coverURL, Type: opdsCoverMIME},
 				)
 			}
+			summary := fmt.Sprintf("%s · %d / %d chapters owned", it.LibraryName, it.OwnedChapters, it.TotalChapters)
+			if it.OwnedVolumes > 0 && it.TotalVolumes > 0 && it.OwnedChapters == 0 {
+				summary = fmt.Sprintf("%s · %d / %d volumes owned", it.LibraryName, it.OwnedVolumes, it.TotalVolumes)
+			}
 			entries = append(entries, opdsEntry{
 				ID:      "urn:chaptercity:opds:series:" + it.ID.String(),
 				Title:   it.TitleCanonical,
 				Updated: now,
-				Summary: fmt.Sprintf("%s · %d / %d chapters owned", it.LibraryName, it.OwnedChapters, it.TotalChapters),
+				Summary: summary,
 				Links:   links,
 			})
 		}

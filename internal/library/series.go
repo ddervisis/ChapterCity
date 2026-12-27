@@ -68,15 +68,19 @@ type SeriesListItem struct {
 	IsAdult           bool
 	CoverKey          string
 	StartYear         *int
+	OwnedVolumes      int
+	TotalVolumes      int
 	OwnedChapters     int
 	TotalChapters     int
 	MissingMonitored  int
 }
 
-// VolumeGroup pairs a canonical Volume (or nil for Unassigned Chapters) with its ordered Chapters.
+// VolumeGroup pairs a canonical Volume (or nil for Unassigned Chapters) with its ordered Chapters
+// and any volume-pack MediaFiles directly mapped to that Volume.
 type VolumeGroup struct {
-	Volume   *ent.Volume
-	Chapters []*ent.Chapter
+	Volume      *ent.Volume
+	Chapters    []*ent.Chapter
+	VolumeFiles []*ent.MediaFile
 }
 
 // SeriesDetail bundles everything required to render the MangaDex-style Series Detail page.
@@ -92,6 +96,8 @@ type SeriesDetail struct {
 	FailedDownloads  []*ent.TrackedDownload
 	ActiveSearches   []*ent.Command
 	UnmatchedFiles   int
+	OwnedVolumes     int
+	TotalVolumes     int
 	OwnedChapters    int
 	TotalChapters    int
 	MissingMonitored int
@@ -450,6 +456,8 @@ func (s *Service) ListSeries(ctx context.Context, filter SeriesListFilter) ([]Se
 func (s *Service) buildSeriesListQuery(ctx context.Context, filter SeriesListFilter) (*ent.SeriesQuery, bool, error) {
 	q := s.store.ReadClient().Series.Query().
 		WithLibrary().
+		WithVolumes().
+		WithMediaFiles().
 		WithChapters()
 
 	if filter.LibraryID != nil && *filter.LibraryID != uuid.Nil {
@@ -485,6 +493,11 @@ func buildSeriesListItems(rows []*ent.Series, missingOnly bool) []SeriesListItem
 	items := make([]SeriesListItem, 0, len(rows))
 	for _, row := range rows {
 		owned, missingMonitored := countChapterOwnership(row.Edges.Chapters)
+		ownedVols := countOwnedVolumes(row.Edges.Volumes, row.Edges.MediaFiles)
+		totalVols := len(row.Edges.Volumes)
+		if totalVols > 0 && ownedVols >= totalVols {
+			missingMonitored = 0
+		}
 		if missingOnly && missingMonitored == 0 {
 			continue
 		}
@@ -507,6 +520,8 @@ func buildSeriesListItems(rows []*ent.Series, missingOnly bool) []SeriesListItem
 			IsAdult:           row.IsAdult,
 			CoverKey:          row.CoverKey,
 			StartYear:         row.StartYear,
+			OwnedVolumes:      ownedVols,
+			TotalVolumes:      totalVols,
 			OwnedChapters:     owned,
 			TotalChapters:     len(row.Edges.Chapters),
 			MissingMonitored:  missingMonitored,
@@ -514,6 +529,23 @@ func buildSeriesListItems(rows []*ent.Series, missingOnly bool) []SeriesListItem
 	}
 
 	return items
+}
+
+func countOwnedVolumes(volumes []*ent.Volume, files []*ent.MediaFile) int {
+	if len(volumes) == 0 || len(files) == 0 {
+		return 0
+	}
+	volNumExists := make(map[float64]struct{}, len(volumes))
+	for _, vol := range volumes {
+		volNumExists[vol.VolumeNumber] = struct{}{}
+	}
+	ownedNums := make(map[float64]struct{}, len(volumes))
+	for _, mf := range files {
+		if isMatchedVolumePack(mf, volNumExists) {
+			ownedNums[*mf.VolumeNumber] = struct{}{}
+		}
+	}
+	return len(ownedNums)
 }
 
 func countChapterOwnership(chapters []*ent.Chapter) (owned, missingMonitored int) {
@@ -611,12 +643,7 @@ func (s *Service) GetSeriesDetail(ctx context.Context, id uuid.UUID) (*SeriesDet
 		}
 	}
 
-	unmatched := 0
-	for _, mf := range row.Edges.MediaFiles {
-		if _, ok := linkedMediaFiles[mf.ID]; !ok {
-			unmatched++
-		}
-	}
+	volFilesByNum, unmatched := classifySeriesMediaFiles(row.Edges.Volumes, row.Edges.MediaFiles, linkedMediaFiles)
 
 	groups := make([]VolumeGroup, 0, len(row.Edges.Volumes)+1)
 	if len(unassigned) > 0 {
@@ -625,10 +652,16 @@ func (s *Service) GetSeriesDetail(ctx context.Context, id uuid.UUID) (*SeriesDet
 			Chapters: unassigned,
 		})
 	}
+	ownedVols := 0
 	for _, vol := range row.Edges.Volumes {
+		volFiles := volFilesByNum[vol.VolumeNumber]
+		if len(volFiles) > 0 {
+			ownedVols++
+		}
 		groups = append(groups, VolumeGroup{
-			Volume:   vol,
-			Chapters: chaptersByVol[vol.ID],
+			Volume:      vol,
+			Chapters:    chaptersByVol[vol.ID],
+			VolumeFiles: volFiles,
 		})
 	}
 
@@ -652,6 +685,8 @@ func (s *Service) GetSeriesDetail(ctx context.Context, id uuid.UUID) (*SeriesDet
 		FailedDownloads:  failedDLs,
 		ActiveSearches:   activeSearches,
 		UnmatchedFiles:   unmatched,
+		OwnedVolumes:     ownedVols,
+		TotalVolumes:     len(row.Edges.Volumes),
 		OwnedChapters:    owned,
 		TotalChapters:    len(row.Edges.Chapters),
 		MissingMonitored: missingMonitored,
@@ -667,6 +702,34 @@ func splitSeriesDownloads(rows []*ent.TrackedDownload) (active, failed []*ent.Tr
 		}
 	}
 	return active, failed
+}
+
+func classifySeriesMediaFiles(volumes []*ent.Volume, files []*ent.MediaFile, linkedChapters map[uuid.UUID]struct{}) (volFilesByNum map[float64][]*ent.MediaFile, unmatched int) {
+	volNumExists := make(map[float64]struct{}, len(volumes))
+	for _, vol := range volumes {
+		volNumExists[vol.VolumeNumber] = struct{}{}
+	}
+
+	volFilesByNum = make(map[float64][]*ent.MediaFile)
+	for _, mf := range files {
+		if isMatchedVolumePack(mf, volNumExists) {
+			volFilesByNum[*mf.VolumeNumber] = append(volFilesByNum[*mf.VolumeNumber], mf)
+			continue
+		}
+		if _, ok := linkedChapters[mf.ID]; !ok {
+			unmatched++
+		}
+	}
+
+	return volFilesByNum, unmatched
+}
+
+func isMatchedVolumePack(mf *ent.MediaFile, volNumExists map[float64]struct{}) bool {
+	if !mf.IsVolumePack || mf.VolumeNumber == nil || mf.MatchSource == mediafile.MatchSourceUnmatched {
+		return false
+	}
+	_, ok := volNumExists[*mf.VolumeNumber]
+	return ok
 }
 
 func (s *Service) loadActiveSeriesSearchCommands(ctx context.Context, seriesID uuid.UUID) []*ent.Command {

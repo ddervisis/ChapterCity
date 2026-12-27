@@ -39,6 +39,7 @@ import (
 const (
 	testSampleMDID      = "md-sample"
 	testSeriesStarlight = "Starlight Almanac"
+	testExtPNG          = ".png"
 )
 
 type stubHealth struct {
@@ -599,6 +600,102 @@ func TestAddSeriesCoverProxyRoute(t *testing.T) {
 	}
 }
 
+func TestSeriesDetailZeroChapterVolumePackRendering(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	meta := newSampleStubMeta()
+	meta.resolved.Volumes = []metadata.CanonicalVolume{
+		{VolumeNumber: 1, VolumeDisplay: "1"},
+		{VolumeNumber: 2, VolumeDisplay: "2"},
+		{VolumeNumber: 3, VolumeDisplay: "3"},
+	}
+	srv, _, _, libSvc := newTestServerWithMeta(t, domain.AuthNone, nil, meta)
+
+	qps, _ := libSvc.ListQualityProfiles(ctx)
+	rootDir := t.TempDir()
+	lib, err := libSvc.CreateLibrary(ctx, library.CreateInput{
+		Name:                  "Manhwa",
+		RootPath:              rootDir,
+		DefaultQualityProfile: qps[0].ID,
+	})
+	if err != nil {
+		t.Fatalf("CreateLibrary: %v", err)
+	}
+	alID := 100001
+	ser, err := libSvc.AddSeries(ctx, library.AddSeriesInput{
+		LibraryID:        lib.ID,
+		QualityProfileID: qps[0].ID,
+		AniListID:        &alID,
+		MonitoringMode:   domain.MonitoringAll,
+	})
+	if err != nil {
+		t.Fatalf("AddSeries: %v", err)
+	}
+
+	libRoot, err := os.OpenRoot(rootDir)
+	if err != nil {
+		t.Fatalf("OpenRoot: %v", err)
+	}
+	t.Cleanup(func() { _ = libRoot.Close() })
+
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, image.NewRGBA(image.Rect(0, 0, 8, 8))); err != nil {
+		t.Fatalf("png.Encode: %v", err)
+	}
+	vol2Rel := ser.FolderName + "/Starlight Almanac - Vol. 02.cbz"
+	if err := media.PackageCBZ(libRoot, vol2Rel, []media.PageInput{{Extension: testExtPNG, Data: pngBuf.Bytes()}}, media.PackageOptions{
+		ComicInfo: &media.ComicInfo{Series: ser.TitleCanonical, Number: "2", Publisher: "Ize Press"},
+	}); err != nil {
+		t.Fatalf("PackageCBZ: %v", err)
+	}
+	if _, err := libSvc.RescanSeriesDisk(ctx, ser.ID); err != nil {
+		t.Fatalf("RescanSeriesDisk: %v", err)
+	}
+
+	assertGETContains(
+		t,
+		srv,
+		"/series/"+ser.ID.String(),
+		"1 / 3 Vols · 0 / 2 Ch.",
+		"Volume 2",
+		"Owned",
+		"CBZ · Official Digital Volume",
+		"Starlight Almanac - Vol. 02.cbz",
+		"Missing",
+		"No volume archive on disk yet",
+	)
+
+	// Series Index grid & table show volume progress ("1 / 3 Vols", 33% bar) instead of "0 / 2".
+	assertGETContains(t, srv, "/", "1 / 3 Vols", "width:33%")
+	assertGETContains(t, srv, "/?view=table", "1 / 3 Vols")
+	assertGETContains(t, srv, "/?status=missing", ser.TitleCanonical)
+
+	// Completing all 3 volumes fills the progress bar to 100% and removes the series from status=missing.
+	for _, v := range []struct {
+		file string
+		num  string
+	}{
+		{file: "/Starlight Almanac - Vol. 01.cbz", num: "1"},
+		{file: "/Starlight Almanac - Vol. 03.cbz", num: "3"},
+	} {
+		if err := media.PackageCBZ(libRoot, ser.FolderName+v.file, []media.PageInput{{Extension: testExtPNG, Data: pngBuf.Bytes()}}, media.PackageOptions{
+			ComicInfo: &media.ComicInfo{Series: ser.TitleCanonical, Number: v.num},
+		}); err != nil {
+			t.Fatalf("PackageCBZ %s: %v", v.file, err)
+		}
+	}
+	if _, err := libSvc.RescanSeriesDisk(ctx, ser.ID); err != nil {
+		t.Fatalf("RescanSeriesDisk(complete): %v", err)
+	}
+	assertGETContains(t, srv, "/", "3 / 3 Vols", "width:100%")
+	missRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(missRec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/?status=missing", nil))
+	if missRec.Code != http.StatusOK || strings.Contains(missRec.Body.String(), ser.TitleCanonical) {
+		t.Fatalf("GET /?status=missing should exclude complete volume collection (code=%d)", missRec.Code)
+	}
+}
+
 func assertCoverProxyResponse(t *testing.T, srv *web.Server, path string, wantBytes []byte) {
 	t.Helper()
 	rec := httptest.NewRecorder()
@@ -742,7 +839,7 @@ func TestM2MediaManagementImportExistingAndRescanFlow(t *testing.T) {
 	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
 	img.Set(0, 0, color.RGBA{R: 100, G: 150, B: 200, A: 255})
 	_ = png.Encode(&pngBuf, img)
-	if err := media.PackageCBZ(libRoot, "Starlight Almanac/Ch.001.cbz", []media.PageInput{{Extension: ".png", Data: pngBuf.Bytes()}}, media.PackageOptions{
+	if err := media.PackageCBZ(libRoot, "Starlight Almanac/Ch.001.cbz", []media.PageInput{{Extension: testExtPNG, Data: pngBuf.Bytes()}}, media.PackageOptions{
 		ComicInfo: &media.ComicInfo{Series: testSeriesStarlight, Number: "1", Volume: "1"},
 	}); err != nil {
 		t.Fatalf("PackageCBZ: %v", err)
@@ -846,7 +943,7 @@ func assertManageFilesManualMapping(t *testing.T, srv *web.Server, libSvc *libra
 	var pngBuf bytes.Buffer
 	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
 	_ = png.Encode(&pngBuf, img)
-	if err := media.PackageCBZ(libRoot, "Starlight Almanac/UnparseableSpecial.cbz", []media.PageInput{{Extension: ".png", Data: pngBuf.Bytes()}}, media.PackageOptions{}); err != nil {
+	if err := media.PackageCBZ(libRoot, "Starlight Almanac/UnparseableSpecial.cbz", []media.PageInput{{Extension: testExtPNG, Data: pngBuf.Bytes()}}, media.PackageOptions{}); err != nil {
 		t.Fatalf("PackageCBZ unmatched: %v", err)
 	}
 
@@ -1611,7 +1708,7 @@ func TestM5WantedCalendarConnectionsAndOPDS(t *testing.T) {
 	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
 	img.Set(0, 0, color.RGBA{R: 100, G: 150, B: 200, A: 255})
 	_ = png.Encode(&pngBuf, img)
-	if err := media.PackageCBZ(rootFS, "Starlight Almanac/Ch.001.cbz", []media.PageInput{{Extension: ".png", Data: pngBuf.Bytes()}}, media.PackageOptions{
+	if err := media.PackageCBZ(rootFS, "Starlight Almanac/Ch.001.cbz", []media.PageInput{{Extension: testExtPNG, Data: pngBuf.Bytes()}}, media.PackageOptions{
 		ComicInfo: &media.ComicInfo{Series: testSeriesStarlight, Number: "1", Volume: "1"},
 	}); err != nil {
 		t.Fatalf("PackageCBZ: %v", err)

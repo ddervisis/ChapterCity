@@ -169,7 +169,7 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 							</span>
 						}
 						<span id="series-owned-summary" class="inline-flex items-center rounded-lg border border-ink bg-leaf-soft px-2.5 py-1 font-display font-black tabular-nums text-ink">
-							{ fmt.Sprintf("%d / %d Owned", data.OwnedChapters, data.TotalChapters) }
+							{ formatSeriesOwnedSummary(data.OwnedVolumes, data.TotalVolumes, data.OwnedChapters, data.TotalChapters) }
 						</span>
 						if data.AniListURL != "" || data.MangaDexURL != "" || data.MangaUpdatesURL != "" {
 							<button type="button" popovertarget="series-links-popover" class="cap min-h-7 bg-paper-soft px-2.5 py-0.5 text-[11px] text-ink">
@@ -357,7 +357,7 @@ templ SeriesChaptersBlock(data view.SeriesDetailView, oob bool) {
 // SeriesChaptersPollResponse refreshes #series-chapters during active downloads and syncs hero/sidebar counters.
 templ SeriesChaptersPollResponse(data view.SeriesDetailView, wantedCount, queueCount int) {
 	@SeriesChaptersBlock(data, false)
-	@SeriesOwnedSummaryOOB(data.OwnedChapters, data.TotalChapters)
+	@SeriesOwnedSummaryOOB(data.OwnedVolumes, data.TotalVolumes, data.OwnedChapters, data.TotalChapters)
 	@components.NavBadgeWantedOOB(wantedCount)
 	@components.NavBadgeQueueOOB(queueCount)
 }
@@ -1019,9 +1019,23 @@ templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view
 					}
 				}
 				<span>{ grp.Heading }</span>
-				<span class="rounded-full border border-ink bg-paper-soft px-2.5 py-0.5 text-xs font-black tabular-nums text-ink">
-					{ fmt.Sprintf("%d / %d", grp.OwnedCount, grp.TotalCount) }
-				</span>
+				if len(grp.VolumeFiles) > 0 {
+					<span class="rounded-full border border-ink bg-leaf-soft px-2.5 py-0.5 text-xs font-black text-ink">
+						Owned
+					</span>
+					<span class="rounded-full border border-ink bg-paper-soft px-2.5 py-0.5 text-[11px] font-extrabold text-ink">
+						{ grp.VolumeFiles[0].Format } · { grp.VolumeFiles[0].QualityLabel }
+					</span>
+				}
+				if grp.TotalCount > 0 {
+					<span class="rounded-full border border-ink bg-paper-soft px-2.5 py-0.5 text-xs font-black tabular-nums text-ink">
+						{ fmt.Sprintf("%d / %d", grp.OwnedCount, grp.TotalCount) }
+					</span>
+				} else if len(grp.VolumeFiles) == 0 {
+					<span class="rounded-full border border-ink bg-paper-soft px-2.5 py-0.5 text-xs font-black text-muted">
+						Missing
+					</span>
+				}
 			</span>
 			<div class="flex items-center gap-1">
 				if grp.VolumeID != "" {
@@ -1054,38 +1068,81 @@ templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view
 				</span>
 			</div>
 		</summary>
-		<div class="overflow-x-auto">
-			<table class="w-full border-collapse text-left text-xs">
-				<thead>
-					<tr class="border-b border-line bg-paper-deep font-display text-[11px] font-black text-muted uppercase">
-						<th class="w-10 px-3 py-2 text-center"><span class="sr-only">Monitored</span></th>
-						for _, col := range tablePrefs.Columns {
-							if col.Visible {
-								@components.SortHeaderCell(chapterSortHeader(seriesID, col, tablePrefs))
+		if len(grp.VolumeFiles) > 0 {
+			@volumePackFilesPanel(grp.VolumeFiles, len(grp.Chapters) > 0)
+		}
+		if len(grp.Chapters) > 0 {
+			<div class="overflow-x-auto">
+				<table class="w-full border-collapse text-left text-xs">
+					<thead>
+						<tr class="border-b border-line bg-paper-deep font-display text-[11px] font-black text-muted uppercase">
+							<th class="w-10 px-3 py-2 text-center"><span class="sr-only">Monitored</span></th>
+							for _, col := range tablePrefs.Columns {
+								if col.Visible {
+									@components.SortHeaderCell(chapterSortHeader(seriesID, col, tablePrefs))
+								}
 							}
+							<th class="w-20 px-3 py-2 text-right">
+								<span class="sr-only">Actions</span>
+								<button
+									type="button"
+									popovertarget={ tablePrefs.DialogID }
+									class="icon-action"
+									title="Table Options"
+									aria-label="Configure chapter table columns"
+								>
+									<svg class="size-3.5 shrink-0" width="14" height="14" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
+								</button>
+							</th>
+						</tr>
+					</thead>
+					<tbody class="divide-y divide-line">
+						for _, ch := range grp.Chapters {
+							@ChapterRow(seriesID, ch, tablePrefs.Columns)
 						}
-						<th class="w-20 px-3 py-2 text-right">
-							<span class="sr-only">Actions</span>
-							<button
-								type="button"
-								popovertarget={ tablePrefs.DialogID }
-								class="icon-action"
-								title="Table Options"
-								aria-label="Configure chapter table columns"
-							>
-								<svg class="size-3.5 shrink-0" width="14" height="14" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
-							</button>
-						</th>
-					</tr>
-				</thead>
-				<tbody class="divide-y divide-line">
-					for _, ch := range grp.Chapters {
-						@ChapterRow(seriesID, ch, tablePrefs.Columns)
-					}
-				</tbody>
-			</table>
-		</div>
+					</tbody>
+				</table>
+			</div>
+		} else if len(grp.VolumeFiles) == 0 {
+			<div class="px-4 py-3 text-xs font-semibold text-muted">
+				No volume archive on disk yet — search above for a volume pack or map a file in Manage Files.
+			</div>
+		}
 	</details>
+}
+
+templ volumePackFilesPanel(files []view.VolumePackFileView, hasChaptersBelow bool) {
+	<ul class={ volumePackListClass(hasChaptersBelow) }>
+		for _, vf := range files {
+			<li class="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-sm">
+				<div class="flex min-w-0 flex-wrap items-center gap-2">
+					<span class="rounded-full border border-ink bg-leaf-soft px-2.5 py-0.5 text-[11px] font-black text-ink">
+						{ vf.Format } · { vf.QualityLabel }
+					</span>
+					<span class="truncate font-bold text-ink" title={ vf.Filename }>{ vf.Filename }</span>
+					<span class="text-xs font-semibold text-muted tabular-nums">
+						if vf.PageCount > 0 {
+							{ fmt.Sprintf("%d pages", vf.PageCount) } ·
+						}
+						{ vf.SizeLabel }
+						if vf.LanguageLabel != "" {
+							· { vf.LanguageLabel }
+						}
+						if vf.ScanlatorGroup != "" {
+							· [{ vf.ScanlatorGroup }]
+						}
+					</span>
+				</div>
+				<button
+					type="button"
+					popovertarget="manage-files-dialog"
+					class="cap min-h-8 bg-paper px-3 text-xs text-ink hover:bg-powder-soft"
+				>
+					Manage Files
+				</button>
+			</li>
+		}
+	</ul>
 }
 
 // disabledBookmarkButton renders the locked Sonarr-style bookmark when the parent Series is unmonitored.
@@ -1278,9 +1335,9 @@ templ chapterColumnCell(key string, ch view.ChapterRowView) {
 }
 
 // SeriesOwnedSummaryOOB updates the hero #series-owned-summary chip out-of-band.
-templ SeriesOwnedSummaryOOB(owned, total int) {
+templ SeriesOwnedSummaryOOB(ownedVols, totalVols, ownedCh, totalCh int) {
 	<span id="series-owned-summary" hx-swap-oob="outerHTML" class="inline-flex items-center rounded-lg border border-ink bg-leaf-soft px-2.5 py-1 font-display font-black tabular-nums text-ink">
-		{ fmt.Sprintf("%d / %d Owned", owned, total) }
+		{ formatSeriesOwnedSummary(ownedVols, totalVols, ownedCh, totalCh) }
 	</span>
 }
 
@@ -1289,7 +1346,7 @@ templ ChapterRowSwapResponse(seriesID string, ch view.ChapterRowView, cols []vie
 	@ChapterRow(seriesID, ch, cols)
 	@components.NavBadgeWantedOOB(oob.WantedCount)
 	if oob.UpdateOwned {
-		@SeriesOwnedSummaryOOB(oob.Owned, oob.Total)
+		@SeriesOwnedSummaryOOB(oob.OwnedVolumes, oob.TotalVolumes, oob.Owned, oob.Total)
 	}
 	if oob.ToastMsg != "" {
 		@components.ToastOOB(oob.ToastMsg)
@@ -1301,7 +1358,7 @@ templ VolumeGroupSwapResponse(seriesID string, grp view.VolumeGroupView, tablePr
 	@VolumeGroupCard(seriesID, grp, tablePrefs)
 	@components.NavBadgeWantedOOB(oob.WantedCount)
 	if oob.UpdateOwned {
-		@SeriesOwnedSummaryOOB(oob.Owned, oob.Total)
+		@SeriesOwnedSummaryOOB(oob.OwnedVolumes, oob.TotalVolumes, oob.Owned, oob.Total)
 	}
 	if oob.ToastMsg != "" {
 		@components.ToastOOB(oob.ToastMsg)
@@ -1939,13 +1996,30 @@ templ InteractiveSearchResults(v view.InteractiveSearchView) {
 // SeriesRefreshSwapResponse renders the refreshed tab panel plus OOB hero owned count, Wanted badge, reset dialogs, and toast.
 templ SeriesRefreshSwapResponse(data view.SeriesDetailView, wantedCount int, toastMsg string) {
 	@SeriesTabPanel(data, false)
-	@SeriesOwnedSummaryOOB(data.OwnedChapters, data.TotalChapters)
+	@SeriesOwnedSummaryOOB(data.OwnedVolumes, data.TotalVolumes, data.OwnedChapters, data.TotalChapters)
 	@components.NavBadgeWantedOOB(wantedCount)
 	@SeriesMonitoringDialog(data, true)
 	@SeriesManageFilesDialog(data, true)
 	if toastMsg != "" {
 		@components.ToastOOB(toastMsg)
 	}
+}
+
+func formatSeriesOwnedSummary(ownedVols, totalVols, ownedCh, totalCh int) string {
+	if ownedVols > 0 && totalVols > 0 {
+		if totalCh > 0 {
+			return fmt.Sprintf("%d / %d Vols · %d / %d Ch.", ownedVols, totalVols, ownedCh, totalCh)
+		}
+		return fmt.Sprintf("%d / %d Vols Owned", ownedVols, totalVols)
+	}
+	return fmt.Sprintf("%d / %d Owned", ownedCh, totalCh)
+}
+
+func volumePackListClass(hasChaptersBelow bool) string {
+	if hasChaptersBelow {
+		return "divide-y divide-line border-b border-line"
+	}
+	return "divide-y divide-line"
 }
 
 func hasDirectCandidates(cands []view.SearchCandidateView) bool {

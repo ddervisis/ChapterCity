@@ -35,7 +35,9 @@ func (s *Service) RefreshSeries(ctx context.Context, seriesID uuid.UUID) (*Refre
 		Where(series.IDEQ(seriesID)).
 		WithAliases().
 		WithVolumes().
-		WithChapters().
+		WithChapters(func(cq *ent.ChapterQuery) {
+			cq.WithMediaFile()
+		}).
 		Only(ctx)
 	if err != nil {
 		return nil, mapNotFound("series", err)
@@ -311,11 +313,8 @@ func enrichExistingChapterTx(ctx context.Context, tx *ent.Tx, cur *ent.Chapter, 
 		u.SetTitle(ch.Title)
 		changed = true
 	}
-	if cur.VolumeID == nil && ch.VolumeNumber != nil {
-		if volID, ok := volIDByNum[*ch.VolumeNumber]; ok {
-			u.SetVolumeID(volID)
-			changed = true
-		}
+	if applyChapterVolumeSync(u, cur, ch, volIDByNum) {
+		changed = true
 	}
 	if cur.ReleasedAt == nil && ch.ReleasedAt != nil {
 		u.SetReleasedAt(*ch.ReleasedAt)
@@ -331,4 +330,21 @@ func enrichExistingChapterTx(ctx context.Context, tx *ent.Tx, cur *ent.Chapter, 
 	}
 
 	return true, nil
+}
+
+func applyChapterVolumeSync(u *ent.ChapterUpdateOne, cur *ent.Chapter, ch metadata.CanonicalChapter, volIDByNum map[float64]uuid.UUID) bool {
+	if cur.MetadataSource == chapter.MetadataSourceMangadex && ch.Source == domain.MetadataSourceMangaDex && cur.VolumeID != nil && ch.VolumeNumber == nil {
+		u.ClearVolume()
+		if cur.Edges.MediaFile != nil && cur.Edges.MediaFile.IsVolumePack {
+			u.ClearMediaFile()
+		}
+		return true
+	}
+	if cur.VolumeID == nil && ch.VolumeNumber != nil {
+		if volID, ok := volIDByNum[*ch.VolumeNumber]; ok {
+			u.SetVolumeID(volID)
+			return true
+		}
+	}
+	return false
 }
