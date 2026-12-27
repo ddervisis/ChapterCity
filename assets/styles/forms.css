@@ -12,6 +12,72 @@
     padding-inline-end: 2.25rem !important;
   }
 
+  /* Theme-aware native <select> popup styling (Firefox/Safari fallback + modern CSS base-select) */
+  select {
+    accent-color: var(--color-accent);
+  }
+
+  select option,
+  select optgroup {
+    background-color: var(--color-paper-soft);
+    color: var(--color-ink);
+  }
+
+  select option:checked {
+    background-color: #6c5ce7;
+    color: #ffffff;
+  }
+
+  @supports (appearance: base-select) {
+    .select-chevron,
+    .select-chevron::picker(select) {
+      appearance: base-select;
+    }
+
+    .select-chevron {
+      align-items: center;
+    }
+
+    .select-chevron::picker-icon {
+      display: none;
+    }
+
+    .select-chevron::picker(select) {
+      margin-block-start: 0.25rem;
+      padding: 0.25rem;
+      border: 2px solid var(--color-border);
+      border-radius: 0.75rem;
+      background-color: var(--color-paper-soft);
+      color: var(--color-ink);
+      box-shadow: var(--shadow-key-lg);
+    }
+
+    .select-chevron option {
+      padding: 0.4rem 0.65rem;
+      border-radius: 0.5rem;
+      background-color: transparent;
+      color: var(--color-ink);
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .select-chevron option:hover,
+    .select-chevron option:focus-visible {
+      background-color: color-mix(in srgb, var(--color-accent) 22%, var(--color-paper-soft));
+      color: var(--color-ink);
+    }
+
+    .select-chevron option:checked {
+      background-color: #6c5ce7;
+      color: #ffffff;
+    }
+
+    .select-chevron option::checkmark {
+      color: currentColor;
+      font-size: 0.75em;
+    }
+  }
+
   /* Pure-CSS tactile toggle switch on native <input type="checkbox"> */
   .toggle {
     --toggle-on: var(--color-leaf);
