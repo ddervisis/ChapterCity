@@ -150,8 +150,8 @@ func assertLazyChaptersPaginationSortAndFilter(t *testing.T, srv *web.Server, se
 
 	p1 := fetchHTMXHTML(t, srv, "/series/"+seriesID+"/chapters-page?page=1")
 	assertHTMLMatches(t, "chapters page 1", p1,
-		[]string{"250 chapters", "Arc Chapter 1", revealedAttr, `hx-target="this"`, "append=1", "page=2"},
-		[]string{"Arc Chapter 51", "Page 1 / 5"},
+		[]string{"Arc Chapter 1", "50 / 250", revealedAttr, `hx-target="this"`, "append=1", "page=2"},
+		[]string{"Arc Chapter 51", "Page 1 / 5", "Filter chapter"},
 	)
 
 	// Scroll append chunk returns raw <tr> rows + next revealed sentinel without re-wrapping <table>.
@@ -172,7 +172,7 @@ func assertLazyChaptersPaginationSortAndFilter(t *testing.T, srv *web.Server, se
 	assertHTMLMatches(t, "chapters desc", desc, []string{"Arc Chapter 250"}, []string{"Arc Chapter 1<"})
 
 	filtered := fetchHTMXHTML(t, srv, "/series/"+seriesID+"/chapters-page?page=1&q=249")
-	assertHTMLMatches(t, "chapters filter", filtered, []string{"1 matching chapters", "Arc Chapter 249"}, []string{"Arc Chapter 250", revealedAttr})
+	assertHTMLMatches(t, "chapters filter", filtered, []string{"Arc Chapter 249"}, []string{"Arc Chapter 250", revealedAttr})
 }
 
 func assertLazyManageFilesDialogPaginationAndDatalistSave(t *testing.T, srv *web.Server, libSvc *library.Service, seriesID string) {

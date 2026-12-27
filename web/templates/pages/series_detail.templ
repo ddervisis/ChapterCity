@@ -1037,47 +1037,11 @@ templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view
 	</details>
 }
 
-// VolumeChaptersTableBody renders the chapter table with top filter bar and HTMX infinite scroll (50 rows per chunk).
+// VolumeChaptersTableBody renders the chapter table with HTMX infinite scroll (50 rows per chunk).
 templ VolumeChaptersTableBody(seriesID string, grp view.VolumeGroupView, tablePrefs view.TablePrefsView) {
-	if isPaginatedChapterGroup(grp) {
-		<div class="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-paper px-4 py-2 text-xs">
-			<form
-				method="get"
-				action={ templ.SafeURL("/series/" + seriesID) }
-				hx-get={ chapterGroupFilterBaseURL(seriesID, grp.VolumeID, tablePrefs.SortCol, tablePrefs.SortDir) }
-				hx-target={ "#" + volumeChaptersBodyID(grp.VolumeID) }
-				hx-swap="innerHTML"
-				class="flex items-center gap-1.5"
-			>
-				<input type="hidden" name="tab" value="chapters"/>
-				<input
-					type="search"
-					name="q"
-					value={ grp.ChapterQuery }
-					placeholder="Filter chapter # or title…"
-					aria-label={ "Filter chapters in " + grp.Heading }
-					hx-get={ chapterGroupFilterBaseURL(seriesID, grp.VolumeID, tablePrefs.SortCol, tablePrefs.SortDir) }
-					hx-trigger="input changed delay:250ms, search"
-					hx-target={ "#" + volumeChaptersBodyID(grp.VolumeID) }
-					hx-swap="innerHTML"
-					class="h-8 w-56 rounded-lg border-2 border-ink bg-paper-soft px-2.5 text-xs font-bold text-ink placeholder:text-muted"
-				/>
-				<button type="submit" class="cap min-h-8 bg-paper-soft px-2.5 text-[11px] text-ink hover:bg-powder-soft">
-					Filter
-				</button>
-			</form>
-			<span class="font-bold tabular-nums text-muted">
-				if grp.ChapterQuery != "" {
-					{ fmt.Sprintf("%d matching chapters", grp.FilteredCount) }
-				} else {
-					{ fmt.Sprintf("%d chapters", grp.FilteredCount) }
-				}
-			</span>
-		</div>
-	}
 	if len(grp.Chapters) == 0 {
 		<div class="px-4 py-5 text-center text-xs font-semibold text-muted">
-			No chapters matching <span class="font-bold text-ink">{ grp.ChapterQuery }</span>.
+			No chapters found.
 		</div>
 	} else {
 		<div class="overflow-x-auto">
@@ -2231,15 +2195,6 @@ func visibleChapterColsCount(cols []view.TableColumnView) int {
 		}
 	}
 	return n
-}
-
-func chapterGroupFilterBaseURL(seriesID, volumeID, sortCol, sortDir string) string {
-	return view.QueryURL("/series/"+seriesID+"/chapters-page", [][2]string{
-		{"volume_id", volumeID},
-		{"page", "1"},
-		{"sort", sortCol},
-		{"dir", sortDir},
-	})
 }
 
 func manageFilesTargetListID(inDialog bool) string {
