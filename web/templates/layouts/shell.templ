@@ -25,7 +25,7 @@ func pageTitle(title string) string {
 }
 
 func navLinkClass(active bool) string {
-	base := "app-shell-item sidebar-nav-link flex min-h-9 items-center justify-between gap-2 px-3 py-1.5 font-display text-sm font-extrabold no-underline"
+	base := "app-shell-item sidebar-nav-link flex min-h-[38px] items-center justify-between gap-2 px-3 py-1.5 font-display text-[15px] font-extrabold no-underline"
 	if active {
 		return base + " sidebar-nav-link--active"
 	}
@@ -41,7 +41,7 @@ func navSectionClass(active bool) string {
 }
 
 func subNavLinkClass(active bool) string {
-	base := "sidebar-sub-link flex min-h-8 items-center px-3 py-1 text-xs font-bold no-underline"
+	base := "sidebar-sub-link flex min-h-[33px] items-center px-3 py-1 text-[13px] font-bold no-underline"
 	if active {
 		return base + " sidebar-sub-link--active font-extrabold"
 	}
@@ -227,7 +227,7 @@ templ sidebarNav(meta view.PageMeta, withIDs bool) {
 		<div class={ navSectionClass(meta.ActiveNav == "series" || meta.ActiveNav == "add") }>
 			<a href="/" class={ navLinkClass(meta.ActiveNav == "series") } if meta.ActiveNav == "series" { aria-current="page" }>
 				<span class="inline-flex items-center gap-2.5">
-					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#grid"></use></svg>
+					<svg class="size-[18px] shrink-0" width="18" height="18" aria-hidden="true"><use href="/static/icons.svg#grid"></use></svg>
 					<span class="app-shell-label">Series</span>
 				</span>
 			</a>
@@ -241,7 +241,7 @@ templ sidebarNav(meta view.PageMeta, withIDs bool) {
 		<div class={ navSectionClass(meta.ActiveNav == "calendar") }>
 			<a href="/calendar" class={ navLinkClass(meta.ActiveNav == "calendar") } if meta.ActiveNav == "calendar" { aria-current="page" }>
 				<span class="inline-flex items-center gap-2.5">
-					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#card"></use></svg>
+					<svg class="size-[18px] shrink-0" width="18" height="18" aria-hidden="true"><use href="/static/icons.svg#card"></use></svg>
 					<span class="app-shell-label">Calendar</span>
 				</span>
 			</a>
@@ -249,7 +249,7 @@ templ sidebarNav(meta view.PageMeta, withIDs bool) {
 		<div class={ navSectionClass(meta.ActiveNav == "activity") }>
 			<a href="/activity/queue" class={ navLinkClass(meta.ActiveNav == "activity" && meta.ActiveSubNav == "") } if meta.ActiveNav == "activity" && meta.ActiveSubNav == "queue" { aria-current="page" }>
 				<span class="inline-flex items-center gap-2.5">
-					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#clock"></use></svg>
+					<svg class="size-[18px] shrink-0" width="18" height="18" aria-hidden="true"><use href="/static/icons.svg#clock"></use></svg>
 					<span class="app-shell-label">Activity</span>
 				</span>
 				<span { badgeIDAttrs(withIDs, "nav-badge-queue")... }>
@@ -269,7 +269,7 @@ templ sidebarNav(meta view.PageMeta, withIDs bool) {
 		<div class={ navSectionClass(meta.ActiveNav == "wanted") }>
 			<a href="/wanted/missing" class={ navLinkClass(meta.ActiveNav == "wanted" && meta.ActiveSubNav == "") } if meta.ActiveNav == "wanted" && meta.ActiveSubNav == "missing" { aria-current="page" }>
 				<span class="inline-flex items-center gap-2.5">
-					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bolt"></use></svg>
+					<svg class="size-[18px] shrink-0" width="18" height="18" aria-hidden="true"><use href="/static/icons.svg#bolt"></use></svg>
 					<span class="app-shell-label">Wanted</span>
 				</span>
 				<span { badgeIDAttrs(withIDs, "nav-badge-wanted")... }>
@@ -289,7 +289,7 @@ templ sidebarNav(meta view.PageMeta, withIDs bool) {
 		<div class={ navSectionClass(meta.ActiveNav == "settings") }>
 			<a href="/settings" class={ navLinkClass(meta.ActiveNav == "settings" && meta.ActiveSubNav == "") } if meta.ActiveNav == "settings" && meta.ActiveSubNav == "" { aria-current="page" }>
 				<span class="inline-flex items-center gap-2.5">
-					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
+					<svg class="size-[18px] shrink-0" width="18" height="18" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
 					<span class="app-shell-label">Settings</span>
 				</span>
 			</a>
@@ -307,7 +307,7 @@ templ sidebarNav(meta view.PageMeta, withIDs bool) {
 		<div class={ navSectionClass(meta.ActiveNav == "system") }>
 			<a href="/system/status" class={ navLinkClass(meta.ActiveNav == "system" && meta.ActiveSubNav == "") }>
 				<span class="inline-flex items-center gap-2.5">
-					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#monitor"></use></svg>
+					<svg class="size-[18px] shrink-0" width="18" height="18" aria-hidden="true"><use href="/static/icons.svg#monitor"></use></svg>
 					<span class="app-shell-label">System</span>
 				</span>
 				<span { badgeIDAttrs(withIDs, "nav-badge-health")... }>
