@@ -665,6 +665,35 @@ func TestSeriesDetailZeroChapterVolumePackRendering(t *testing.T) {
 		"Missing",
 		"No volume archive on disk yet",
 	)
+
+	// Series Index grid & table show volume progress ("1 / 3 Vols", 33% bar) instead of "0 / 2".
+	assertGETContains(t, srv, "/", "1 / 3 Vols", "width:33%")
+	assertGETContains(t, srv, "/?view=table", "1 / 3 Vols")
+	assertGETContains(t, srv, "/?status=missing", ser.TitleCanonical)
+
+	// Completing all 3 volumes fills the progress bar to 100% and removes the series from status=missing.
+	for _, v := range []struct {
+		file string
+		num  string
+	}{
+		{file: "/Starlight Almanac - Vol. 01.cbz", num: "1"},
+		{file: "/Starlight Almanac - Vol. 03.cbz", num: "3"},
+	} {
+		if err := media.PackageCBZ(libRoot, ser.FolderName+v.file, []media.PageInput{{Extension: testExtPNG, Data: pngBuf.Bytes()}}, media.PackageOptions{
+			ComicInfo: &media.ComicInfo{Series: ser.TitleCanonical, Number: v.num},
+		}); err != nil {
+			t.Fatalf("PackageCBZ %s: %v", v.file, err)
+		}
+	}
+	if _, err := libSvc.RescanSeriesDisk(ctx, ser.ID); err != nil {
+		t.Fatalf("RescanSeriesDisk(complete): %v", err)
+	}
+	assertGETContains(t, srv, "/", "3 / 3 Vols", "width:100%")
+	missRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(missRec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/?status=missing", nil))
+	if missRec.Code != http.StatusOK || strings.Contains(missRec.Body.String(), ser.TitleCanonical) {
+		t.Fatalf("GET /?status=missing should exclude complete volume collection (code=%d)", missRec.Code)
+	}
 }
 
 func assertCoverProxyResponse(t *testing.T, srv *web.Server, path string, wantBytes []byte) {

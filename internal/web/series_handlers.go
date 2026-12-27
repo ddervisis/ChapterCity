@@ -66,10 +66,7 @@ func handleSeriesIndex(authSvc AuthService, libSvc LibraryService) echo.HandlerF
 
 		cards := make([]view.SeriesCardView, 0, len(items))
 		for _, it := range items {
-			pct := 0
-			if it.TotalChapters > 0 {
-				pct = (it.OwnedChapters * 100) / it.TotalChapters
-			}
+			progressLabel, progressHint, pct := computeSeriesCardProgress(it)
 			yearStr := ""
 			if it.StartYear != nil {
 				yearStr = strconv.Itoa(*it.StartYear)
@@ -85,10 +82,14 @@ func handleSeriesIndex(authSvc AuthService, libSvc LibraryService) echo.HandlerF
 				IsAdult:           it.IsAdult,
 				CoverURL:          media.PublicURL(it.CoverKey),
 				StartYear:         yearStr,
+				OwnedVolumes:      it.OwnedVolumes,
+				TotalVolumes:      it.TotalVolumes,
 				OwnedChapters:     it.OwnedChapters,
 				TotalChapters:     it.TotalChapters,
 				MissingMonitored:  it.MissingMonitored,
 				ProgressPct:       pct,
+				ProgressLabel:     progressLabel,
+				ProgressHint:      progressHint,
 			})
 		}
 
@@ -115,6 +116,30 @@ func handleSeriesIndex(authSvc AuthService, libSvc LibraryService) echo.HandlerF
 		meta := buildPageMeta(c, authSvc, libSvc, "Series", "series", "")
 		return Render(c, http.StatusOK, pages.SeriesIndexPage(meta, data))
 	}
+}
+
+func computeSeriesCardProgress(it library.SeriesListItem) (label, hint string, pct int) {
+	chPct := 0
+	if it.TotalChapters > 0 {
+		chPct = min((it.OwnedChapters*100)/it.TotalChapters, 100)
+	}
+	volPct := 0
+	if it.TotalVolumes > 0 {
+		volPct = min((it.OwnedVolumes*100)/it.TotalVolumes, 100)
+	}
+
+	if it.OwnedVolumes > 0 && it.TotalVolumes > 0 && (it.OwnedChapters == 0 || volPct >= chPct) {
+		label = fmt.Sprintf("%d / %d Vols", it.OwnedVolumes, it.TotalVolumes)
+		hint = label
+		if it.TotalChapters > 0 {
+			hint = fmt.Sprintf("%d / %d Vols · %d / %d Ch.", it.OwnedVolumes, it.TotalVolumes, it.OwnedChapters, it.TotalChapters)
+		}
+		return label, hint, volPct
+	}
+
+	label = fmt.Sprintf("%d / %d", it.OwnedChapters, it.TotalChapters)
+	hint = fmt.Sprintf("%d / %d chapters owned", it.OwnedChapters, it.TotalChapters)
+	return label, hint, chPct
 }
 
 func handleAddSeriesGet(authSvc AuthService, libSvc LibraryService, coverProxy *coverPreviewCache) echo.HandlerFunc {

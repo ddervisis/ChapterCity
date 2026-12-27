@@ -158,10 +158,14 @@ type SeriesCardView struct {
 	IsAdult           bool
 	CoverURL          string
 	StartYear         string
+	OwnedVolumes      int
+	TotalVolumes      int
 	OwnedChapters     int
 	TotalChapters     int
 	MissingMonitored  int
 	ProgressPct       int
+	ProgressLabel     string
+	ProgressHint      string
 }
 
 // SeriesIndexView backs the Series Index page (/).

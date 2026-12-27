@@ -68,6 +68,8 @@ type SeriesListItem struct {
 	IsAdult           bool
 	CoverKey          string
 	StartYear         *int
+	OwnedVolumes      int
+	TotalVolumes      int
 	OwnedChapters     int
 	TotalChapters     int
 	MissingMonitored  int
@@ -454,6 +456,8 @@ func (s *Service) ListSeries(ctx context.Context, filter SeriesListFilter) ([]Se
 func (s *Service) buildSeriesListQuery(ctx context.Context, filter SeriesListFilter) (*ent.SeriesQuery, bool, error) {
 	q := s.store.ReadClient().Series.Query().
 		WithLibrary().
+		WithVolumes().
+		WithMediaFiles().
 		WithChapters()
 
 	if filter.LibraryID != nil && *filter.LibraryID != uuid.Nil {
@@ -489,6 +493,11 @@ func buildSeriesListItems(rows []*ent.Series, missingOnly bool) []SeriesListItem
 	items := make([]SeriesListItem, 0, len(rows))
 	for _, row := range rows {
 		owned, missingMonitored := countChapterOwnership(row.Edges.Chapters)
+		ownedVols := countOwnedVolumes(row.Edges.Volumes, row.Edges.MediaFiles)
+		totalVols := len(row.Edges.Volumes)
+		if totalVols > 0 && ownedVols >= totalVols {
+			missingMonitored = 0
+		}
 		if missingOnly && missingMonitored == 0 {
 			continue
 		}
@@ -511,6 +520,8 @@ func buildSeriesListItems(rows []*ent.Series, missingOnly bool) []SeriesListItem
 			IsAdult:           row.IsAdult,
 			CoverKey:          row.CoverKey,
 			StartYear:         row.StartYear,
+			OwnedVolumes:      ownedVols,
+			TotalVolumes:      totalVols,
 			OwnedChapters:     owned,
 			TotalChapters:     len(row.Edges.Chapters),
 			MissingMonitored:  missingMonitored,
@@ -518,6 +529,23 @@ func buildSeriesListItems(rows []*ent.Series, missingOnly bool) []SeriesListItem
 	}
 
 	return items
+}
+
+func countOwnedVolumes(volumes []*ent.Volume, files []*ent.MediaFile) int {
+	if len(volumes) == 0 || len(files) == 0 {
+		return 0
+	}
+	volNumExists := make(map[float64]struct{}, len(volumes))
+	for _, vol := range volumes {
+		volNumExists[vol.VolumeNumber] = struct{}{}
+	}
+	ownedNums := make(map[float64]struct{}, len(volumes))
+	for _, mf := range files {
+		if isMatchedVolumePack(mf, volNumExists) {
+			ownedNums[*mf.VolumeNumber] = struct{}{}
+		}
+	}
+	return len(ownedNums)
 }
 
 func countChapterOwnership(chapters []*ent.Chapter) (owned, missingMonitored int) {

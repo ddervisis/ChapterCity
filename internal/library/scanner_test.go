@@ -276,6 +276,20 @@ func TestDiskScannerVolumeCBZWithComicInfoNumberAndZeroChapterVolumes(t *testing
 		t.Fatalf("GetSeriesDetail(healed): %v", err)
 	}
 	assertVolumeCBZScanDetail(t, healed)
+	assertListSeriesVolumeComplete(t, svc)
+}
+
+func assertListSeriesVolumeComplete(t *testing.T, svc *library.Service) {
+	t.Helper()
+	ctx := t.Context()
+	listed, err := svc.ListSeries(ctx, library.SeriesListFilter{})
+	if err != nil || len(listed) != 1 || listed[0].OwnedVolumes != 4 || listed[0].TotalVolumes != 4 || listed[0].MissingMonitored != 0 {
+		t.Fatalf("ListSeries = %+v, err=%v; want 4/4 volumes owned & 0 missing", listed, err)
+	}
+	missing, err := svc.ListSeries(ctx, library.SeriesListFilter{Status: "missing"})
+	if err != nil || len(missing) != 0 {
+		t.Fatalf("ListSeries(missing) = %+v, err=%v; want 0 (all volumes owned)", missing, err)
+	}
 }
 
 func TestRefreshSeriesClearsStaleMangaDexChapterVolumes(t *testing.T) {
