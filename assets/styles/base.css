@@ -142,7 +142,7 @@
   }
 
   /* Option B: Cool Silver-Mist info pills & metadata chips */
-  :root:has(#theme-state[data-theme="dark"]) .chip,
+  :root:has(#theme-state[data-theme="dark"]) .chip:not(.bg-leaf-soft):not(.bg-candy-soft):not(.bg-butter-soft):not(.bg-powder-soft):not(.bg-lilac-soft),
   :root:has(#theme-state[data-theme="dark"]) header .inline-flex.bg-paper-soft,
   :root:has(#theme-state[data-theme="dark"]) .volume-group-card > summary span.bg-paper-soft {
     background-color: #dcd6ea;
@@ -306,7 +306,7 @@
       background-color: var(--color-powder-soft);
     }
 
-    :root:has(#theme-state[data-theme="auto"]) .chip,
+    :root:has(#theme-state[data-theme="auto"]) .chip:not(.bg-leaf-soft):not(.bg-candy-soft):not(.bg-butter-soft):not(.bg-powder-soft):not(.bg-lilac-soft),
     :root:has(#theme-state[data-theme="auto"]) header .inline-flex.bg-paper-soft,
     :root:has(#theme-state[data-theme="auto"]) .volume-group-card > summary span.bg-paper-soft {
       background-color: #dcd6ea;
