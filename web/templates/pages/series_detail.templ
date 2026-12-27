@@ -14,7 +14,7 @@ import (
 // with a flush icon-over-text toolbar, full-width hero, and HTMX-switched tabs.
 templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 	@layouts.AppShell(meta) {
-		<div class="surface flex flex-wrap items-center gap-1 border-b-2 border-ink bg-paper-soft px-4 py-1.5 md:px-6" role="toolbar" aria-label="Series actions">
+		<div class="surface flex flex-wrap items-center gap-1 border-b-2 border-ink bg-paper-soft px-4 py-1 md:px-6" role="toolbar" aria-label="Series actions">
 			<form
 				method="post"
 				action={ templ.SafeURL("/series/" + data.ID + "/refresh") }
@@ -45,7 +45,7 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 				<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#user"></use></svg>
 				<span>Interactive Search</span>
 			</button>
-			<span class="mx-1.5 hidden h-9 w-0.5 bg-line sm:block" aria-hidden="true"></span>
+			<span class="mx-1.5 hidden h-7 w-0.5 bg-line sm:block" aria-hidden="true"></span>
 			<button
 				type="button"
 				popovertarget="manage-files-dialog"
@@ -79,7 +79,7 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 				<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#edit"></use></svg>
 				<span>Edit</span>
 			</button>
-			<span class="mx-1.5 hidden h-9 w-0.5 bg-line sm:block" aria-hidden="true"></span>
+			<span class="mx-1.5 hidden h-7 w-0.5 bg-line sm:block" aria-hidden="true"></span>
 			<button
 				type="button"
 				popovertarget="delete-series-dialog"
