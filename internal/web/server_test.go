@@ -259,6 +259,84 @@ func assertDarkThemeStylesheet(t *testing.T, srv *web.Server) {
 	if strings.Contains(css, "#e6ddd0") {
 		t.Fatal("/static/site.css still contains retired light-sticker dark-mode override #e6ddd0")
 	}
+	for _, stale := range []string{"#6b5317", "#2e2618"} {
+		if strings.Contains(css, stale) {
+			t.Fatalf("/static/site.css still contains stale Auto dark-mode token %q", stale)
+		}
+	}
+	assertDarkAutoThemeParity(t)
+}
+
+func assertDarkAutoThemeParity(t *testing.T) {
+	t.Helper()
+
+	raw, err := os.ReadFile(filepath.Join("..", "..", "assets", "styles", "base.css"))
+	if err != nil {
+		t.Fatalf("read assets/styles/base.css: %v", err)
+	}
+	src := string(raw)
+
+	darkTokens := extractBraceBlock(t, src, `:root:where([data-theme="dark"], [data-theme="dark"] *)`)
+	autoTokens := extractBraceBlock(t, src, `:root:where(:root:not([data-theme]), :root:not([data-theme]) *)`)
+	if normalizeCSSForParity(darkTokens) != normalizeCSSForParity(autoTokens) {
+		t.Fatalf("Dark and Auto token blocks in assets/styles/base.css drifted:\nDark: %s\nAuto: %s", darkTokens, autoTokens)
+	}
+
+	utilBlock := extractBraceBlock(t, src, "@layer utilities")
+	mediaStart := strings.Index(utilBlock, "@media (prefers-color-scheme: dark)")
+	if mediaStart < 0 {
+		t.Fatal("@layer utilities missing @media (prefers-color-scheme: dark) block")
+	}
+	darkUtils := utilBlock[:mediaStart]
+	autoUtils := strings.ReplaceAll(extractBraceBlock(t, utilBlock[mediaStart:], "@media (prefers-color-scheme: dark)"), ":root:not([data-theme])", `[data-theme="dark"]`)
+	if normalizeCSSForParity(darkUtils) != normalizeCSSForParity(autoUtils) {
+		t.Fatal("Dark and Auto utility rules in assets/styles/base.css drifted")
+	}
+}
+
+func extractBraceBlock(t *testing.T, src, header string) string {
+	t.Helper()
+
+	idx := strings.Index(src, header)
+	if idx < 0 {
+		t.Fatalf("CSS header %q not found", header)
+	}
+	open := strings.IndexByte(src[idx+len(header):], '{')
+	if open < 0 {
+		t.Fatalf("opening brace for %q not found", header)
+	}
+	start := idx + len(header) + open + 1
+	depth := 1
+	for i := start; i < len(src); i++ {
+		switch src[i] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return src[start:i]
+			}
+		}
+	}
+	t.Fatalf("unterminated CSS block for %q", header)
+	return ""
+}
+
+func normalizeCSSForParity(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		if i+1 < len(s) && s[i] == '/' && s[i+1] == '*' {
+			end := strings.Index(s[i+2:], "*/")
+			if end < 0 {
+				break
+			}
+			i += end + 4
+			continue
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	return strings.Join(strings.Fields(b.String()), " ")
 }
 
 func TestHTMXPartialAndErrorContract(t *testing.T) {
