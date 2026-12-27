@@ -1019,9 +1019,22 @@ templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view
 					}
 				}
 				<span>{ grp.Heading }</span>
-				<span class="rounded-full border border-ink bg-paper-soft px-2.5 py-0.5 text-xs font-black tabular-nums text-ink">
-					{ fmt.Sprintf("%d / %d", grp.OwnedCount, grp.TotalCount) }
-				</span>
+				if grp.TotalCount > 0 {
+					<span class="rounded-full border border-ink bg-paper-soft px-2.5 py-0.5 text-xs font-black tabular-nums text-ink">
+						{ fmt.Sprintf("%d / %d", grp.OwnedCount, grp.TotalCount) }
+					</span>
+				} else if len(grp.VolumeFiles) > 0 {
+					<span class="rounded-full border border-ink bg-leaf-soft px-2.5 py-0.5 text-xs font-black text-ink">
+						Owned
+					</span>
+					<span class="rounded-full border border-ink bg-paper-soft px-2.5 py-0.5 text-[11px] font-extrabold text-ink">
+						{ grp.VolumeFiles[0].Format } · { grp.VolumeFiles[0].QualityLabel }
+					</span>
+				} else {
+					<span class="rounded-full border border-ink bg-paper-soft px-2.5 py-0.5 text-xs font-black tabular-nums text-muted">
+						0 / 0
+					</span>
+				}
 			</span>
 			<div class="flex items-center gap-1">
 				if grp.VolumeID != "" {
@@ -1054,38 +1067,80 @@ templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view
 				</span>
 			</div>
 		</summary>
-		<div class="overflow-x-auto">
-			<table class="w-full border-collapse text-left text-xs">
-				<thead>
-					<tr class="border-b border-line bg-paper-deep font-display text-[11px] font-black text-muted uppercase">
-						<th class="w-10 px-3 py-2 text-center"><span class="sr-only">Monitored</span></th>
-						for _, col := range tablePrefs.Columns {
-							if col.Visible {
-								@components.SortHeaderCell(chapterSortHeader(seriesID, col, tablePrefs))
+		if len(grp.Chapters) > 0 {
+			<div class="overflow-x-auto">
+				<table class="w-full border-collapse text-left text-xs">
+					<thead>
+						<tr class="border-b border-line bg-paper-deep font-display text-[11px] font-black text-muted uppercase">
+							<th class="w-10 px-3 py-2 text-center"><span class="sr-only">Monitored</span></th>
+							for _, col := range tablePrefs.Columns {
+								if col.Visible {
+									@components.SortHeaderCell(chapterSortHeader(seriesID, col, tablePrefs))
+								}
 							}
+							<th class="w-20 px-3 py-2 text-right">
+								<span class="sr-only">Actions</span>
+								<button
+									type="button"
+									popovertarget={ tablePrefs.DialogID }
+									class="icon-action"
+									title="Table Options"
+									aria-label="Configure chapter table columns"
+								>
+									<svg class="size-3.5 shrink-0" width="14" height="14" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
+								</button>
+							</th>
+						</tr>
+					</thead>
+					<tbody class="divide-y divide-line">
+						for _, ch := range grp.Chapters {
+							@ChapterRow(seriesID, ch, tablePrefs.Columns)
 						}
-						<th class="w-20 px-3 py-2 text-right">
-							<span class="sr-only">Actions</span>
-							<button
-								type="button"
-								popovertarget={ tablePrefs.DialogID }
-								class="icon-action"
-								title="Table Options"
-								aria-label="Configure chapter table columns"
-							>
-								<svg class="size-3.5 shrink-0" width="14" height="14" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
-							</button>
-						</th>
-					</tr>
-				</thead>
-				<tbody class="divide-y divide-line">
-					for _, ch := range grp.Chapters {
-						@ChapterRow(seriesID, ch, tablePrefs.Columns)
-					}
-				</tbody>
-			</table>
-		</div>
+					</tbody>
+				</table>
+			</div>
+		} else if len(grp.VolumeFiles) > 0 {
+			@volumePackFilesPanel(grp.VolumeFiles)
+		} else {
+			<div class="px-4 py-3 text-xs font-semibold text-muted">
+				No chapters listed by metadata for this volume yet — search above for a volume pack or map a file in Manage Files.
+			</div>
+		}
 	</details>
+}
+
+templ volumePackFilesPanel(files []view.VolumePackFileView) {
+	<ul class="divide-y divide-line">
+		for _, vf := range files {
+			<li class="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-sm">
+				<div class="flex min-w-0 flex-wrap items-center gap-2">
+					<span class="rounded-full border border-ink bg-leaf-soft px-2.5 py-0.5 text-[11px] font-black text-ink">
+						{ vf.Format } · { vf.QualityLabel }
+					</span>
+					<span class="truncate font-bold text-ink" title={ vf.Filename }>{ vf.Filename }</span>
+					<span class="text-xs font-semibold text-muted tabular-nums">
+						if vf.PageCount > 0 {
+							{ fmt.Sprintf("%d pages", vf.PageCount) } ·
+						}
+						{ vf.SizeLabel }
+						if vf.LanguageLabel != "" {
+							· { vf.LanguageLabel }
+						}
+						if vf.ScanlatorGroup != "" {
+							· [{ vf.ScanlatorGroup }]
+						}
+					</span>
+				</div>
+				<button
+					type="button"
+					popovertarget="manage-files-dialog"
+					class="cap min-h-8 bg-paper px-3 text-xs text-ink hover:bg-powder-soft"
+				>
+					Manage Files
+				</button>
+			</li>
+		}
+	</ul>
 }
 
 // disabledBookmarkButton renders the locked Sonarr-style bookmark when the parent Series is unmonitored.

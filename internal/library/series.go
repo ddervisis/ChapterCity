@@ -73,10 +73,12 @@ type SeriesListItem struct {
 	MissingMonitored  int
 }
 
-// VolumeGroup pairs a canonical Volume (or nil for Unassigned Chapters) with its ordered Chapters.
+// VolumeGroup pairs a canonical Volume (or nil for Unassigned Chapters) with its ordered Chapters
+// and any volume-pack MediaFiles directly mapped to that Volume.
 type VolumeGroup struct {
-	Volume   *ent.Volume
-	Chapters []*ent.Chapter
+	Volume      *ent.Volume
+	Chapters    []*ent.Chapter
+	VolumeFiles []*ent.MediaFile
 }
 
 // SeriesDetail bundles everything required to render the MangaDex-style Series Detail page.
@@ -611,12 +613,7 @@ func (s *Service) GetSeriesDetail(ctx context.Context, id uuid.UUID) (*SeriesDet
 		}
 	}
 
-	unmatched := 0
-	for _, mf := range row.Edges.MediaFiles {
-		if _, ok := linkedMediaFiles[mf.ID]; !ok {
-			unmatched++
-		}
-	}
+	volFilesByNum, unmatched := classifySeriesMediaFiles(row.Edges.Volumes, row.Edges.MediaFiles, linkedMediaFiles)
 
 	groups := make([]VolumeGroup, 0, len(row.Edges.Volumes)+1)
 	if len(unassigned) > 0 {
@@ -627,8 +624,9 @@ func (s *Service) GetSeriesDetail(ctx context.Context, id uuid.UUID) (*SeriesDet
 	}
 	for _, vol := range row.Edges.Volumes {
 		groups = append(groups, VolumeGroup{
-			Volume:   vol,
-			Chapters: chaptersByVol[vol.ID],
+			Volume:      vol,
+			Chapters:    chaptersByVol[vol.ID],
+			VolumeFiles: volFilesByNum[vol.VolumeNumber],
 		})
 	}
 
@@ -667,6 +665,34 @@ func splitSeriesDownloads(rows []*ent.TrackedDownload) (active, failed []*ent.Tr
 		}
 	}
 	return active, failed
+}
+
+func classifySeriesMediaFiles(volumes []*ent.Volume, files []*ent.MediaFile, linkedChapters map[uuid.UUID]struct{}) (volFilesByNum map[float64][]*ent.MediaFile, unmatched int) {
+	volNumExists := make(map[float64]struct{}, len(volumes))
+	for _, vol := range volumes {
+		volNumExists[vol.VolumeNumber] = struct{}{}
+	}
+
+	volFilesByNum = make(map[float64][]*ent.MediaFile)
+	for _, mf := range files {
+		if isMatchedVolumePack(mf, volNumExists) {
+			volFilesByNum[*mf.VolumeNumber] = append(volFilesByNum[*mf.VolumeNumber], mf)
+			continue
+		}
+		if _, ok := linkedChapters[mf.ID]; !ok {
+			unmatched++
+		}
+	}
+
+	return volFilesByNum, unmatched
+}
+
+func isMatchedVolumePack(mf *ent.MediaFile, volNumExists map[float64]struct{}) bool {
+	if !mf.IsVolumePack || mf.VolumeNumber == nil || mf.MatchSource == mediafile.MatchSourceUnmatched {
+		return false
+	}
+	_, ok := volNumExists[*mf.VolumeNumber]
+	return ok
 }
 
 func (s *Service) loadActiveSeriesSearchCommands(ctx context.Context, seriesID uuid.UUID) []*ent.Command {

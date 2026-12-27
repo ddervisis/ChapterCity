@@ -314,6 +314,17 @@ type ManageFilesBulkSwapView struct {
 	ToastMsg           string
 }
 
+// VolumePackFileView summarizes an owned volume-pack archive attached to a Volume card.
+type VolumePackFileView struct {
+	Filename       string
+	Format         string
+	QualityLabel   string
+	LanguageLabel  string
+	ScanlatorGroup string
+	PageCount      int
+	SizeLabel      string
+}
+
 // VolumeGroupView groups chapters under one collapsible Volume (or Unassigned).
 type VolumeGroupView struct {
 	VolumeID        string
@@ -325,6 +336,7 @@ type VolumeGroupView struct {
 	OwnedCount      int
 	TotalCount      int
 	Chapters        []ChapterRowView
+	VolumeFiles     []VolumePackFileView
 }
 
 // MediaFileRowView represents one physical archive file on disk in the Manage Files dialog & tab.

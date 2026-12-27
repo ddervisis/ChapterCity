@@ -586,8 +586,8 @@ func mapMediaFilesToView(d *library.SeriesDetail) []view.MediaFileRowView {
 	for _, mf := range d.MediaFiles {
 		linked := chByMediaFile[mf.ID]
 		target, label := resolveMediaFileTarget(mf, linked, volByNum)
-		isManualVol := mf.MatchSource == mediafile.MatchSourceManual && mf.IsVolumePack && target != ""
-		matched := len(linked) > 0 || isManualVol
+		isMatchedVol := mf.IsVolumePack && target != "" && mf.MatchSource != mediafile.MatchSourceUnmatched
+		matched := len(linked) > 0 || isMatchedVol
 		conf := mf.MatchConfidence
 		src := string(mf.MatchSource)
 		if !matched {
@@ -808,9 +808,29 @@ func mapVolumeGroupsWithActivity(d *library.SeriesDetail) []view.VolumeGroupView
 			vg.Chapters = append(vg.Chapters, row)
 		}
 		vg.TotalCount = len(vg.Chapters)
+		vg.VolumeFiles = mapVolumePackFilesToView(g.VolumeFiles)
 		out = append(out, vg)
 	}
 
+	return out
+}
+
+func mapVolumePackFilesToView(files []*ent.MediaFile) []view.VolumePackFileView {
+	if len(files) == 0 {
+		return nil
+	}
+	out := make([]view.VolumePackFileView, 0, len(files))
+	for _, mf := range files {
+		out = append(out, view.VolumePackFileView{
+			Filename:       path.Base(mf.RelativePath),
+			Format:         strings.ToUpper(string(mf.FileFormat)),
+			QualityLabel:   domain.QualityTier(mf.QualityTier).Label(),
+			LanguageLabel:  domain.LanguageLabel(mf.LanguageCode),
+			ScanlatorGroup: mf.ScanlatorGroup,
+			PageCount:      mf.PageCount,
+			SizeLabel:      formatByteSize(mf.SizeBytes),
+		})
+	}
 	return out
 }
 

@@ -13,9 +13,13 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ddervisis/ChapterCity/internal/db"
 	"github.com/ddervisis/ChapterCity/internal/domain"
+	"github.com/ddervisis/ChapterCity/internal/ent/chapter"
+	"github.com/ddervisis/ChapterCity/internal/ent/mediafile"
 	"github.com/ddervisis/ChapterCity/internal/library"
 	"github.com/ddervisis/ChapterCity/internal/media"
+	"github.com/ddervisis/ChapterCity/internal/metadata"
 )
 
 func samplePNG(t *testing.T) []byte {
@@ -230,5 +234,203 @@ func newImportInput(libID uuid.UUID, alID int) library.ImportExistingInput {
 			AniListID:      &alID,
 			MonitoringMode: domain.MonitoringAll,
 		},
+	}
+}
+
+func TestDiskScannerVolumeCBZWithComicInfoNumberAndZeroChapterVolumes(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	tmpDir := t.TempDir()
+	store, err := db.Open(ctx, filepath.Join(tmpDir, "chaptercity.db"))
+	if err != nil {
+		t.Fatalf("db.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	svc, seriesID, mangaRoot := seedZeroChapterVolumeSeries(t, store, tmpDir)
+	writeVolumeCBZRegressionFiles(t, mangaRoot)
+
+	scanRes, err := svc.RescanSeriesDisk(ctx, seriesID)
+	if err != nil {
+		t.Fatalf("RescanSeriesDisk: %v", err)
+	}
+	if scanRes.FilesFound != 4 || scanRes.UnmatchedFiles != 0 {
+		t.Fatalf("scanRes = %+v, want 4 files and 0 unmatched", scanRes)
+	}
+
+	detail, err := svc.GetSeriesDetail(ctx, seriesID)
+	if err != nil {
+		t.Fatalf("GetSeriesDetail: %v", err)
+	}
+	assertVolumeCBZScanDetail(t, detail)
+
+	// Simulate pre-fix mis-mapping (Vol. 03 wrongly attached to Ch. 3 as non-volume comicinfo match)
+	// and verify RescanSeriesDisk self-heals by detaching Ch. 3 and restoring Volume 3.
+	simulateStaleChapterLinkOnVol3(t, store, detail)
+	if _, err := svc.RescanSeriesDisk(ctx, seriesID); err != nil {
+		t.Fatalf("RescanSeriesDisk(self-heal): %v", err)
+	}
+	healed, err := svc.GetSeriesDetail(ctx, seriesID)
+	if err != nil {
+		t.Fatalf("GetSeriesDetail(healed): %v", err)
+	}
+	assertVolumeCBZScanDetail(t, healed)
+}
+
+const testStarlightTitle = "Starlight Almanac"
+
+func seedZeroChapterVolumeSeries(t *testing.T, store *db.Store, tmpDir string) (*library.Service, uuid.UUID, string) {
+	t.Helper()
+	ctx := t.Context()
+	alID := 200001
+	vol1 := 1.0
+	metaStub := &stubMetadata{
+		resolved: &metadata.ResolvedSeries{
+			AniListID:      &alID,
+			TitleCanonical: testStarlightTitle,
+			MediaType:      domain.MediaTypeManhwa,
+			ReadingMode:    domain.ReadingModeLongStrip,
+			Status:         domain.PublicationStatusReleasing,
+			Volumes: []metadata.CanonicalVolume{
+				{VolumeNumber: 1, VolumeDisplay: "1"},
+				{VolumeNumber: 2, VolumeDisplay: "2"},
+				{VolumeNumber: 3, VolumeDisplay: "3"},
+			},
+			Chapters: []metadata.CanonicalChapter{
+				{Kind: domain.ChapterKindMain, NumberNumeric: 1, NumberDisplay: "1", VolumeNumber: &vol1, VolumeDisplay: "1", Source: domain.MetadataSourceMangaDex},
+				{Kind: domain.ChapterKindMain, NumberNumeric: 2, NumberDisplay: "2", VolumeNumber: &vol1, VolumeDisplay: "1", Source: domain.MetadataSourceMangaDex},
+				{Kind: domain.ChapterKindMain, NumberNumeric: 3, NumberDisplay: "3", Source: domain.MetadataSourceMangaDex}, // unassigned chapter 3
+			},
+		},
+	}
+
+	svc, err := library.NewService(ctx, store, metaStub, stubCovers{}, nil)
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	qps, _ := svc.ListQualityProfiles(ctx)
+	mangaRoot := filepath.Join(tmpDir, "manhwa")
+	_ = openTestRoot(t, mangaRoot)
+	lib, err := svc.CreateLibrary(ctx, library.CreateInput{
+		Name:                  "Manhwa",
+		RootPath:              mangaRoot,
+		DefaultQualityProfile: qps[0].ID,
+	})
+	if err != nil {
+		t.Fatalf("CreateLibrary: %v", err)
+	}
+	ser, err := svc.AddSeries(ctx, library.AddSeriesInput{
+		LibraryID:        lib.ID,
+		QualityProfileID: qps[0].ID,
+		AniListID:        &alID,
+		MonitoringMode:   domain.MonitoringAll,
+	})
+	if err != nil {
+		t.Fatalf("AddSeries: %v", err)
+	}
+	return svc, ser.ID, mangaRoot
+}
+
+func writeVolumeCBZRegressionFiles(t *testing.T, mangaRoot string) {
+	t.Helper()
+	libRoot := openTestRoot(t, mangaRoot)
+	pngBytes := samplePNG(t)
+	pages := []media.PageInput{{Extension: ".png", Data: pngBytes}}
+
+	files := []struct {
+		rel string
+		ci  media.ComicInfo
+	}{
+		{
+			rel: "Starlight Almanac/Starlight Almanac - Vol. 01.cbz",
+			ci:  media.ComicInfo{Series: testStarlightTitle, Volume: "1", Number: "1"},
+		},
+		{
+			rel: "Starlight Almanac/Starlight Almanac - Vol. 02.cbz",
+			ci:  media.ComicInfo{Series: testStarlightTitle, Number: "2"},
+		},
+		{
+			rel: "Starlight Almanac/Starlight Almanac - Vol. 03.cbz",
+			ci:  media.ComicInfo{Series: testStarlightTitle, Volume: "1", Number: "3"},
+		},
+		{
+			rel: "Starlight Almanac/Starlight Almanac 04.cbz",
+			ci:  media.ComicInfo{Series: testStarlightTitle, Format: "Trade Paperback", Number: "4"},
+		},
+	}
+	for _, f := range files {
+		ci := f.ci
+		if err := media.PackageCBZ(libRoot, f.rel, pages, media.PackageOptions{ComicInfo: &ci}); err != nil {
+			t.Fatalf("PackageCBZ(%q): %v", f.rel, err)
+		}
+	}
+}
+
+func assertVolumeCBZScanDetail(t *testing.T, detail *library.SeriesDetail) {
+	t.Helper()
+	if detail.UnmatchedFiles != 0 {
+		t.Fatalf("UnmatchedFiles = %d, want 0", detail.UnmatchedFiles)
+	}
+	if detail.OwnedChapters != 2 || detail.TotalChapters != 3 {
+		t.Fatalf("OwnedChapters/TotalChapters = %d/%d, want 2/3 (Ch. 3 must stay unowned)", detail.OwnedChapters, detail.TotalChapters)
+	}
+	assertVolumeGroupCoverage(t, detail.VolumeGroups)
+	assertVolumeMediaFilesMatched(t, detail)
+}
+
+func assertVolumeGroupCoverage(t *testing.T, groups []library.VolumeGroup) {
+	t.Helper()
+	volFiles := make(map[float64]int)
+	for _, g := range groups {
+		if g.Volume != nil {
+			volFiles[g.Volume.VolumeNumber] = len(g.VolumeFiles)
+		}
+		for _, ch := range g.Chapters {
+			if ch.NumberNumeric == 3 && ch.MediaFileID != nil {
+				t.Fatalf("unassigned Ch. 3 was wrongly linked to MediaFile %s", ch.MediaFileID)
+			}
+		}
+	}
+	for _, v := range []float64{1, 2, 3, 4} {
+		if volFiles[v] != 1 {
+			t.Fatalf("Volume %v VolumeFiles count = %d, want 1", v, volFiles[v])
+		}
+	}
+}
+
+func assertVolumeMediaFilesMatched(t *testing.T, detail *library.SeriesDetail) {
+	t.Helper()
+	for _, mf := range detail.MediaFiles {
+		if !mf.IsVolumePack || mf.VolumeNumber == nil || mf.MatchSource != mediafile.MatchSourceComicinfo || mf.MatchConfidence != 100 {
+			t.Fatalf("MediaFile %q = (isVol=%v vol=%v src=%s conf=%d), want volume pack comicinfo 100%%",
+				mf.RelativePath, mf.IsVolumePack, mf.VolumeNumber, mf.MatchSource, mf.MatchConfidence)
+		}
+		if !domain.QualityTier(mf.QualityTier).IsVolumeTier() {
+			t.Fatalf("MediaFile %q QualityTier = %q, want volume tier", mf.RelativePath, mf.QualityTier)
+		}
+	}
+}
+
+func simulateStaleChapterLinkOnVol3(t *testing.T, store *db.Store, detail *library.SeriesDetail) {
+	t.Helper()
+	ctx := t.Context()
+	ch3ID := findChapterIDByDisplay(t, detail, "3")
+	var vol3ID uuid.UUID
+	for _, mf := range detail.MediaFiles {
+		if mf.VolumeNumber != nil && *mf.VolumeNumber == 3 {
+			vol3ID = mf.ID
+			break
+		}
+	}
+	if vol3ID == uuid.Nil {
+		t.Fatal("Vol. 3 MediaFile not found")
+	}
+	if _, err := store.WriteClient().MediaFile.UpdateOneID(vol3ID).
+		SetIsVolumePack(false).ClearVolumeNumber().SetChapterStart(3).SetChapterEnd(3).Save(ctx); err != nil {
+		t.Fatalf("corrupt vol3 MediaFile: %v", err)
+	}
+	if _, err := store.WriteClient().Chapter.UpdateOneID(ch3ID).Where(chapter.IDEQ(ch3ID)).SetMediaFileID(vol3ID).Save(ctx); err != nil {
+		t.Fatalf("attach stale Ch. 3 link: %v", err)
 	}
 }
