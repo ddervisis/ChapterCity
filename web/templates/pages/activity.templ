@@ -55,17 +55,15 @@ templ QueuePage(meta view.PageMeta, data view.QueuePageView) {
 					Cancel the selected items and remove them from the active Download Queue.
 				</p>
 				<label class="mt-4 flex cursor-pointer items-center gap-2 rounded-xl border-2 border-line bg-paper p-3 text-xs font-bold text-ink">
-					<input type="checkbox" name="blocklist" value="true" form="queue-bulk-form" class="size-4 accent-ink"/>
+					<input id="queue-bulk-blocklist" type="checkbox" name="blocklist" value="true" form="queue-bulk-form" class="size-4 accent-ink"/>
 					<span>Also add releases to Blocklist</span>
 				</label>
 				<div class="mt-5 flex items-center justify-end gap-2">
 					<button type="button" popovertarget="queue-bulk-remove-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
 					<button
-						type="submit"
-						form="queue-bulk-form"
-						formaction="/activity/queue/bulk-delete"
+						type="button"
 						hx-post="/activity/queue/bulk-delete"
-						hx-include="#queue-bulk-form"
+						hx-include="[form='queue-bulk-form']"
 						hx-target="#activity-queue-panel"
 						hx-swap="outerHTML"
 						popovertarget="queue-bulk-remove-dialog"
@@ -164,50 +162,51 @@ templ QueueContentFragment(data view.QueuePageView) {
 				<p class="mt-1 text-xs font-semibold text-muted">Grab a release from any Series Detail Interactive Search or Search Monitored to start downloading.</p>
 			</div>
 		} else {
-			<form id="queue-bulk-form" method="post" action="/activity/queue/bulk-delete">
-				<input type="hidden" name="sort" value={ data.SortCol }/>
-				<input type="hidden" name="dir" value={ data.SortDir }/>
-				<input type="hidden" name="page" value={ fmt.Sprintf("%d", data.Page) }/>
-				<div class="overflow-x-auto rounded-t-[20px]">
-					<table class="w-full border-collapse text-left text-sm">
-						<thead>
-							<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
-								<th class="w-10 px-3 py-2.5 text-center" aria-label="Select"></th>
-								<th class="w-10 px-2 py-2.5 text-center" title="Status">
-									<span class="sr-only">Status</span>
-								</th>
-								for _, col := range data.TablePrefs.Columns {
-									if col.Visible {
-										@queueColumnHeader(data, col.Key, col.Label)
-									}
+			<form id="queue-bulk-form" method="post" action="/activity/queue/bulk-delete" hidden></form>
+			<input type="hidden" form="queue-bulk-form" name="sort" value={ data.SortCol }/>
+			<input type="hidden" form="queue-bulk-form" name="dir" value={ data.SortDir }/>
+			<input type="hidden" form="queue-bulk-form" name="page" value={ fmt.Sprintf("%d", data.Page) }/>
+			<div class="overflow-x-auto rounded-t-[20px]">
+				<table class="w-full border-collapse text-left text-sm">
+					<thead>
+						<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
+							<th class="w-10 px-3 py-2.5 text-center" aria-label="Select"></th>
+							<th class="w-10 px-2 py-2.5 text-center" title="Status">
+								<span class="sr-only">Status</span>
+							</th>
+							for _, col := range data.TablePrefs.Columns {
+								if col.Visible {
+									@queueColumnHeader(data, col.Key, col.Label)
 								}
-								<th class="w-16 px-3 py-2 text-right">
-									<button
-										type="button"
-										popovertarget={ data.TablePrefs.DialogID }
-										class="icon-action"
-										title="Table Options"
-										aria-label="Configure Queue table columns"
-									>
-										<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
-									</button>
-								</th>
-							</tr>
-						</thead>
-						<tbody class="divide-y divide-line bg-paper">
-							for _, item := range data.Items {
-								<tr class="hover:bg-paper-soft/60">
-									<td class="w-10 px-3 py-2 text-center">
-										<input
-											type="checkbox"
-											name="queue_ids"
-											value={ item.ID }
-											hx-post="/activity/queue/selection"
-											hx-include="#queue-bulk-form"
-											hx-swap="none"
-											aria-label={ "Select " + item.ReleaseTitle }
-										/>
-									</td>
+							}
+							<th class="w-16 px-3 py-2 text-right">
+								<button
+									type="button"
+									popovertarget={ data.TablePrefs.DialogID }
+									class="icon-action"
+									title="Table Options"
+									aria-label="Configure Queue table columns"
+								>
+									<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
+								</button>
+							</th>
+						</tr>
+					</thead>
+					<tbody class="divide-y divide-line bg-paper">
+						for _, item := range data.Items {
+							<tr class="hover:bg-paper-soft/60">
+								<td class="w-10 px-3 py-2 text-center">
+									<input
+										type="checkbox"
+										form="queue-bulk-form"
+										name="queue_ids"
+										value={ item.ID }
+										hx-post="/activity/queue/selection"
+										hx-include="[form='queue-bulk-form']"
+										hx-swap="none"
+										aria-label={ "Select " + item.ReleaseTitle }
+									/>
+								</td>
 									<td class="w-10 px-2 py-2 text-center">
 										<span class={ queueStatusIconClass(item.State) } title={ queueStatusTooltip(item) } aria-label={ queueStateLabel(item.State) }>
 											<svg class="size-4" width="16" height="16" aria-hidden="true"><use href={ "/static/icons.svg#" + queueStatusIconID(item.State) }></use></svg>
@@ -253,7 +252,6 @@ templ QueueContentFragment(data view.QueuePageView) {
 						</tbody>
 					</table>
 				</div>
-			</form>
 			<div class="flex flex-wrap items-center justify-between gap-2 border-t-2 border-line px-4 py-2.5 text-xs font-bold text-muted">
 				<span class="hidden sm:inline"></span>
 				<div class="inline-flex items-center gap-1.5 font-mono text-sm font-black text-ink tabular-nums">
@@ -858,14 +856,17 @@ templ HistoryDetailsFragment(ev view.HistoryRowView) {
 	<div class="flex items-center justify-between gap-2 border-t-2 border-line px-6 py-3.5">
 		<div>
 			if ev.EventType == "grabbed" {
-				<form method="post" action={ templ.SafeURL("/activity/history/" + ev.ID + "/failed") }>
+				<form
+					method="post"
+					action={ templ.SafeURL("/activity/history/" + ev.ID + "/failed") }
+					hx-post={ "/activity/history/" + ev.ID + "/failed" }
+					hx-target="#activity-history-panel"
+					hx-swap="outerHTML"
+				>
 					<button
 						type="submit"
 						popovertarget="history-details-dialog"
 						popovertargetaction="hide"
-						hx-post={ "/activity/history/" + ev.ID + "/failed" }
-						hx-target="#activity-history-panel"
-						hx-swap="outerHTML"
 						class="cap min-h-9 border-danger bg-danger px-4 text-xs text-white"
 					>
 						Mark as Failed
@@ -924,7 +925,7 @@ templ BlocklistRemoveSelectedButton(selectedCount int, oob bool) {
 		type="submit"
 		form="blocklist-bulk-form"
 		hx-post="/activity/blocklist/remove-bulk"
-		hx-include="#blocklist-bulk-form"
+		hx-include="[form='blocklist-bulk-form']"
 		hx-target="#activity-blocklist-panel"
 		hx-swap="outerHTML"
 		if oob {
@@ -972,44 +973,45 @@ templ BlocklistContentFragment(data view.BlocklistPageView) {
 				</p>
 			</div>
 		} else {
-			<form id="blocklist-bulk-form" method="post" action="/activity/blocklist/remove-bulk">
-				<div class="overflow-x-auto rounded-t-[20px]">
-					<table class="w-full border-collapse text-left text-sm">
-						<thead>
-							<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
-								<th class="w-10 px-3 py-2.5 text-center" aria-label="Select"></th>
-								for _, col := range data.TablePrefs.Columns {
-									if col.Visible {
-										@blocklistColumnHeader(data, col.Key, col.Label)
-									}
+			<form id="blocklist-bulk-form" method="post" action="/activity/blocklist/remove-bulk" hidden></form>
+			<div class="overflow-x-auto rounded-t-[20px]">
+				<table class="w-full border-collapse text-left text-sm">
+					<thead>
+						<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
+							<th class="w-10 px-3 py-2.5 text-center" aria-label="Select"></th>
+							for _, col := range data.TablePrefs.Columns {
+								if col.Visible {
+									@blocklistColumnHeader(data, col.Key, col.Label)
 								}
-								<th class="w-20 px-3 py-2 text-right">
-									<button
-										type="button"
-										popovertarget={ data.TablePrefs.DialogID }
-										class="icon-action"
-										title="Table Options"
-										aria-label="Configure Blocklist table columns"
-									>
-										<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
-									</button>
-								</th>
-							</tr>
-						</thead>
-						<tbody class="divide-y divide-line bg-paper">
-							for _, b := range data.Items {
-								<tr class="hover:bg-paper-soft/60">
-									<td class="w-10 px-3 py-2.5 text-center">
-										<input
-											type="checkbox"
-											name="blocklist_ids"
-											value={ b.ID }
-											hx-post="/activity/blocklist/selection"
-											hx-include="#blocklist-bulk-form"
-											hx-swap="none"
-											aria-label={ "Select " + b.ReleaseTitle }
-										/>
-									</td>
+							}
+							<th class="w-20 px-3 py-2 text-right">
+								<button
+									type="button"
+									popovertarget={ data.TablePrefs.DialogID }
+									class="icon-action"
+									title="Table Options"
+									aria-label="Configure Blocklist table columns"
+								>
+									<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
+								</button>
+							</th>
+						</tr>
+					</thead>
+					<tbody class="divide-y divide-line bg-paper">
+						for _, b := range data.Items {
+							<tr class="hover:bg-paper-soft/60">
+								<td class="w-10 px-3 py-2.5 text-center">
+									<input
+										type="checkbox"
+										form="blocklist-bulk-form"
+										name="blocklist_ids"
+										value={ b.ID }
+										hx-post="/activity/blocklist/selection"
+										hx-include="[form='blocklist-bulk-form']"
+										hx-swap="none"
+										aria-label={ "Select " + b.ReleaseTitle }
+									/>
+								</td>
 									for _, col := range data.TablePrefs.Columns {
 										if col.Visible {
 											@blocklistColumnCell(col.Key, b)
@@ -1047,7 +1049,6 @@ templ BlocklistContentFragment(data view.BlocklistPageView) {
 						</tbody>
 					</table>
 				</div>
-			</form>
 			<div class="flex flex-wrap items-center justify-between gap-2 border-t-2 border-line px-4 py-2.5 text-xs font-bold text-muted">
 				<span class="hidden sm:inline"></span>
 				<div class="inline-flex items-center gap-1.5 font-mono text-sm font-black text-ink tabular-nums">
@@ -1221,14 +1222,17 @@ templ BlocklistClearDialog() {
 			<button type="button" popovertarget="blocklist-clear-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">
 				Cancel
 			</button>
-			<form method="post" action="/activity/blocklist/clear">
+			<form
+				method="post"
+				action="/activity/blocklist/clear"
+				hx-post="/activity/blocklist/clear"
+				hx-target="#activity-blocklist-panel"
+				hx-swap="outerHTML"
+			>
 				<button
 					type="submit"
 					popovertarget="blocklist-clear-dialog"
 					popovertargetaction="hide"
-					hx-post="/activity/blocklist/clear"
-					hx-target="#activity-blocklist-panel"
-					hx-swap="outerHTML"
 					class="cap min-h-9 border-danger bg-danger px-4 text-xs text-white"
 				>
 					Clear Blocklist

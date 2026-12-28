@@ -29,15 +29,16 @@ templ MediaManagementPage(meta view.PageMeta, data view.MediaManagementView) {
 					+ Add Root Folder
 				</button>
 			</div>
+			<form id="media-mgmt-form" method="post" action="/settings/media" hidden></form>
 			<div
+				class="flex flex-col gap-6"
 				hx-post="/settings/media/dirty"
-				hx-include="#media-mgmt-form"
+				hx-include="[form='media-mgmt-form']"
 				hx-trigger="input changed delay:150ms, change, fs-browser-applied from:body"
 				hx-target="#settings-save-btn"
 				hx-swap="outerHTML"
 				hx-disinherit="*"
 			>
-				<form id="media-mgmt-form" method="post" action="/settings/media" class="flex flex-col gap-6">
 				<section class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-6 shadow-key-sm">
 					<h2 class="font-display text-xl font-black text-ink">Naming Templates &amp; Live Preview</h2>
 					<p class="mt-1 text-xs font-semibold text-muted">
@@ -54,6 +55,7 @@ templ MediaManagementPage(meta view.PageMeta, data view.MediaManagementView) {
 							<label class="font-display text-xs font-extrabold text-ink uppercase" for="preview-ch-tmpl">Chapter Naming Template</label>
 							<input
 								id="preview-ch-tmpl"
+								form="media-mgmt-form"
 								name="chapter_template"
 								type="text"
 								value={ data.ChapterTemplate }
@@ -68,6 +70,7 @@ templ MediaManagementPage(meta view.PageMeta, data view.MediaManagementView) {
 							<label class="font-display text-xs font-extrabold text-ink uppercase" for="preview-vol-tmpl">Volume Naming Template</label>
 							<input
 								id="preview-vol-tmpl"
+								form="media-mgmt-form"
 								name="volume_template"
 								type="text"
 								value={ data.VolumeTemplate }
@@ -92,7 +95,7 @@ templ MediaManagementPage(meta view.PageMeta, data view.MediaManagementView) {
 									<span class="block text-sm font-extrabold text-ink">Use Hardlinks Instead of Copy</span>
 									<span class="mt-0.5 block text-xs font-semibold text-muted">Preserves active torrent seeding with zero extra disk space when downloads and root folders share the same volume (falls back to copy automatically if on different filesystems).</span>
 								</div>
-								<input type="checkbox" name="use_hardlinks" value="true" checked?={ data.UseHardlinks } class="toggle mt-0.5"/>
+								<input type="checkbox" form="media-mgmt-form" name="use_hardlinks" value="true" checked?={ data.UseHardlinks } class="toggle mt-0.5"/>
 							</label>
 						</div>
 						if meta.ShowAdvanced {
@@ -104,6 +107,7 @@ templ MediaManagementPage(meta view.PageMeta, data view.MediaManagementView) {
 								<div class="input-addon-group">
 									<input
 										id="recycle-bin-path"
+										form="media-mgmt-form"
 										name="recycle_bin_path"
 										type="text"
 										value={ data.RecycleBinPath }
@@ -133,6 +137,7 @@ templ MediaManagementPage(meta view.PageMeta, data view.MediaManagementView) {
 								</label>
 								<input
 									id="recycle-cleanup-days"
+									form="media-mgmt-form"
 									name="recycle_bin_cleanup_days"
 									type="number"
 									min="0"
@@ -153,7 +158,7 @@ templ MediaManagementPage(meta view.PageMeta, data view.MediaManagementView) {
 					<div class="mt-4 grid gap-4 md:grid-cols-2">
 						<div class="flex flex-col gap-1.5">
 							<label class="font-display text-xs font-extrabold text-ink uppercase" for="cbz-image-format">CBZ Image Format</label>
-							<select id="cbz-image-format" name="cbz_image_format" class="select-chevron h-11 rounded-xl border-2 border-ink bg-paper px-3.5 text-sm font-bold text-ink">
+							<select id="cbz-image-format" form="media-mgmt-form" name="cbz_image_format" class="select-chevron h-11 rounded-xl border-2 border-ink bg-paper px-3.5 text-sm font-bold text-ink">
 								<option value="original" selected?={ data.CBZImageFormat == "" || data.CBZImageFormat == "original" }>Original (keep as downloaded — zero re-encode)</option>
 								<option value="jpeg_first" selected?={ data.CBZImageFormat == "jpeg_first" }>Original + JPEG Page 1 (fixes desktop .cbz thumbnails)</option>
 								<option value="jpeg" selected?={ data.CBZImageFormat == "jpeg" }>JPEG — all pages (universal reader &amp; OS compatibility)</option>
@@ -169,6 +174,7 @@ templ MediaManagementPage(meta view.PageMeta, data view.MediaManagementView) {
 								</label>
 								<input
 									id="cbz-image-quality"
+									form="media-mgmt-form"
 									name="cbz_image_quality"
 									type="number"
 									min="50"
@@ -181,7 +187,6 @@ templ MediaManagementPage(meta view.PageMeta, data view.MediaManagementView) {
 						}
 					</div>
 				</section>
-			</form>
 			</div>
 			<section id="root-folders" class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-6 shadow-key-sm">
 				<div class="flex flex-wrap items-center justify-between gap-3 border-b-2 border-line pb-3">
@@ -285,16 +290,17 @@ templ rootFolderFormModal(id, title, action string, lib view.LibraryView, data v
 			<p class="eyebrow text-ink">Root Folder</p>
 			<h2 class="font-display text-xl font-black text-ink">{ title }</h2>
 		</div>
-		<form method="post" action={ templ.SafeURL(action) } class="mt-4 grid gap-4 md:grid-cols-2">
+		<form id={ id + "-form" } method="post" action={ templ.SafeURL(action) } hidden></form>
+		<div class="mt-4 grid gap-4 md:grid-cols-2">
 			<div class="flex flex-col gap-1">
 				<label class="font-display text-xs font-extrabold text-ink uppercase" for={ id + "-name" }>Name</label>
-				<input id={ id + "-name" } name="name" type="text" required value={ lib.Name } placeholder="Manga" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
+				<input id={ id + "-name" } form={ id + "-form" } name="name" type="text" required value={ lib.Name } placeholder="Manga" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
 				<p class="text-[11px] font-semibold text-muted">Display name shown in filters and series settings (e.g. Manga, Webtoons).</p>
 			</div>
 			<div class="flex flex-col gap-1">
 				<label class="font-display text-xs font-extrabold text-ink uppercase" for={ id + "-root" }>Root Folder Path</label>
 				<div class="input-addon-group">
-					<input id={ id + "-root" } name="root_path" type="text" required value={ lib.RootPath } placeholder="/data/manga" class="h-10 min-w-0 flex-1 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
+					<input id={ id + "-root" } form={ id + "-form" } name="root_path" type="text" required value={ lib.RootPath } placeholder="/data/manga" class="h-10 min-w-0 flex-1 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
 					<button
 						type="button"
 						popovertarget="fs-browser-dialog"
@@ -313,7 +319,7 @@ templ rootFolderFormModal(id, title, action string, lib view.LibraryView, data v
 			</div>
 			<div class="flex flex-col gap-1">
 				<label class="font-display text-xs font-extrabold text-ink uppercase" for={ id + "-qp" }>Default Quality Profile</label>
-				<select id={ id + "-qp" } name="default_quality_profile_id" required class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
+				<select id={ id + "-qp" } form={ id + "-form" } name="default_quality_profile_id" required class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
 					for _, opt := range data.QualityProfiles {
 						<option value={ opt.ID } selected?={ isEdit && opt.ID == lib.QualityProfileID }>{ opt.Label }</option>
 					}
@@ -322,7 +328,7 @@ templ rootFolderFormModal(id, title, action string, lib view.LibraryView, data v
 			</div>
 			<div class="flex flex-col gap-1">
 				<label class="font-display text-xs font-extrabold text-ink uppercase" for={ id + "-rp" }>Default Release Profile</label>
-				<select id={ id + "-rp" } name="default_release_profile_id" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
+				<select id={ id + "-rp" } form={ id + "-form" } name="default_release_profile_id" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
 					<option value="">None</option>
 					for _, opt := range data.ReleaseProfiles {
 						<option value={ opt.ID } selected?={ isEdit && opt.ID == lib.ReleaseProfileID }>{ opt.Label }</option>
@@ -335,11 +341,11 @@ templ rootFolderFormModal(id, title, action string, lib view.LibraryView, data v
 					<span class="block text-xs font-extrabold text-ink">Write Reader Metadata Files</span>
 					<span class="mt-0.5 block text-[11px] font-semibold text-muted">Save <code class="rounded bg-paper-soft px-1 font-mono">cover.webp</code> and <code class="rounded bg-paper-soft px-1 font-mono">series.json</code> inside each series folder for Komga, Kavita, and other comic servers.</span>
 				</div>
-				<input type="checkbox" name="write_sidecar_metadata" value="true" checked?={ lib.WriteSidecarMetadata } class="toggle mt-0.5"/>
+				<input type="checkbox" form={ id + "-form" } name="write_sidecar_metadata" value="true" checked?={ lib.WriteSidecarMetadata } class="toggle mt-0.5"/>
 			</label>
 			<div class="flex items-center justify-end gap-2 border-t-2 border-line pt-4 md:col-span-2">
 				<button type="button" popovertarget={ id } popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
-				<button type="submit" class="cap min-h-9 bg-leaf px-5 text-xs text-ink">
+				<button type="submit" form={ id + "-form" } class="cap min-h-9 bg-leaf px-5 text-xs text-ink">
 					if isEdit {
 						Save Changes
 					} else {
@@ -347,7 +353,7 @@ templ rootFolderFormModal(id, title, action string, lib view.LibraryView, data v
 					}
 				</button>
 			</div>
-		</form>
+		</div>
 	</div>
 }
 

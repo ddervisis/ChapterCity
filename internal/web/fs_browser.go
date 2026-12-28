@@ -47,6 +47,7 @@ func lookupFSBrowserSlot(targetID string) (fsBrowserSlot, bool) {
 		return fsBrowserSlot{
 			ID:          "recycle-bin-path",
 			FieldName:   "recycle_bin_path",
+			FormID:      "media-mgmt-form",
 			Mode:        fsBrowserModeDir,
 			Placeholder: "/config/recycle",
 			InputClass:  "h-11 min-w-0 flex-1 rounded-xl border-2 border-ink bg-paper px-3.5 font-mono text-sm font-semibold text-ink",
@@ -55,6 +56,7 @@ func lookupFSBrowserSlot(targetID string) (fsBrowserSlot, bool) {
 		return fsBrowserSlot{
 			ID:          "add-root-folder-dialog-root",
 			FieldName:   "root_path",
+			FormID:      "add-root-folder-dialog-form",
 			Mode:        fsBrowserModeDir,
 			Placeholder: "/data/manga",
 			InputClass:  "h-10 min-w-0 flex-1 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink",
@@ -68,6 +70,7 @@ func lookupFSBrowserSlot(targetID string) (fsBrowserSlot, bool) {
 			return fsBrowserSlot{
 				ID:          "edit-lib-" + parsed.String() + "-root",
 				FieldName:   "root_path",
+				FormID:      "edit-lib-" + parsed.String() + "-form",
 				Mode:        fsBrowserModeDir,
 				Placeholder: "/data/manga",
 				InputClass:  "h-10 min-w-0 flex-1 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink",
