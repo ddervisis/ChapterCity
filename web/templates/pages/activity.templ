@@ -248,21 +248,37 @@ templ QueueContentFragment(data view.QueuePageView) {
 			</form>
 			<div class="flex flex-wrap items-center justify-between gap-2 border-t-2 border-line px-4 py-2.5 text-xs font-bold text-muted">
 				<span class="hidden sm:inline"></span>
-				<div class="inline-flex items-center gap-2 font-mono text-xs font-black text-ink tabular-nums">
+				<div class="inline-flex items-center gap-1.5 font-mono text-sm font-black text-ink tabular-nums">
 					if data.Page > 1 {
-						<a href={ templ.SafeURL(queuePageURL(data, 1)) } hx-get={ queuePageURL(data, 1) } hx-target="#activity-queue-panel" hx-swap="outerHTML" hx-push-url="true" class="icon-action" title="First page" aria-label="First page">«</a>
-						<a href={ templ.SafeURL(queuePageURL(data, data.Page-1)) } hx-get={ queuePageURL(data, data.Page-1) } hx-target="#activity-queue-panel" hx-swap="outerHTML" hx-push-url="true" class="icon-action" title="Previous page" aria-label="Previous page">‹</a>
+						<a href={ templ.SafeURL(queuePageURL(data, 1)) } hx-get={ queuePageURL(data, 1) } hx-target="#activity-queue-panel" hx-swap="outerHTML" hx-push-url="true" class="icon-action" title="First page" aria-label="First page">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevrons-left"></use></svg>
+						</a>
+						<a href={ templ.SafeURL(queuePageURL(data, data.Page-1)) } hx-get={ queuePageURL(data, data.Page-1) } hx-target="#activity-queue-panel" hx-swap="outerHTML" hx-push-url="true" class="icon-action" title="Previous page" aria-label="Previous page">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevron-left"></use></svg>
+						</a>
 					} else {
-						<span class="icon-action opacity-35" aria-hidden="true">«</span>
-						<span class="icon-action opacity-35" aria-hidden="true">‹</span>
+						<span class="icon-action opacity-35" aria-hidden="true">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevrons-left"></use></svg>
+						</span>
+						<span class="icon-action opacity-35" aria-hidden="true">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevron-left"></use></svg>
+						</span>
 					}
-					<span>{ fmt.Sprintf("%d / %d", data.Page, data.TotalPages) }</span>
+					<span class="px-1">{ fmt.Sprintf("%d / %d", data.Page, data.TotalPages) }</span>
 					if data.Page < data.TotalPages {
-						<a href={ templ.SafeURL(queuePageURL(data, data.Page+1)) } hx-get={ queuePageURL(data, data.Page+1) } hx-target="#activity-queue-panel" hx-swap="outerHTML" hx-push-url="true" class="icon-action" title="Next page" aria-label="Next page">›</a>
-						<a href={ templ.SafeURL(queuePageURL(data, data.TotalPages)) } hx-get={ queuePageURL(data, data.TotalPages) } hx-target="#activity-queue-panel" hx-swap="outerHTML" hx-push-url="true" class="icon-action" title="Last page" aria-label="Last page">»</a>
+						<a href={ templ.SafeURL(queuePageURL(data, data.Page+1)) } hx-get={ queuePageURL(data, data.Page+1) } hx-target="#activity-queue-panel" hx-swap="outerHTML" hx-push-url="true" class="icon-action" title="Next page" aria-label="Next page">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevron-right"></use></svg>
+						</a>
+						<a href={ templ.SafeURL(queuePageURL(data, data.TotalPages)) } hx-get={ queuePageURL(data, data.TotalPages) } hx-target="#activity-queue-panel" hx-swap="outerHTML" hx-push-url="true" class="icon-action" title="Last page" aria-label="Last page">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevrons-right"></use></svg>
+						</a>
 					} else {
-						<span class="icon-action opacity-35" aria-hidden="true">›</span>
-						<span class="icon-action opacity-35" aria-hidden="true">»</span>
+						<span class="icon-action opacity-35" aria-hidden="true">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevron-right"></use></svg>
+						</span>
+						<span class="icon-action opacity-35" aria-hidden="true">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevrons-right"></use></svg>
+						</span>
 					}
 				</div>
 				<span class="tabular-nums">Total records: { fmt.Sprintf("%d", data.TotalCount) }</span>
