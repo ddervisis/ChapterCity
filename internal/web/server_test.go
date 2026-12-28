@@ -790,12 +790,18 @@ func TestSeriesDetailZeroChapterVolumePackRendering(t *testing.T) {
 		"1 / 3 Vols · 0 / 2 Ch.",
 		`id="volumes-table-card"`,
 		`id="table-options-volumes"`,
+		`id="section-history-dialog"`,
+		`section-header-bar`,
+		`/static/icons.svg#circle-chevron-down`,
+		`/static/icons.svg#history`,
 		"Volume 2",
 		"CBZ · Official Digital Volume",
 		"✓ Official",
 		"Starlight Almanac - Vol. 02.cbz",
 		"Missing",
 	)
+
+	assertScopedSeriesDialogs(t, srv, ser.ID.String())
 
 	// Series Index grid & table show volume progress ("1 / 3 Vols", 33% bar) instead of "0 / 2".
 	assertGETContains(t, srv, "/", "1 / 3 Vols", "width:33%")
@@ -825,6 +831,19 @@ func TestSeriesDetailZeroChapterVolumePackRendering(t *testing.T) {
 	if missRec.Code != http.StatusOK || strings.Contains(missRec.Body.String(), ser.TitleCanonical) {
 		t.Fatalf("GET /?status=missing should exclude complete volume collection (code=%d)", missRec.Code)
 	}
+}
+
+func assertScopedSeriesDialogs(t *testing.T, srv *web.Server, seriesID string) {
+	t.Helper()
+
+	assertGETContains(t, srv, "/series/"+seriesID+"/files-dialog?scope=volumes", "Manage Files — Volumes", "Starlight Almanac - Vol. 02.cbz")
+	chFilesRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(chFilesRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/series/"+seriesID+"/files-dialog?scope=chapters", nil))
+	if chFilesRec.Code != http.StatusOK || !strings.Contains(chFilesRec.Body.String(), "Manage Files — Chapters") || strings.Contains(chFilesRec.Body.String(), "Starlight Almanac - Vol. 02.cbz") {
+		t.Fatalf("scoped chapters files-dialog leaked volume pack or failed: code=%d", chFilesRec.Code)
+	}
+	assertGETContains(t, srv, "/series/"+seriesID+"/history-dialog?scope=volumes", "History — Volumes")
+	assertGETContains(t, srv, "/series/"+seriesID+"/history-dialog?scope=chapters", "History — Chapters")
 }
 
 func assertCoverProxyResponse(t *testing.T, srv *web.Server, path string, wantBytes []byte) {

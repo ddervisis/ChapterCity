@@ -58,6 +58,12 @@ func (s *Service) AutoSearchAndGrab(ctx context.Context, req SearchRequest) (*Au
 	}
 
 	state := buildAutoSearchState(ser, req.VolumeID)
+	switch strings.ToLower(strings.TrimSpace(req.Scope)) {
+	case "chapters":
+		state.wantedVolumes = nil
+	case "volumes":
+		state.wantedChapters = nil
+	}
 	if len(state.wantedChapters) == 0 && len(state.wantedVolumes) == 0 {
 		return &AutoSearchResult{
 			TargetLabel:   ser.TitleCanonical,

@@ -74,7 +74,8 @@ type SearchRequest struct {
 	SeriesID  uuid.UUID
 	VolumeID  *uuid.UUID
 	ChapterID *uuid.UUID
-	Auto      bool // true = filter to EnableAutoSearch indexers; false = EnableInteractiveSearch
+	Scope     string // "", "chapters", "volumes"
+	Auto      bool   // true = filter to EnableAutoSearch indexers; false = EnableInteractiveSearch
 }
 
 // SearchResponse returns ranked candidates alongside any non-fatal per-indexer warnings.
@@ -679,7 +680,7 @@ func (s *Service) InteractiveSearchWithProgress(
 	}
 
 	releases, warnings, finalStatuses := s.fanOutSearchWithProgress(ctx, idxRows, query, evalCtx, ser.TitleCanonical, targetLabel, onProgress)
-	evaluated := decision.EvaluateReleases(releases, evalCtx)
+	evaluated := filterCandidatesByScope(decision.EvaluateReleases(releases, evalCtx), req.Scope)
 
 	if onProgress != nil {
 		onProgress(SearchProgressSnapshot{
@@ -783,6 +784,40 @@ func (s *Service) resolveChapterIDFromRelease(ctx context.Context, seriesID uuid
 	}
 	id := ch.ID
 	return &id
+}
+
+func seriesScopeTargetLabel(title, scope string) string {
+	switch strings.ToLower(strings.TrimSpace(scope)) {
+	case "chapters":
+		return title + " — Chapters"
+	case "volumes":
+		return title + " — Volumes"
+	default:
+		return title
+	}
+}
+
+func filterCandidatesByScope(candidates []decision.EvaluatedRelease, scope string) []decision.EvaluatedRelease {
+	switch strings.ToLower(strings.TrimSpace(scope)) {
+	case "chapters":
+		out := make([]decision.EvaluatedRelease, 0, len(candidates))
+		for _, c := range candidates {
+			if !c.Parsed.IsVolumePack {
+				out = append(out, c)
+			}
+		}
+		return out
+	case "volumes":
+		out := make([]decision.EvaluatedRelease, 0, len(candidates))
+		for _, c := range candidates {
+			if c.Parsed.IsVolumePack {
+				out = append(out, c)
+			}
+		}
+		return out
+	default:
+		return candidates
+	}
 }
 
 func (s *Service) fanOutSearch(ctx context.Context, rows []*ent.Indexer, q indexer.SearchQuery) (all []indexer.Release, warnings []string) {
@@ -978,6 +1013,7 @@ func (s *Service) buildSearchContext(ctx context.Context, ser *ent.Series, req S
 			}
 		}
 	default:
+		targetLabel = seriesScopeTargetLabel(ser.TitleCanonical, req.Scope)
 		evalCtx.ExistingTier = s.lowestOwnedTierForMonitoredSeries(ctx, ser.ID, evalCtx.QualityProfile)
 	}
 

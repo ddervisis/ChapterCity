@@ -9,6 +9,7 @@ import (
 	"github.com/labstack/echo/v4"
 
 	"github.com/ddervisis/ChapterCity/internal/domain"
+	"github.com/ddervisis/ChapterCity/internal/library"
 	"github.com/ddervisis/ChapterCity/web/templates/pages"
 	"github.com/ddervisis/ChapterCity/web/templates/view"
 )
@@ -198,8 +199,67 @@ func handleSeriesManageFilesDialog(libSvc LibraryService) echo.HandlerFunc {
 
 		tablePrefs := ReadTablePrefs(c.Request(), tableKeyChapters, chaptersTableDialogID, "/series/"+id.String())
 		viewData := mapSeriesDetailToView(detail, seriesTabFiles, tablePrefs)
+		applyManageFilesScope(c, detail, &viewData)
 		applySeriesDetailSort(c, &viewData)
 
 		return Render(c, http.StatusOK, pages.SeriesManageFilesBody(viewData, true))
 	}
+}
+
+func applyManageFilesScope(c echo.Context, detail *library.SeriesDetail, vd *view.SeriesDetailView) {
+	scope := normalizeSearchScope(c.QueryParam("scope"))
+	volID := strings.TrimSpace(c.QueryParam("volume_id"))
+
+	if volID != "" {
+		vd.FilesVolumeID = volID
+		targetVol, chTargets := collectVolumeFileTargets(detail, volID)
+		if targetVol != "" {
+			vd.FilesScopeHeading = "Manage Files — " + targetVol
+		}
+		var filtered []view.MediaFileRowView
+		for _, mf := range vd.MediaFiles {
+			if mf.CurrentTarget == "volume:"+volID || chTargets[mf.CurrentTarget] {
+				filtered = append(filtered, mf)
+			}
+		}
+		vd.MediaFiles = filtered
+		return
+	}
+
+	switch scope {
+	case tableKeyChapters:
+		vd.FilesScope = tableKeyChapters
+		vd.FilesScopeHeading = "Manage Files — Chapters"
+		var filtered []view.MediaFileRowView
+		for _, mf := range vd.MediaFiles {
+			if !mf.IsVolumePack {
+				filtered = append(filtered, mf)
+			}
+		}
+		vd.MediaFiles = filtered
+	case tableKeyVolumes:
+		vd.FilesScope = tableKeyVolumes
+		vd.FilesScopeHeading = "Manage Files — Volumes"
+		var filtered []view.MediaFileRowView
+		for _, mf := range vd.MediaFiles {
+			if mf.IsVolumePack {
+				filtered = append(filtered, mf)
+			}
+		}
+		vd.MediaFiles = filtered
+	}
+}
+
+func collectVolumeFileTargets(detail *library.SeriesDetail, volID string) (heading string, chTargets map[string]bool) {
+	chTargets = make(map[string]bool)
+	for _, g := range detail.VolumeGroups {
+		if g.Volume != nil && g.Volume.ID.String() == volID {
+			heading = "Volume " + g.Volume.VolumeDisplay
+			for _, ch := range g.Chapters {
+				chTargets["chapter:"+ch.ID.String()] = true
+			}
+			break
+		}
+	}
+	return heading, chTargets
 }

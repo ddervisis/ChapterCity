@@ -681,6 +681,7 @@ func mapMediaFilesToView(d *library.SeriesDetail) []view.MediaFileRowView {
 			ID:             mf.ID.String(),
 			Filename:       path.Base(mf.RelativePath),
 			RelativePath:   mf.RelativePath,
+			IsVolumePack:   mf.IsVolumePack,
 			SizeBytes:      mf.SizeBytes,
 			SizeLabel:      formatByteSize(mf.SizeBytes),
 			PageCount:      mf.PageCount,
@@ -896,12 +897,36 @@ func mapVolumeGroupsWithActivity(d *library.SeriesDetail) []view.VolumeGroupView
 			}
 			vg.Chapters = append(vg.Chapters, row)
 		}
+		vg.SizeBytes = sumVolumeGroupSizeBytes(g)
+		if vg.SizeBytes > 0 {
+			vg.SizeLabel = formatByteSize(vg.SizeBytes)
+		}
 		vg.TotalCount = len(vg.Chapters)
 		vg.VolumeFiles = mapVolumePackFilesToView(g.VolumeFiles)
 		out = append(out, vg)
 	}
 
 	return out
+}
+
+func sumVolumeGroupSizeBytes(g library.VolumeGroup) int64 {
+	seen := make(map[uuid.UUID]struct{})
+	var total int64
+	for _, ch := range g.Chapters {
+		if ch.Edges.MediaFile != nil {
+			if _, dup := seen[ch.Edges.MediaFile.ID]; !dup {
+				seen[ch.Edges.MediaFile.ID] = struct{}{}
+				total += ch.Edges.MediaFile.SizeBytes
+			}
+		}
+	}
+	for _, vf := range g.VolumeFiles {
+		if _, dup := seen[vf.ID]; !dup {
+			seen[vf.ID] = struct{}{}
+			total += vf.SizeBytes
+		}
+	}
+	return total
 }
 
 func mapVolumePackFilesToView(files []*ent.MediaFile) []view.VolumePackFileView {
@@ -919,6 +944,7 @@ func mapVolumePackFilesToView(files []*ent.MediaFile) []view.VolumePackFileView 
 			LanguageLabel:  domain.LanguageLabel(mf.LanguageCode),
 			ScanlatorGroup: mf.ScanlatorGroup,
 			PageCount:      mf.PageCount,
+			SizeBytes:      mf.SizeBytes,
 			SizeLabel:      formatByteSize(mf.SizeBytes),
 		})
 	}

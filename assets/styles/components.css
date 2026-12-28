@@ -1344,6 +1344,15 @@
     border-bottom-width: 0;
   }
 
+  .volume-group-card > summary.section-header-bar {
+    pointer-events: none;
+    cursor: default;
+  }
+
+  .volume-group-card > summary.section-header-bar .section-header-interactive {
+    pointer-events: auto;
+  }
+
   .volume-group-card .volume-group-chev {
     transition: transform 150ms ease;
   }

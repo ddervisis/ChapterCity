@@ -236,6 +236,8 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 		@SeriesEditDialog(data)
 		@SeriesMonitoringDialog(data, false)
 		@SeriesManageFilesDialog(data, false)
+		@SeriesHistoryDialog()
+		@HistoryDetailsDialog()
 		@SeriesInteractiveSearchDialog(data)
 		@components.TableOptionsDialog(data.ChapterTablePrefs)
 		@components.TableOptionsDialog(data.VolumeTablePrefs)
@@ -391,12 +393,33 @@ templ SeriesManageFilesDialog(data view.SeriesDetailView, oob bool) {
 
 // SeriesManageFilesBody renders the paginated Manage Files table inside either the popover dialog or Files tab.
 templ SeriesManageFilesBody(data view.SeriesDetailView, inDialog bool) {
+	if inDialog && data.FilesScopeHeading != "" {
+		<div class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-paper px-3.5 py-2 text-xs">
+			<span class="font-display font-black text-ink">{ data.FilesScopeHeading }</span>
+			<button
+				type="button"
+				hx-get={ "/series/" + data.ID + "/files-dialog" }
+				hx-target="#manage-files-dialog-body"
+				hx-swap="innerHTML"
+				class="font-semibold text-[var(--color-accent)] hover:underline"
+			>
+				Show All Series Files
+			</button>
+		</div>
+	}
 	if data.TotalMediaFiles == 0 {
 		<div class="mt-4 rounded-xl border-2 border-dashed border-line bg-paper p-8 text-center">
-			<p class="font-display text-base font-black text-ink">No files scanned on disk yet</p>
-			<p class="mt-1 text-xs font-semibold text-muted">
-				Copy .cbz, .cbr, .epub, or .pdf files into <code class="font-mono">{ data.DiskPath }</code> and click Refresh &amp; Scan.
-			</p>
+			if data.FilesScopeHeading != "" {
+				<p class="font-display text-base font-black text-ink">No files in this section</p>
+				<p class="mt-1 text-xs font-semibold text-muted">
+					No scanned archives are currently mapped to this section.
+				</p>
+			} else {
+				<p class="font-display text-base font-black text-ink">No files scanned on disk yet</p>
+				<p class="mt-1 text-xs font-semibold text-muted">
+					Copy .cbz, .cbr, .epub, or .pdf files into <code class="font-mono">{ data.DiskPath }</code> and click Refresh &amp; Scan.
+				</p>
+			}
 		</div>
 		if inDialog {
 			<div class="mt-4 flex items-center justify-end border-t-2 border-line pt-4">
@@ -959,44 +982,46 @@ templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view
 		}
 		class="volume-group-card surface overflow-hidden rounded-2xl border-2 border-ink bg-paper-soft shadow-key-sm"
 	>
-		<summary class="flex cursor-pointer list-none items-center justify-between gap-3 border-b-2 border-ink bg-butter-soft px-4 py-2.5 select-none">
-			<span class="flex items-center gap-2 font-display text-base font-black text-ink">
+		<summary class="section-header-bar grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-b-2 border-ink bg-butter-soft px-4 py-2.5 select-none">
+			<span class="flex min-w-0 items-center gap-2 font-display text-base font-black text-ink">
 				if grp.VolumeID != "" {
-					if !grp.SeriesMonitored {
-						@disabledBookmarkButton()
-					} else {
-						<form
-							method="post"
-							action={ templ.SafeURL("/volumes/" + grp.VolumeID + "/monitor") }
-							hx-post={ "/volumes/" + grp.VolumeID + "/monitor" }
-							hx-target={ "#volume-group-" + grp.VolumeID }
-							hx-swap="outerHTML"
-							class="inline-flex"
-						>
-							<input type="hidden" name="series_id" value={ seriesID }/>
-							if grp.Monitored {
-								<button
-									type="submit"
-									class="icon-action icon-action--active"
-									title={ "Monitored (" + grp.Heading + ") — click to unmonitor" }
-									aria-label={ "Unmonitor " + grp.Heading }
-								>
-									<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bookmark-filled"></use></svg>
-								</button>
-							} else {
-								<button
-									type="submit"
-									class="icon-action"
-									title={ "Unmonitored (" + grp.Heading + ") — click to monitor" }
-									aria-label={ "Monitor " + grp.Heading }
-								>
-									<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bookmark"></use></svg>
-								</button>
-							}
-						</form>
-					}
+					<span class="section-header-interactive inline-flex">
+						if !grp.SeriesMonitored {
+							@disabledBookmarkButton()
+						} else {
+							<form
+								method="post"
+								action={ templ.SafeURL("/volumes/" + grp.VolumeID + "/monitor") }
+								hx-post={ "/volumes/" + grp.VolumeID + "/monitor" }
+								hx-target={ "#volume-group-" + grp.VolumeID }
+								hx-swap="outerHTML"
+								class="inline-flex"
+							>
+								<input type="hidden" name="series_id" value={ seriesID }/>
+								if grp.Monitored {
+									<button
+										type="submit"
+										class="icon-action icon-action--active"
+										title={ "Monitored (" + grp.Heading + ") — click to unmonitor" }
+										aria-label={ "Unmonitor " + grp.Heading }
+									>
+										<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bookmark-filled"></use></svg>
+									</button>
+								} else {
+									<button
+										type="submit"
+										class="icon-action"
+										title={ "Unmonitored (" + grp.Heading + ") — click to monitor" }
+										aria-label={ "Monitor " + grp.Heading }
+									>
+										<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bookmark"></use></svg>
+									</button>
+								}
+							</form>
+						}
+					</span>
 				}
-				<span>{ grp.Heading }</span>
+				<span class="truncate">{ grp.Heading }</span>
 				if len(grp.VolumeFiles) > 0 {
 					<span class="rounded-full border border-ink bg-leaf-soft px-2.5 py-0.5 text-xs font-black text-ink">
 						Owned
@@ -1014,36 +1039,19 @@ templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view
 						Missing
 					</span>
 				}
-			</span>
-			<div class="flex items-center gap-1">
-				if grp.VolumeID != "" {
-					<form method="post" action={ templ.SafeURL("/series/" + seriesID + "/search/auto") } hx-post={ "/series/" + seriesID + "/search/auto" } hx-swap="none" class="inline-flex">
-						<input type="hidden" name="volume_id" value={ grp.VolumeID }/>
-						<button
-							type="submit"
-							class="icon-action icon-action--spin"
-							title={ "Automatic Search — " + grp.Heading }
-							aria-label={ "Automatic search for " + grp.Heading }
-						>
-							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
-						</button>
-					</form>
-					<button
-						type="button"
-						popovertarget="interactive-search-dialog"
-						hx-get={ "/series/" + seriesID + "/search?volume_id=" + grp.VolumeID }
-						hx-target="#interactive-search-body"
-						hx-indicator="#interactive-search-dialog"
-						class="icon-action"
-						title={ "Interactive Search — " + grp.Heading }
-						aria-label={ "Interactive search for " + grp.Heading }
-					>
-						<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#user"></use></svg>
-					</button>
+				if grp.SizeLabel != "" {
+					<span class="hidden text-xs font-semibold tabular-nums text-muted sm:inline">{ grp.SizeLabel }</span>
 				}
-				<span class="inline-flex items-center justify-center p-1 text-ink-soft" aria-hidden="true">
-					<svg class="volume-group-chev size-4" width="16" height="16"><use href="/static/icons.svg#chevron-down"></use></svg>
-				</span>
+			</span>
+			<span
+				class="section-header-interactive inline-flex cursor-pointer items-center justify-center rounded-full p-1 text-ink-soft transition-colors hover:text-[var(--color-accent)]"
+				title={ "Expand or collapse " + grp.Heading }
+				aria-label={ "Toggle " + grp.Heading }
+			>
+				<svg class="volume-group-chev size-5" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#circle-chevron-down"></use></svg>
+			</span>
+			<div class="section-header-interactive flex items-center justify-self-end gap-0.5">
+				@sectionHeaderActions(seriesID, grp.Heading, sectionScopeForGroup(grp), grp.VolumeID)
 			</div>
 		</summary>
 		if len(grp.VolumeFiles) > 0 {
@@ -1215,16 +1223,26 @@ templ ConsolidatedVolumesCard(seriesID string, volumes []view.VolumeGroupView, v
 		open
 		class="volume-group-card surface overflow-hidden rounded-2xl border-2 border-ink bg-paper-soft shadow-key-sm"
 	>
-		<summary class="flex cursor-pointer list-none items-center justify-between gap-3 border-b-2 border-ink bg-butter-soft px-4 py-2.5 select-none">
-			<span class="flex items-center gap-2 font-display text-base font-black text-ink">
+		<summary class="section-header-bar grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-b-2 border-ink bg-butter-soft px-4 py-2.5 select-none">
+			<span class="flex min-w-0 items-center gap-2 font-display text-base font-black text-ink">
 				<span>Volumes</span>
 				<span class="rounded-full border border-ink bg-paper-soft px-2.5 py-0.5 text-xs font-black tabular-nums text-ink">
 					{ fmt.Sprintf("%d / %d", countOwnedVolumeGroups(volumes), len(volumes)) }
 				</span>
+				if sizeLbl := totalVolumesSizeLabel(volumes); sizeLbl != "" {
+					<span class="hidden text-xs font-semibold tabular-nums text-muted sm:inline">{ sizeLbl }</span>
+				}
 			</span>
-			<span class="inline-flex items-center justify-center p-1 text-ink-soft" aria-hidden="true">
-				<svg class="volume-group-chev size-4" width="16" height="16"><use href="/static/icons.svg#chevron-down"></use></svg>
+			<span
+				class="section-header-interactive inline-flex cursor-pointer items-center justify-center rounded-full p-1 text-ink-soft transition-colors hover:text-[var(--color-accent)]"
+				title="Expand or collapse Volumes"
+				aria-label="Toggle Volumes"
+			>
+				<svg class="volume-group-chev size-5" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#circle-chevron-down"></use></svg>
 			</span>
+			<div class="section-header-interactive flex items-center justify-self-end gap-0.5">
+				@sectionHeaderActions(seriesID, "Volumes", "volumes", "")
+			</div>
 		</summary>
 		<div class="overflow-x-auto bg-paper">
 			<table class="w-full border-collapse text-left text-xs">
@@ -1412,6 +1430,153 @@ templ VolumeRowSwapResponse(seriesID string, grp view.VolumeGroupView, cols []vi
 	if oob.ToastMsg != "" {
 		@components.ToastOOB(oob.ToastMsg)
 	}
+}
+
+// sectionHeaderActions renders the 4 Sonarr-style section controls: Automatic Search, Interactive Search,
+// scoped Manage Files, and scoped History modal.
+templ sectionHeaderActions(seriesID, heading, scope, volumeID string) {
+	<form method="post" action={ templ.SafeURL("/series/" + seriesID + "/search/auto") } hx-post={ "/series/" + seriesID + "/search/auto" } hx-swap="none" class="inline-flex">
+		if volumeID != "" {
+			<input type="hidden" name="volume_id" value={ volumeID }/>
+		} else if scope != "" {
+			<input type="hidden" name="scope" value={ scope }/>
+		}
+		<button
+			type="submit"
+			class="icon-action icon-action--spin"
+			title={ "Automatic Search — " + heading }
+			aria-label={ "Automatic search for " + heading }
+		>
+			<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
+		</button>
+	</form>
+	<button
+		type="button"
+		popovertarget="interactive-search-dialog"
+		hx-get={ sectionActionURL("/series/"+seriesID+"/search", scope, volumeID) }
+		hx-target="#interactive-search-body"
+		hx-indicator="#interactive-search-dialog"
+		class="icon-action"
+		title={ "Interactive Search — " + heading }
+		aria-label={ "Interactive search for " + heading }
+	>
+		<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#user"></use></svg>
+	</button>
+	<button
+		type="button"
+		popovertarget="manage-files-dialog"
+		hx-get={ sectionActionURL("/series/"+seriesID+"/files-dialog", scope, volumeID) }
+		hx-target="#manage-files-dialog-body"
+		hx-indicator="#manage-files-dialog"
+		class="icon-action"
+		title={ "Manage Files — " + heading }
+		aria-label={ "Manage files for " + heading }
+	>
+		<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#file"></use></svg>
+	</button>
+	<button
+		type="button"
+		popovertarget="section-history-dialog"
+		hx-get={ sectionActionURL("/series/"+seriesID+"/history-dialog", scope, volumeID) }
+		hx-target="#section-history-body"
+		hx-swap="innerHTML"
+		class="icon-action"
+		title={ "History — " + heading }
+		aria-label={ "History for " + heading }
+	>
+		<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#history"></use></svg>
+	</button>
+}
+
+// SeriesHistoryDialog hosts the Sonarr-style scoped History modal opened from a Chapters/Volumes/Volume N header.
+templ SeriesHistoryDialog() {
+	<div
+		id="section-history-dialog"
+		popover="auto"
+		class="site-dialog surface w-[min(68rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-0 shadow-key-lg"
+		role="dialog"
+		aria-label="Section history"
+	>
+		<div id="section-history-body">
+			<div class="flex items-center justify-between gap-2 border-b-2 border-line px-6 py-4">
+				<h2 class="font-display text-lg font-black text-ink">History</h2>
+				<button type="button" popovertarget="section-history-dialog" popovertargetaction="hide" class="icon-action" aria-label="Close">
+					<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+				</button>
+			</div>
+			<p class="px-6 py-8 text-center text-xs font-semibold text-muted">Loading history…</p>
+		</div>
+	</div>
+}
+
+// SeriesHistoryDialogBody renders the scoped history table inside #section-history-body.
+templ SeriesHistoryDialogBody(v view.SeriesHistoryDialogView) {
+	<div class="flex items-center justify-between gap-2 border-b-2 border-line px-6 py-4">
+		<h2 class="font-display text-lg font-black text-ink">{ v.Heading }</h2>
+		<button type="button" popovertarget="section-history-dialog" popovertargetaction="hide" class="icon-action" aria-label="Close">
+			<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+		</button>
+	</div>
+	if len(v.Items) == 0 {
+		<p class="px-6 py-10 text-center text-sm font-normal text-muted">No history events recorded for this section yet.</p>
+	} else {
+		<div class="max-h-[65vh] overflow-x-auto overflow-y-auto">
+			<table class="w-full border-collapse text-left text-sm">
+				<thead class="sticky top-0 z-10">
+					<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
+						<th class="w-10 px-3 py-2.5 text-center" aria-label="Event Type"></th>
+						<th class="px-3 py-2.5 whitespace-nowrap">Chapter / Vol</th>
+						<th class="px-3 py-2.5">Source Title</th>
+						<th class="px-3 py-2.5 whitespace-nowrap">Language</th>
+						<th class="px-3 py-2.5 whitespace-nowrap">Quality</th>
+						<th class="px-3 py-2.5 whitespace-nowrap">Date</th>
+						<th class="w-12 px-3 py-2.5 text-right"></th>
+					</tr>
+				</thead>
+				<tbody class="divide-y divide-line bg-paper">
+					for _, ev := range v.Items {
+						<tr class="hover:bg-paper-soft/60">
+							<td class="w-10 px-3 py-2 text-center">
+								@historyEventIcon(ev)
+							</td>
+							<td class="px-3 py-2 font-normal whitespace-nowrap text-ink-soft">{ ev.TargetLabel }</td>
+							<td class="max-w-md truncate px-3 py-2 font-normal text-ink" title={ ev.ReleaseTitle }>{ ev.ReleaseTitle }</td>
+							<td class="px-3 py-2 font-normal whitespace-nowrap text-ink-soft">{ ev.Language }</td>
+							<td class="px-3 py-2 whitespace-nowrap">
+								if ev.QualityLabel != "" {
+									<span class="chip">{ ev.QualityLabel }</span>
+								} else {
+									<span class="text-muted">—</span>
+								}
+							</td>
+							<td class="px-3 py-2 font-normal whitespace-nowrap text-muted">
+								@components.RelativeTime(ev.OccurredAt)
+							</td>
+							<td class="w-12 px-3 py-1.5 text-right whitespace-nowrap">
+								<button
+									type="button"
+									popovertarget="history-details-dialog"
+									hx-get={ "/activity/history/" + ev.ID }
+									hx-target="#history-details-body"
+									hx-swap="innerHTML"
+									class="icon-action"
+									title="View event details"
+									aria-label={ "View details for " + ev.TargetLabel }
+								>
+									<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#info"></use></svg>
+								</button>
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	}
+	<div class="flex items-center justify-end border-t-2 border-line px-6 py-3.5">
+		<button type="button" popovertarget="section-history-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">
+			Close
+		</button>
+	</div>
 }
 
 // disabledBookmarkButton renders the locked Sonarr-style bookmark when the parent Series is unmonitored.
@@ -2550,6 +2715,8 @@ func manageFilesPageTarget(inDialog bool) string {
 
 func manageFilesPageURL(data view.SeriesDetailView, _ bool, page int) string {
 	return view.QueryURL("/series/"+data.ID+"/files-dialog", [][2]string{
+		{"scope", data.FilesScope},
+		{"volume_id", data.FilesVolumeID},
 		{"page", fmt.Sprintf("%d", page)},
 		{"sort", data.FilesSort},
 		{"dir", data.FilesSortDir},
@@ -2568,11 +2735,50 @@ func filesSortHeader(data view.SeriesDetailView, label, col, defaultDir, class s
 		Column:    col,
 		ActiveCol: activeCol,
 		ActiveDir: activeDir,
-		Href:      view.SortURL("/series/"+data.ID+"/files-dialog", [][2]string{{"page", "1"}}, col, activeCol, activeDir, defaultDir),
+		Href:      view.SortURL("/series/"+data.ID+"/files-dialog", [][2]string{{"scope", data.FilesScope}, {"volume_id", data.FilesVolumeID}, {"page", "1"}}, col, activeCol, activeDir, defaultDir),
 		Class:     class,
 		HXTarget:  "#manage-files-dialog-body",
 		HXSwap:    "innerHTML",
 		HXPushURL: false,
+	}
+}
+
+func sectionScopeForGroup(grp view.VolumeGroupView) string {
+	if grp.VolumeID == "" {
+		return "chapters"
+	}
+	return ""
+}
+
+func sectionActionURL(base, scope, volumeID string) string {
+	return view.QueryURL(base, [][2]string{
+		{"scope", scope},
+		{"volume_id", volumeID},
+	})
+}
+
+func totalVolumesSizeLabel(volumes []view.VolumeGroupView) string {
+	var total int64
+	for _, v := range volumes {
+		total += v.SizeBytes
+	}
+	if total <= 0 {
+		return ""
+	}
+	const (
+		kib = int64(1024)
+		mib = 1024 * kib
+		gib = 1024 * mib
+	)
+	switch {
+	case total >= gib:
+		return fmt.Sprintf("%.1f GiB", float64(total)/float64(gib))
+	case total >= mib:
+		return fmt.Sprintf("%.1f MiB", float64(total)/float64(mib))
+	case total >= kib:
+		return fmt.Sprintf("%.1f KiB", float64(total)/float64(kib))
+	default:
+		return fmt.Sprintf("%d B", total)
 	}
 }
 

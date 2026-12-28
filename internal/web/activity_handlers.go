@@ -267,6 +267,56 @@ func handleActivityHistoryGet(authSvc AuthService, libSvc LibraryService, acq Ac
 	}
 }
 
+func handleSeriesHistoryDialog(libSvc LibraryService, acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		id, err := uuid.Parse(strings.TrimSpace(c.Param("id")))
+		if err != nil {
+			return domain.ErrNotFound
+		}
+
+		scope := normalizeSearchScope(c.QueryParam("scope"))
+		volID := parseOptionalUUID(c.QueryParam("volume_id"))
+
+		heading := "History"
+		switch {
+		case volID != nil && libSvc != nil:
+			heading = "History — Volume"
+			if detail, dErr := libSvc.GetSeriesDetail(c.Request().Context(), id); dErr == nil {
+				for _, g := range detail.VolumeGroups {
+					if g.Volume != nil && g.Volume.ID == *volID {
+						heading = "History — Volume " + g.Volume.VolumeDisplay
+						break
+					}
+				}
+			}
+		case scope == tableKeyChapters:
+			heading = "History — Chapters"
+		case scope == tableKeyVolumes:
+			heading = "History — Volumes"
+		}
+
+		now := time.Now()
+		var items []view.HistoryRowView
+		if acq != nil {
+			rows, hErr := acq.ListSeriesHistory(c.Request().Context(), id, scope, volID, 100)
+			if hErr != nil {
+				return hErr
+			}
+			items = make([]view.HistoryRowView, 0, len(rows))
+			for _, r := range rows {
+				items = append(items, mapHistoryRowView(now, r))
+			}
+		}
+
+		return Render(c, http.StatusOK, pages.SeriesHistoryDialogBody(view.SeriesHistoryDialogView{
+			SeriesID: id.String(),
+			Heading:  heading,
+			Items:    items,
+		}))
+	}
+}
+
 func handleActivityHistoryDetailsGet(acq AcquisitionService) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		SetVaryHTMX(c)

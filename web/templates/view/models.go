@@ -381,6 +381,7 @@ type VolumePackFileView struct {
 	LanguageLabel  string
 	ScanlatorGroup string
 	PageCount      int
+	SizeBytes      int64
 	SizeLabel      string
 }
 
@@ -401,6 +402,8 @@ type VolumeGroupView struct {
 	ChapterQuery      string
 	OwnedCount        int
 	TotalCount        int
+	SizeBytes         int64
+	SizeLabel         string
 	Chapters          []ChapterRowView
 	VolumeFiles       []VolumePackFileView
 }
@@ -410,6 +413,7 @@ type MediaFileRowView struct {
 	ID                       string
 	Filename                 string
 	RelativePath             string
+	IsVolumePack             bool
 	SizeBytes                int64
 	SizeLabel                string
 	PageCount                int
@@ -475,6 +479,9 @@ type SeriesDetailView struct {
 	FilesTotalPages                  int
 	FilesPageStart                   int
 	FilesPageEnd                     int
+	FilesScope                       string // "", "chapters", "volumes"
+	FilesVolumeID                    string
+	FilesScopeHeading                string
 	UseTargetDatalist                bool
 	UnmatchedFiles                   int
 	VolumeOptions                    []SelectOption
@@ -820,6 +827,13 @@ type HistoryPageView struct {
 	HasActiveDownloads bool
 	TablePrefs         TablePrefsView
 	Items              []HistoryRowView
+}
+
+// SeriesHistoryDialogView backs the scoped History modal opened from a Series Detail section header.
+type SeriesHistoryDialogView struct {
+	SeriesID string
+	Heading  string
+	Items    []HistoryRowView
 }
 
 // BlocklistItemView represents one blocked release on Activity -> Blocklist.

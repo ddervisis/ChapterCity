@@ -39,6 +39,7 @@ func handleSeriesInteractiveSearch(acq AcquisitionService, cache *interactiveSea
 			SeriesID:  seriesID,
 			VolumeID:  parseOptionalUUID(c.QueryParam("volume_id")),
 			ChapterID: parseOptionalUUID(c.QueryParam("chapter_id")),
+			Scope:     normalizeSearchScope(c.QueryParam("scope")),
 		}
 
 		if IsHTMXPartial(c.Request()) && runs != nil {
@@ -395,6 +396,10 @@ func handleSeriesAutoSearch(libSvc LibraryService, tasks TaskQueueService) echo.
 			body["volume_id"] = volID.String()
 			dedup = "search:volume:" + volID.String()
 			label = "volume"
+		} else if scope := normalizeSearchScope(c.FormValue("scope")); scope != "" {
+			body["scope"] = scope
+			dedup = "search:series:" + seriesID.String() + ":" + scope
+			label = scope
 		}
 
 		_, created, err := tasks.Enqueue(ctx, jobs.EnqueueInput{
@@ -416,6 +421,17 @@ func handleSeriesAutoSearch(libSvc LibraryService, tasks TaskQueueService) echo.
 		}
 
 		return redirectWithNotice(c, "/series/"+seriesID.String(), msg)
+	}
+}
+
+func normalizeSearchScope(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case tableKeyChapters:
+		return tableKeyChapters
+	case tableKeyVolumes:
+		return tableKeyVolumes
+	default:
+		return ""
 	}
 }
 

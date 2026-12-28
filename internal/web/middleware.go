@@ -180,6 +180,7 @@ type AcquisitionService interface {
 	RemoveAndBlocklist(ctx context.Context, id uuid.UUID, reason string) error
 	ManualImport(ctx context.Context, trackedID uuid.UUID, targetChapterID, targetVolumeID *uuid.UUID) (*importer.ImportResult, error)
 	ListHistory(ctx context.Context, eventType string, limit int) ([]acquisition.HistoryItem, error)
+	ListSeriesHistory(ctx context.Context, seriesID uuid.UUID, scope string, volumeID *uuid.UUID, limit int) ([]acquisition.HistoryItem, error)
 	ListHistoryPage(ctx context.Context, eventType string, page, pageSize int, sortCol, sortDir string) ([]acquisition.HistoryItem, int, error)
 	GetHistoryEvent(ctx context.Context, id uuid.UUID) (*acquisition.HistoryItem, error)
 	MarkHistoryFailed(ctx context.Context, id uuid.UUID) error
