@@ -790,12 +790,25 @@ func TestSeriesDetailZeroChapterVolumePackRendering(t *testing.T) {
 		"1 / 3 Vols · 0 / 2 Ch.",
 		`id="volumes-table-card"`,
 		`id="table-options-volumes"`,
+		`id="section-history-dialog"`,
+		`section-header-bar`,
+		`hover-card--top`,
+		`Volume 1 Information`,
+		`Volume Information`,
+		`With Files`,
+		`Size on disk`,
+		`/static/icons.svg#circle-chevron-down`,
+		`/static/icons.svg#history`,
+		`/static/icons.svg#wrench`,
+		`hx-get="/series/`+ser.ID.String()+`/history-dialog"`,
 		"Volume 2",
 		"CBZ · Official Digital Volume",
 		"✓ Official",
 		"Starlight Almanac - Vol. 02.cbz",
 		"Missing",
 	)
+
+	assertScopedSeriesDialogs(t, srv, ser.ID.String())
 
 	// Series Index grid & table show volume progress ("1 / 3 Vols", 33% bar) instead of "0 / 2".
 	assertGETContains(t, srv, "/", "1 / 3 Vols", "width:33%")
@@ -824,6 +837,96 @@ func TestSeriesDetailZeroChapterVolumePackRendering(t *testing.T) {
 	srv.Handler().ServeHTTP(missRec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/?status=missing", nil))
 	if missRec.Code != http.StatusOK || strings.Contains(missRec.Body.String(), ser.TitleCanonical) {
 		t.Fatalf("GET /?status=missing should exclude complete volume collection (code=%d)", missRec.Code)
+	}
+}
+
+func assertScopedSeriesDialogs(t *testing.T, srv *web.Server, seriesID string) {
+	t.Helper()
+
+	assertGETContains(t, srv, "/series/"+seriesID+"/files-dialog?scope=volumes", "Manage Files — Volumes", "Starlight Almanac - Vol. 02.cbz")
+	chFilesRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(chFilesRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/series/"+seriesID+"/files-dialog?scope=chapters", nil))
+	if chFilesRec.Code != http.StatusOK || !strings.Contains(chFilesRec.Body.String(), "Manage Files — Chapters") || strings.Contains(chFilesRec.Body.String(), "Starlight Almanac - Vol. 02.cbz") {
+		t.Fatalf("scoped chapters files-dialog leaked volume pack or failed: code=%d", chFilesRec.Code)
+	}
+	assertGETContains(t, srv, "/series/"+seriesID+"/history-dialog", "History — Starlight Almanac", "No history events recorded for this series yet.")
+	assertGETContains(t, srv, "/series/"+seriesID+"/history-dialog?scope=volumes", "History — Volumes", "No history events recorded for this section yet.")
+	assertGETContains(t, srv, "/series/"+seriesID+"/history-dialog?scope=chapters", "History — Chapters", "No history events recorded for this section yet.")
+
+	assertSeriesExpandToggle(t, srv, seriesID)
+
+	// Top toolbar omits series-level Interactive Search and wraps Refresh & Scan on 2 lines.
+	pageRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(pageRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/series/"+seriesID, nil))
+	pageBody := pageRec.Body.String()
+	if pageRec.Code != http.StatusOK ||
+		strings.Contains(pageBody, `<span>Interactive Search</span>`) ||
+		!strings.Contains(pageBody, `<span>Refresh &amp;<br>Scan</span>`) ||
+		!strings.Contains(pageBody, `<span>Manage<br>Files</span>`) ||
+		!strings.Contains(pageBody, `id="series-search-monitored"`) {
+		t.Fatalf("series detail top toolbar contract failed (code=%d)", pageRec.Code)
+	}
+
+	assertDisabledSearchStates(t, srv, seriesID)
+}
+
+func assertDisabledSearchStates(t *testing.T, srv *web.Server, seriesID string) {
+	t.Helper()
+
+	// Unmonitoring the series itself must NOT disable Search Monitored or section #search while chapters/volumes remain monitored.
+	unmonRec := postHTMXMonitor(t, srv, "/series/"+seriesID+"/monitor", nil)
+	if unmonRec.Code != http.StatusOK || strings.Contains(unmonRec.Body.String(), `No monitored volumes in this section`) {
+		t.Fatalf("series unmonitor must not disable section search while chapters/volumes are monitored: code=%d", unmonRec.Code)
+	}
+	remonRec := postHTMXMonitor(t, srv, "/series/"+seriesID+"/monitor", nil)
+	if remonRec.Code != http.StatusOK {
+		t.Fatalf("series re-monitor failed: code=%d", remonRec.Code)
+	}
+
+	// Applying bulk preset "none" unmonitors all chapters & volumes, disabling both top-bar Search Monitored
+	// (via OOB #series-search-monitored) and section-level #search icons.
+	noneRec := postHTMXMonitor(t, srv, "/series/"+seriesID+"/monitoring", url.Values{"preset": {string(domain.BulkMonitorNone)}})
+	noneBody := noneRec.Body.String()
+	if noneRec.Code != http.StatusOK ||
+		!strings.Contains(noneBody, `id="series-search-monitored" hx-swap-oob="outerHTML"`) ||
+		!strings.Contains(noneBody, `No monitored chapters or volumes in this series`) ||
+		!strings.Contains(noneBody, `No monitored volumes in this section`) {
+		t.Fatalf("bulk preset=none should disable Search Monitored & section search: code=%d", noneRec.Code)
+	}
+	// Restore monitoring so subsequent assertions in caller see monitored targets again.
+	allRec := postHTMXMonitor(t, srv, "/series/"+seriesID+"/monitoring", url.Values{"preset": {string(domain.BulkMonitorAll)}})
+	if allRec.Code != http.StatusOK || strings.Contains(allRec.Body.String(), `No monitored chapters or volumes in this series`) {
+		t.Fatalf("bulk preset=all should re-enable Search Monitored: code=%d", allRec.Code)
+	}
+}
+
+func assertSeriesExpandToggle(t *testing.T, srv *web.Server, seriesID string) {
+	t.Helper()
+
+	collapseReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/series/"+seriesID+"?expand=none", nil)
+	collapseReq.Header.Set("HX-Request", "true")
+	collapseRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(collapseRec, collapseReq)
+	collapseBody := collapseRec.Body.String()
+	if collapseRec.Code != http.StatusOK ||
+		!strings.Contains(collapseBody, `id="series-expand-toggle" hx-swap-oob="outerHTML"`) ||
+		!strings.Contains(collapseBody, `Expand All`) ||
+		strings.Contains(collapseBody, `id="volumes-table-card" open`) ||
+		strings.Contains(collapseBody, `section-header-bar grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-b-2`) ||
+		strings.Contains(collapseBody, `volume-group-card surface overflow-hidden rounded-2xl border-2 border-ink bg-paper-soft shadow-key-sm`) {
+		t.Fatalf("expand=none HTMX response failed contract: code=%d", collapseRec.Code)
+	}
+
+	expandReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/series/"+seriesID+"?expand=all", nil)
+	expandReq.Header.Set("HX-Request", "true")
+	expandRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(expandRec, expandReq)
+	expandBody := expandRec.Body.String()
+	if expandRec.Code != http.StatusOK ||
+		!strings.Contains(expandBody, `id="series-expand-toggle" hx-swap-oob="outerHTML"`) ||
+		!strings.Contains(expandBody, `Collapse All`) ||
+		!strings.Contains(expandBody, `id="volumes-table-card" open`) {
+		t.Fatalf("expand=all HTMX response failed contract: code=%d", expandRec.Code)
 	}
 }
 

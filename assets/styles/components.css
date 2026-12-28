@@ -887,6 +887,38 @@
     transform: translateY(0);
   }
 
+  /* Upward-opening centered hover card (Sonarr-style section info tooltip) */
+  .hover-card--top {
+    left: 50%;
+    top: auto;
+    bottom: calc(100% + 0.55rem);
+    transform: translate(-50%, 4px);
+  }
+
+  .hover-card--top::before {
+    top: auto;
+    bottom: -0.65rem;
+    height: 0.65rem;
+  }
+
+  .hover-card--top::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: -6px;
+    width: 10px;
+    height: 10px;
+    background: var(--color-paper-soft);
+    border-right: 2px solid var(--color-border);
+    border-bottom: 2px solid var(--color-border);
+    transform: translateX(-50%) rotate(45deg);
+  }
+
+  .hover-card-wrap:hover .hover-card--top,
+  .hover-card-wrap:focus-within .hover-card--top {
+    transform: translate(-50%, 0);
+  }
+
   /* Collapsible icon-rail app shell (.app-shell) */
   .app-shell {
     display: grid;
@@ -1331,17 +1363,40 @@
   }
 
   /* Collapsible Volume group cards (.volume-group-card) */
-  .volume-group-card:not([open]) {
-    content-visibility: auto;
-    contain-intrinsic-size: auto 56px;
+  .volume-group-card > summary {
+    border-top-left-radius: 14px;
+    border-top-right-radius: 14px;
+  }
+
+  .volume-group-card:not([open]) > summary {
+    border-radius: 14px;
   }
 
   .volume-group-card > summary::-webkit-details-marker {
     display: none;
   }
 
-  .volume-group-card:not([open]) > summary {
-    border-bottom-width: 0;
+  .volume-group-card[open] > summary {
+    border-bottom-width: 2px;
+    border-bottom-style: solid;
+  }
+
+  .volume-group-card > summary.section-header-bar {
+    pointer-events: none;
+    cursor: default;
+  }
+
+  .volume-group-card > summary.section-header-bar .section-header-interactive {
+    pointer-events: auto;
+  }
+
+  .volume-group-card > summary.section-header-bar .icon-action {
+    width: 2.125rem;
+    height: 2.125rem;
+  }
+
+  .volume-group-card > summary.section-header-bar svg {
+    stroke-width: 2.2;
   }
 
   .volume-group-card .volume-group-chev {
@@ -1567,20 +1622,20 @@
     display: inline-flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
-    gap: 0.2rem;
-    min-width: 4rem;
-    max-width: 5.25rem;
-    height: 3.5rem;
-    padding: 0.25rem 0.375rem;
+    justify-content: flex-start;
+    gap: 0.25rem;
+    min-width: 4.25rem;
+    max-width: 5.75rem;
+    height: 3.75rem;
+    padding: 0.4375rem 0.45rem 0.25rem;
     border: 0;
     border-radius: 0.5rem;
     background: transparent;
-    color: var(--color-ink);
-    font-family: var(--font-display);
-    font-size: 0.65625rem;
-    font-weight: 800;
-    line-height: 1.1;
+    color: var(--color-ink-soft);
+    font-family: var(--font-toolbar);
+    font-size: 0.6875rem;
+    font-weight: 400;
+    line-height: 1.15;
     text-align: center;
     text-decoration: none;
     cursor: pointer;
@@ -1588,9 +1643,19 @@
   }
 
   .toolbar-action > svg {
+    color: var(--color-ink);
+    stroke-width: 2.3;
     transition: color 120ms ease;
   }
 
+  .toolbar-action > span {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .toolbar-action:hover:not(:disabled),
   .toolbar-action:hover:not(:disabled) > svg {
     color: var(--color-accent);
   }
@@ -1604,6 +1669,10 @@
     color: var(--color-muted);
     opacity: 0.45;
     cursor: not-allowed;
+  }
+
+  .toolbar-action:disabled > svg {
+    color: var(--color-muted);
   }
 
   .toolbar-action--active > svg {
@@ -1726,5 +1795,13 @@
   .sidebar-sub-link:hover,
   .sidebar-sub-link--active {
     color: var(--color-accent);
+  }
+}
+
+@layer utilities {
+  /* Size toolbar icons to 22px across all pages (beats size-5 utility cleanly without !important). */
+  .toolbar-action > svg {
+    width: 1.375rem;
+    height: 1.375rem;
   }
 }

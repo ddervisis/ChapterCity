@@ -239,6 +239,7 @@ func buildAutoSearchHandler(acqSvc *acquisition.Service) jobs.Handler {
 
 		req := acquisition.SearchRequest{
 			SeriesID: seriesID,
+			Scope:    parseCommandString(cmd.BodyJSON, "scope"),
 			Auto:     true,
 		}
 		if vid, vOk := parseCommandUUID(cmd.BodyJSON, "volume_id"); vOk {

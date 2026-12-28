@@ -293,6 +293,9 @@ func handleSeriesDetail(authSvc AuthService, libSvc LibraryService) echo.Handler
 		viewData.VolumeTablePrefs = volTablePrefs
 		applySeriesDetailSort(c, &viewData)
 		if IsHTMXPartial(c.Request()) {
+			if strings.TrimSpace(c.QueryParam("expand")) != "" {
+				return Render(c, http.StatusOK, pages.SeriesExpandToggleResponse(viewData))
+			}
 			return Render(c, http.StatusOK, pages.SeriesTabPanel(viewData, true))
 		}
 
@@ -302,7 +305,11 @@ func handleSeriesDetail(authSvc AuthService, libSvc LibraryService) echo.Handler
 	}
 }
 
-const seriesTabFiles = "files"
+const (
+	seriesTabFiles   = "files"
+	seriesExpandAll  = "all"
+	seriesExpandNone = "none"
+)
 
 func normalizeSeriesTab(raw string) string {
 	if strings.EqualFold(strings.TrimSpace(raw), "details") {
@@ -464,16 +471,25 @@ func findVolumeGroupView(groups []view.VolumeGroupView, volumeID string) (view.V
 	return view.VolumeGroupView{}, false
 }
 
-func findChapterRowView(groups []view.VolumeGroupView, chapterID string) (view.ChapterRowView, bool) {
+func findChapterRowWithGroup(groups []view.VolumeGroupView, chapterID string) (view.ChapterRowView, view.VolumeGroupView, bool) {
 	for _, g := range groups {
 		for _, ch := range g.Chapters {
 			if ch.ID == chapterID {
-				return ch, true
+				return ch, g, true
 			}
 		}
 	}
 
-	return view.ChapterRowView{}, false
+	return view.ChapterRowView{}, view.VolumeGroupView{}, false
+}
+
+func hasAnyMonitoredTargets(groups []view.VolumeGroupView) bool {
+	for _, g := range groups {
+		if g.MonitoredCount > 0 || (g.VolumeID != "" && g.Monitored) {
+			return true
+		}
+	}
+	return false
 }
 
 func mapSearchHitsToView(hits []library.ExternalSearchHit, coverProxy *coverPreviewCache) []view.SearchResultView {
@@ -577,6 +593,8 @@ func mapSeriesDetailToView(d *library.SeriesDetail, activeTab string, tablePrefs
 		langOpts = toLanguageOptions()
 	}
 
+	volumeGroups := mapVolumeGroupsWithActivity(d)
+
 	return view.SeriesDetailView{
 		ID:                               s.ID.String(),
 		ActiveTab:                        activeTab,
@@ -611,7 +629,8 @@ func mapSeriesDetailToView(d *library.SeriesDetail, activeTab string, tablePrefs
 		MangaUpdatesURL:                  muURL,
 		AniListScore:                     scoreStr,
 		Aliases:                          mapAliasesToView(d.Aliases),
-		VolumeGroups:                     mapVolumeGroupsWithActivity(d),
+		VolumeGroups:                     volumeGroups,
+		HasMonitoredTargets:              hasAnyMonitoredTargets(volumeGroups),
 		ChapterTablePrefs:                tablePrefs,
 		MediaFiles:                       mediaFiles,
 		TotalMediaFiles:                  len(d.MediaFiles),
@@ -681,6 +700,7 @@ func mapMediaFilesToView(d *library.SeriesDetail) []view.MediaFileRowView {
 			ID:             mf.ID.String(),
 			Filename:       path.Base(mf.RelativePath),
 			RelativePath:   mf.RelativePath,
+			IsVolumePack:   mf.IsVolumePack,
 			SizeBytes:      mf.SizeBytes,
 			SizeLabel:      formatByteSize(mf.SizeBytes),
 			PageCount:      mf.PageCount,
@@ -896,12 +916,38 @@ func mapVolumeGroupsWithActivity(d *library.SeriesDetail) []view.VolumeGroupView
 			}
 			vg.Chapters = append(vg.Chapters, row)
 		}
+		vg.SizeBytes, vg.SizeLabel, vg.MonitoredCount = sumVolumeGroupStats(g)
 		vg.TotalCount = len(vg.Chapters)
 		vg.VolumeFiles = mapVolumePackFilesToView(g.VolumeFiles)
 		out = append(out, vg)
 	}
 
 	return out
+}
+
+func sumVolumeGroupStats(g library.VolumeGroup) (sizeBytes int64, sizeLabel string, monitored int) {
+	seen := make(map[uuid.UUID]struct{})
+	for _, ch := range g.Chapters {
+		if ch.Monitored {
+			monitored++
+		}
+		if ch.Edges.MediaFile != nil {
+			if _, dup := seen[ch.Edges.MediaFile.ID]; !dup {
+				seen[ch.Edges.MediaFile.ID] = struct{}{}
+				sizeBytes += ch.Edges.MediaFile.SizeBytes
+			}
+		}
+	}
+	for _, vf := range g.VolumeFiles {
+		if _, dup := seen[vf.ID]; !dup {
+			seen[vf.ID] = struct{}{}
+			sizeBytes += vf.SizeBytes
+		}
+	}
+	if sizeBytes > 0 {
+		sizeLabel = formatByteSize(sizeBytes)
+	}
+	return sizeBytes, sizeLabel, monitored
 }
 
 func mapVolumePackFilesToView(files []*ent.MediaFile) []view.VolumePackFileView {
@@ -919,6 +965,7 @@ func mapVolumePackFilesToView(files []*ent.MediaFile) []view.VolumePackFileView 
 			LanguageLabel:  domain.LanguageLabel(mf.LanguageCode),
 			ScanlatorGroup: mf.ScanlatorGroup,
 			PageCount:      mf.PageCount,
+			SizeBytes:      mf.SizeBytes,
 			SizeLabel:      formatByteSize(mf.SizeBytes),
 		})
 	}
@@ -1167,8 +1214,10 @@ func applySeriesDetailSort(c echo.Context, vd *view.SeriesDetailView) {
 	} else {
 		chCol, chDir = parseChapterTableSort(c)
 		sortVolumeGroupChapters(vd.VolumeGroups, chCol, chDir)
-		forceEager := c.QueryParam("ch_page") != "" || c.QueryParam("ch_q") != "" || c.QueryParam("sort") != ""
+		expandMode := strings.ToLower(strings.TrimSpace(c.QueryParam("expand")))
+		forceEager := expandMode == seriesExpandAll || c.QueryParam("ch_page") != "" || c.QueryParam("ch_q") != "" || c.QueryParam("sort") != ""
 		prepareVolumeGroupsForInitialRender(vd.VolumeGroups, parsePositivePage(c.QueryParam("ch_page")), c.QueryParam("ch_q"), forceEager)
+		applySeriesExpandState(vd, expandMode)
 	}
 
 	vd.ChapterSort = chCol
@@ -1177,4 +1226,43 @@ func applySeriesDetailSort(c echo.Context, vd *view.SeriesDetailView) {
 	vd.ChapterTablePrefs.SortDir = chDir
 	vd.FilesSort = filesCol
 	vd.FilesSortDir = filesDir
+}
+
+func applySeriesExpandState(vd *view.SeriesDetailView, expandMode string) {
+	switch expandMode {
+	case seriesExpandAll:
+		for i := range vd.VolumeGroups {
+			vd.VolumeGroups[i].DefaultOpen = true
+		}
+		vd.VolumesCardOpen = true
+	case seriesExpandNone:
+		for i := range vd.VolumeGroups {
+			vd.VolumeGroups[i].DefaultOpen = false
+		}
+		vd.VolumesCardOpen = false
+	default:
+		vd.VolumesCardOpen = true
+	}
+
+	vd.AllSectionsExpanded = computeAllSectionsExpanded(vd.VolumeGroups, vd.VolumesCardOpen)
+}
+
+func computeAllSectionsExpanded(groups []view.VolumeGroupView, volumesCardOpen bool) bool {
+	if len(groups) == 0 {
+		return false
+	}
+	hasStandalone := false
+	for _, g := range groups {
+		if g.VolumeID != "" && g.TotalCount == 0 && len(g.Chapters) == 0 {
+			hasStandalone = true
+			continue
+		}
+		if !g.DefaultOpen {
+			return false
+		}
+	}
+	if hasStandalone && !volumesCardOpen {
+		return false
+	}
+	return true
 }

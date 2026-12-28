@@ -267,6 +267,70 @@ func handleActivityHistoryGet(authSvc AuthService, libSvc LibraryService, acq Ac
 	}
 }
 
+func handleSeriesHistoryDialog(libSvc LibraryService, acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		id, err := uuid.Parse(strings.TrimSpace(c.Param("id")))
+		if err != nil {
+			return domain.ErrNotFound
+		}
+
+		scope := normalizeSearchScope(c.QueryParam("scope"))
+		volID := parseOptionalUUID(c.QueryParam("volume_id"))
+		heading, emptyMsg := seriesHistoryDialogCopy(c.Request().Context(), libSvc, id, scope, volID)
+
+		now := time.Now()
+		var items []view.HistoryRowView
+		if acq != nil {
+			rows, hErr := acq.ListSeriesHistory(c.Request().Context(), id, scope, volID, 100)
+			if hErr != nil {
+				return hErr
+			}
+			items = make([]view.HistoryRowView, 0, len(rows))
+			for _, r := range rows {
+				items = append(items, mapHistoryRowView(now, r))
+			}
+		}
+
+		return Render(c, http.StatusOK, pages.SeriesHistoryDialogBody(view.SeriesHistoryDialogView{
+			SeriesID:     id.String(),
+			Heading:      heading,
+			EmptyMessage: emptyMsg,
+			Items:        items,
+		}))
+	}
+}
+
+func seriesHistoryDialogCopy(ctx context.Context, libSvc LibraryService, seriesID uuid.UUID, scope string, volID *uuid.UUID) (heading, emptyMsg string) {
+	switch {
+	case volID != nil:
+		heading = "History — Volume"
+		if libSvc != nil {
+			if detail, err := libSvc.GetSeriesDetail(ctx, seriesID); err == nil {
+				for _, g := range detail.VolumeGroups {
+					if g.Volume != nil && g.Volume.ID == *volID {
+						heading = "History — Volume " + g.Volume.VolumeDisplay
+						break
+					}
+				}
+			}
+		}
+		return heading, "No history events recorded for this section yet."
+	case scope == tableKeyChapters:
+		return "History — Chapters", "No history events recorded for this section yet."
+	case scope == tableKeyVolumes:
+		return "History — Volumes", "No history events recorded for this section yet."
+	default:
+		heading = "History"
+		if libSvc != nil {
+			if detail, err := libSvc.GetSeriesDetail(ctx, seriesID); err == nil && detail.Series != nil && strings.TrimSpace(detail.Series.TitleCanonical) != "" {
+				heading = "History — " + detail.Series.TitleCanonical
+			}
+		}
+		return heading, "No history events recorded for this series yet."
+	}
+}
+
 func handleActivityHistoryDetailsGet(acq AcquisitionService) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		SetVaryHTMX(c)

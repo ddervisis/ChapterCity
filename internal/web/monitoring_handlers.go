@@ -99,13 +99,16 @@ func handleVolumeToggleMonitor(libSvc LibraryService) echo.HandlerFunc {
 		tablePrefs.SortCol = chCol
 		tablePrefs.SortDir = chDir
 		oob := view.ChapterSwapOOB{
-			WantedCount:  wanted,
-			OwnedVolumes: detail.OwnedVolumes,
-			TotalVolumes: detail.TotalVolumes,
-			Owned:        detail.OwnedChapters,
-			Total:        detail.TotalChapters,
+			WantedCount:         wanted,
+			OwnedVolumes:        detail.OwnedVolumes,
+			TotalVolumes:        detail.TotalVolumes,
+			Owned:               detail.OwnedChapters,
+			Total:               detail.TotalChapters,
+			UpdateSearchState:   true,
+			HasMonitoredTargets: hasAnyMonitoredTargets(groups),
 		}
 		if c.FormValue("row_mode") == "1" {
+			oob.SectionSearch = buildVolumesSectionSearchOOB(groups)
 			volPrefs := ReadTablePrefs(c.Request(), tableKeyVolumes, volumesTableDialogID, seriesReturnPath(c.FormValue("series_id")))
 			return true, Render(c, http.StatusOK, pages.VolumeRowSwapResponse(detail.Series.ID.String(), grp, volPrefs.Columns, oob))
 		}
@@ -116,21 +119,70 @@ func handleVolumeToggleMonitor(libSvc LibraryService) echo.HandlerFunc {
 func handleChapterToggleMonitor(libSvc LibraryService) echo.HandlerFunc {
 	return handleChildMonitorToggle(libSvc, libSvc.ToggleChapterMonitored, func(c echo.Context, detail *library.SeriesDetail, id string, wanted int) (bool, error) {
 		groups := mapVolumeGroupsWithActivity(detail)
-		row, found := findChapterRowView(groups, id)
+		row, parentGrp, found := findChapterRowWithGroup(groups, id)
 		if !found {
 			return false, nil
 		}
 
 		tablePrefs := ReadTablePrefs(c.Request(), tableKeyChapters, chaptersTableDialogID, seriesReturnPath(c.FormValue("series_id")))
 		oob := view.ChapterSwapOOB{
-			WantedCount:  wanted,
-			OwnedVolumes: detail.OwnedVolumes,
-			TotalVolumes: detail.TotalVolumes,
-			Owned:        detail.OwnedChapters,
-			Total:        detail.TotalChapters,
+			WantedCount:         wanted,
+			OwnedVolumes:        detail.OwnedVolumes,
+			TotalVolumes:        detail.TotalVolumes,
+			Owned:               detail.OwnedChapters,
+			Total:               detail.TotalChapters,
+			UpdateSearchState:   true,
+			HasMonitoredTargets: hasAnyMonitoredTargets(groups),
+			SectionSearch:       buildGroupSectionSearchOOB(parentGrp),
 		}
 		return true, Render(c, http.StatusOK, pages.ChapterRowSwapResponse(detail.Series.ID.String(), row, tablePrefs.Columns, oob))
 	})
+}
+
+func buildVolumesSectionSearchOOB(groups []view.VolumeGroupView) *view.SectionSearchOOB {
+	monitoredVols := 0
+	for _, g := range groups {
+		if g.VolumeID != "" && g.TotalCount == 0 && len(g.Chapters) == 0 && g.Monitored {
+			monitoredVols++
+		}
+	}
+	disabled := monitoredVols == 0
+	title := "Automatic Search — Volumes"
+	if disabled {
+		title = "No monitored volumes in this section"
+	}
+	return &view.SectionSearchOOB{
+		ID:       "section-auto-search-volumes",
+		Heading:  "Volumes",
+		Scope:    tableKeyVolumes,
+		Disabled: disabled,
+		Title:    title,
+	}
+}
+
+func buildGroupSectionSearchOOB(grp view.VolumeGroupView) *view.SectionSearchOOB {
+	scope := tableKeyChapters
+	controlID := "section-auto-search-chapters"
+	hasMon := grp.MonitoredCount > 0
+	emptyReason := "No monitored chapters in this section"
+	if grp.VolumeID != "" {
+		scope = ""
+		controlID = "section-auto-search-vol-" + grp.VolumeID
+		hasMon = grp.Monitored || grp.MonitoredCount > 0
+		emptyReason = "No monitored chapters or volume in this section"
+	}
+	title := "Automatic Search — " + grp.Heading
+	if !hasMon {
+		title = emptyReason
+	}
+	return &view.SectionSearchOOB{
+		ID:       controlID,
+		Heading:  grp.Heading,
+		Scope:    scope,
+		VolumeID: grp.VolumeID,
+		Disabled: !hasMon,
+		Title:    title,
+	}
 }
 
 func handleChildMonitorToggle(

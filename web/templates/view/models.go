@@ -347,15 +347,28 @@ type ImportExistingPageView struct {
 	ScanError           string
 }
 
+// SectionSearchOOB describes an out-of-band update for one section header's Automatic Search control.
+type SectionSearchOOB struct {
+	ID       string
+	Heading  string
+	Scope    string
+	VolumeID string
+	Disabled bool
+	Title    string
+}
+
 // ChapterSwapOOB bundles out-of-band counter and toast updates for HTMX chapter/volume swaps.
 type ChapterSwapOOB struct {
-	WantedCount  int
-	OwnedVolumes int
-	TotalVolumes int
-	Owned        int
-	Total        int
-	UpdateOwned  bool
-	ToastMsg     string
+	WantedCount         int
+	OwnedVolumes        int
+	TotalVolumes        int
+	Owned               int
+	Total               int
+	UpdateOwned         bool
+	UpdateSearchState   bool
+	HasMonitoredTargets bool
+	SectionSearch       *SectionSearchOOB
+	ToastMsg            string
 }
 
 // ManageFilesBulkSwapView bundles OOB cell & nested-dialog updates after per-row or bulk Manage Files edits.
@@ -381,6 +394,7 @@ type VolumePackFileView struct {
 	LanguageLabel  string
 	ScanlatorGroup string
 	PageCount      int
+	SizeBytes      int64
 	SizeLabel      string
 }
 
@@ -400,7 +414,10 @@ type VolumeGroupView struct {
 	FilteredCount     int
 	ChapterQuery      string
 	OwnedCount        int
+	MonitoredCount    int
 	TotalCount        int
+	SizeBytes         int64
+	SizeLabel         string
 	Chapters          []ChapterRowView
 	VolumeFiles       []VolumePackFileView
 }
@@ -410,6 +427,7 @@ type MediaFileRowView struct {
 	ID                       string
 	Filename                 string
 	RelativePath             string
+	IsVolumePack             bool
 	SizeBytes                int64
 	SizeLabel                string
 	PageCount                int
@@ -469,12 +487,18 @@ type SeriesDetailView struct {
 	VolumeGroups                     []VolumeGroupView
 	ChapterTablePrefs                TablePrefsView
 	VolumeTablePrefs                 TablePrefsView
+	VolumesCardOpen                  bool
+	AllSectionsExpanded              bool
+	HasMonitoredTargets              bool
 	MediaFiles                       []MediaFileRowView
 	TotalMediaFiles                  int
 	FilesPage                        int
 	FilesTotalPages                  int
 	FilesPageStart                   int
 	FilesPageEnd                     int
+	FilesScope                       string // "", "chapters", "volumes"
+	FilesVolumeID                    string
+	FilesScopeHeading                string
 	UseTargetDatalist                bool
 	UnmatchedFiles                   int
 	VolumeOptions                    []SelectOption
@@ -820,6 +844,14 @@ type HistoryPageView struct {
 	HasActiveDownloads bool
 	TablePrefs         TablePrefsView
 	Items              []HistoryRowView
+}
+
+// SeriesHistoryDialogView backs the History modal opened from the Series Detail top toolbar or section headers.
+type SeriesHistoryDialogView struct {
+	SeriesID     string
+	Heading      string
+	EmptyMessage string
+	Items        []HistoryRowView
 }
 
 // BlocklistItemView represents one blocked release on Activity -> Blocklist.

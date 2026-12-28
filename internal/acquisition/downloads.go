@@ -499,6 +499,42 @@ func (s *Service) ListHistory(ctx context.Context, eventType string, limit int) 
 	return items, err
 }
 
+// ListSeriesHistory returns HistoryEvent records for one series filtered by optional scope ("chapters" | "volumes")
+// or specific volumeID, ordered newest first.
+func (s *Service) ListSeriesHistory(ctx context.Context, seriesID uuid.UUID, scope string, volumeID *uuid.UUID, limit int) ([]HistoryItem, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+
+	q := s.store.ReadClient().HistoryEvent.Query().
+		Where(historyevent.SeriesIDEQ(seriesID))
+	switch {
+	case volumeID != nil && *volumeID != uuid.Nil:
+		q = q.Where(historyevent.VolumeIDEQ(*volumeID))
+	case strings.EqualFold(strings.TrimSpace(scope), "chapters"):
+		q = q.Where(historyevent.ChapterIDNotNil())
+	case strings.EqualFold(strings.TrimSpace(scope), "volumes"):
+		q = q.Where(historyevent.VolumeIDNotNil())
+	}
+
+	rows, err := q.
+		WithSeries().
+		WithChapter().
+		WithVolume().
+		Order(historyevent.ByOccurredAt(sql.OrderDesc()), historyevent.ByID(sql.OrderDesc())).
+		Limit(limit).
+		All(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list series history: %w", err)
+	}
+
+	out := make([]HistoryItem, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, mapHistoryItem(r))
+	}
+	return out, nil
+}
+
 // ListHistoryPage returns one paginated, SQL-sorted page of HistoryEvent records plus the total matching count.
 func (s *Service) ListHistoryPage(ctx context.Context, eventType string, page, pageSize int, sortCol, sortDir string) ([]HistoryItem, int, error) {
 	if page < 1 {
