@@ -148,37 +148,53 @@ type AddSeriesPageView struct {
 
 // SeriesCardView represents one tracked Series on the Series Index.
 type SeriesCardView struct {
-	ID                string
-	TitleCanonical    string
-	TitleRomaji       string
-	LibraryName       string
-	MediaType         string
-	PublicationStatus string
-	Monitored         bool
-	IsAdult           bool
-	CoverURL          string
-	StartYear         string
-	OwnedVolumes      int
-	TotalVolumes      int
-	OwnedChapters     int
-	TotalChapters     int
-	MissingMonitored  int
-	ProgressPct       int
-	ProgressLabel     string
-	ProgressHint      string
+	ID                 string
+	TitleCanonical     string
+	TitleRomaji        string
+	Synopsis           string
+	LibraryName        string
+	QualityProfileName string
+	MediaType          string
+	PublicationStatus  string
+	Monitored          bool
+	IsAdult            bool
+	CoverURL           string
+	StartYear          string
+	OwnedVolumes       int
+	TotalVolumes       int
+	OwnedChapters      int
+	TotalChapters      int
+	MissingMonitored   int
+	ProgressPct        int
+	ProgressLabel      string
+	ProgressHint       string
+}
+
+// PosterPrefsView holds cookie-persisted Series Index poster display options.
+type PosterPrefsView struct {
+	Size                string // "small" | "medium" | "large"
+	DetailedProgressBar bool
+	ShowTitle           bool
+	ShowMonitored       bool
+	ShowRootFolder      bool
+	ShowFormat          bool
+	ShowQualityProfile  bool
+	ShowSearch          bool
+	ReturnTo            string
 }
 
 // SeriesIndexView backs the Series Index page (/).
 type SeriesIndexView struct {
-	Query      string
-	LibraryID  string
-	Status     string
-	Sort       string
-	SortDir    string
-	ViewMode   string // "grid" | "table"
-	Libraries  []SelectOption
-	Series     []SeriesCardView
-	TotalCount int
+	Query       string
+	LibraryID   string
+	Status      string
+	Sort        string
+	SortDir     string
+	ViewMode    string // "grid" | "overview" | "table"
+	Libraries   []SelectOption
+	Series      []SeriesCardView
+	TotalCount  int
+	PosterPrefs PosterPrefsView
 }
 
 // AliasView represents one alternative title on the Series Detail sidebar.

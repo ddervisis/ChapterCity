@@ -269,6 +269,14 @@
     background-color: #34d399;
   }
 
+  :root:has(#theme-state[data-theme="dark"]) .progress-track--detailed .progress-fill.bg-leaf {
+    background-color: #237a4e;
+  }
+
+  :root:has(#theme-state[data-theme="dark"]) .progress-track--detailed > span {
+    color: #ffffff;
+  }
+
   :root:has(#theme-state[data-theme="dark"]) .progress-fill.bg-powder {
     background-color: #8b7ff5;
   }
@@ -430,6 +438,14 @@
 
     :root:has(#theme-state[data-theme="auto"]) .progress-fill.bg-leaf {
       background-color: #34d399;
+    }
+
+    :root:has(#theme-state[data-theme="auto"]) .progress-track--detailed .progress-fill.bg-leaf {
+      background-color: #237a4e;
+    }
+
+    :root:has(#theme-state[data-theme="auto"]) .progress-track--detailed > span {
+      color: #ffffff;
     }
 
     :root:has(#theme-state[data-theme="auto"]) .progress-fill.bg-powder {

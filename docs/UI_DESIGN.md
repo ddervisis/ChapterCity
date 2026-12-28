@@ -52,7 +52,8 @@ Chapter City pairs Servarr's proven operational clarity with **[Toonkit](https:/
 ## 3. Page-by-Page Blueprint
 
 ### 3.1 Series Index (`/`)
-- Full-width workspace (zero centered max-width dead space) with a flush Servarr `.toolbar-action` bar (**Update All**, **RSS Sync**), Root Folder/Status/Sort/View selectors (clearable search chip when filtered via the top header FTS5 search bar), and **Poster Grid** (`grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))]` `.cap-card` with volume/chapter progress bar) vs **Dense Table** toggle (`Add New` and `Library Import` live in the `Series` sidebar sub-nav and empty-state CTA).
+- Full-width workspace (zero centered max-width dead space) with a sticky Servarr `.toolbar-action` bar (**Update All**, **RSS Sync** left; clearable FTS5 search chip, **Options** popover modal, and exclusive zero-JS Toonkit `<details name="series-toolbar-menu">` **View**, **Sort**, and **Filter** icon dropdowns right).
+- Supports three views (**Posters**, **Overview** horizontal poster + synopsis/metadata cards, and **Table** sortable dense rows) plus a cookie-persisted **Poster Options** modal (`POST /preferences/posters`, `chaptercity_posters` `HttpOnly` cookie) configuring Poster Size (`Small`/`Medium`/`Large`), Detailed Progress Bar, Title/Monitored/Root Folder/Format/Quality Profile visibility, and hover Quick Search (`Add New` and `Library Import` live in the `Series` sidebar sub-nav and empty-state CTA).
 
 ### 3.2 Add New Series (`/add` & `/add/import`)
 - **Search Tab**: Multi-metadata search bar querying AniList + MangaDex + MangaUpdates (with an opt-in NSFW badge/toggle when enabled in Settings). Full unclipped result cards showing cover, full English/Romaji/Native titles, Authors/Artists, release date (`YYYY-MM-DD`), format/status, and `Already in Library` link OR inline **Add Form** (Root Folder `<select>`, Quality Profile, Release Profile, Monitoring preset, Display Title selector, **Add Series**).

@@ -180,7 +180,7 @@ func handleOPDSSeriesList(libSvc LibraryService, sortMode, baseURL string) echo.
 		feedID := "urn:chaptercity:opds:series"
 		title := "All Series"
 		selfPath := "/opds/series"
-		if sortMode == "added" {
+		if sortMode == sortColAdded {
 			feedID = "urn:chaptercity:opds:recent"
 			title = "Recently Added"
 			selfPath = "/opds/recent"
