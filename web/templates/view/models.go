@@ -829,11 +829,12 @@ type HistoryPageView struct {
 	Items              []HistoryRowView
 }
 
-// SeriesHistoryDialogView backs the scoped History modal opened from a Series Detail section header.
+// SeriesHistoryDialogView backs the History modal opened from the Series Detail top toolbar or section headers.
 type SeriesHistoryDialogView struct {
-	SeriesID string
-	Heading  string
-	Items    []HistoryRowView
+	SeriesID     string
+	Heading      string
+	EmptyMessage string
+	Items        []HistoryRowView
 }
 
 // BlocklistItemView represents one blocked release on Activity -> Blocklist.

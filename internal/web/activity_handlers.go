@@ -277,24 +277,7 @@ func handleSeriesHistoryDialog(libSvc LibraryService, acq AcquisitionService) ec
 
 		scope := normalizeSearchScope(c.QueryParam("scope"))
 		volID := parseOptionalUUID(c.QueryParam("volume_id"))
-
-		heading := "History"
-		switch {
-		case volID != nil && libSvc != nil:
-			heading = "History — Volume"
-			if detail, dErr := libSvc.GetSeriesDetail(c.Request().Context(), id); dErr == nil {
-				for _, g := range detail.VolumeGroups {
-					if g.Volume != nil && g.Volume.ID == *volID {
-						heading = "History — Volume " + g.Volume.VolumeDisplay
-						break
-					}
-				}
-			}
-		case scope == tableKeyChapters:
-			heading = "History — Chapters"
-		case scope == tableKeyVolumes:
-			heading = "History — Volumes"
-		}
+		heading, emptyMsg := seriesHistoryDialogCopy(c.Request().Context(), libSvc, id, scope, volID)
 
 		now := time.Now()
 		var items []view.HistoryRowView
@@ -310,10 +293,41 @@ func handleSeriesHistoryDialog(libSvc LibraryService, acq AcquisitionService) ec
 		}
 
 		return Render(c, http.StatusOK, pages.SeriesHistoryDialogBody(view.SeriesHistoryDialogView{
-			SeriesID: id.String(),
-			Heading:  heading,
-			Items:    items,
+			SeriesID:     id.String(),
+			Heading:      heading,
+			EmptyMessage: emptyMsg,
+			Items:        items,
 		}))
+	}
+}
+
+func seriesHistoryDialogCopy(ctx context.Context, libSvc LibraryService, seriesID uuid.UUID, scope string, volID *uuid.UUID) (heading, emptyMsg string) {
+	switch {
+	case volID != nil:
+		heading = "History — Volume"
+		if libSvc != nil {
+			if detail, err := libSvc.GetSeriesDetail(ctx, seriesID); err == nil {
+				for _, g := range detail.VolumeGroups {
+					if g.Volume != nil && g.Volume.ID == *volID {
+						heading = "History — Volume " + g.Volume.VolumeDisplay
+						break
+					}
+				}
+			}
+		}
+		return heading, "No history events recorded for this section yet."
+	case scope == tableKeyChapters:
+		return "History — Chapters", "No history events recorded for this section yet."
+	case scope == tableKeyVolumes:
+		return "History — Volumes", "No history events recorded for this section yet."
+	default:
+		heading = "History"
+		if libSvc != nil {
+			if detail, err := libSvc.GetSeriesDetail(ctx, seriesID); err == nil && detail.Series != nil && strings.TrimSpace(detail.Series.TitleCanonical) != "" {
+				heading = "History — " + detail.Series.TitleCanonical
+			}
+		}
+		return heading, "No history events recorded for this series yet."
 	}
 }
 

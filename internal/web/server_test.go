@@ -794,6 +794,8 @@ func TestSeriesDetailZeroChapterVolumePackRendering(t *testing.T) {
 		`section-header-bar`,
 		`/static/icons.svg#circle-chevron-down`,
 		`/static/icons.svg#history`,
+		`/static/icons.svg#wrench`,
+		`hx-get="/series/`+ser.ID.String()+`/history-dialog"`,
 		"Volume 2",
 		"CBZ · Official Digital Volume",
 		"✓ Official",
@@ -842,8 +844,9 @@ func assertScopedSeriesDialogs(t *testing.T, srv *web.Server, seriesID string) {
 	if chFilesRec.Code != http.StatusOK || !strings.Contains(chFilesRec.Body.String(), "Manage Files — Chapters") || strings.Contains(chFilesRec.Body.String(), "Starlight Almanac - Vol. 02.cbz") {
 		t.Fatalf("scoped chapters files-dialog leaked volume pack or failed: code=%d", chFilesRec.Code)
 	}
-	assertGETContains(t, srv, "/series/"+seriesID+"/history-dialog?scope=volumes", "History — Volumes")
-	assertGETContains(t, srv, "/series/"+seriesID+"/history-dialog?scope=chapters", "History — Chapters")
+	assertGETContains(t, srv, "/series/"+seriesID+"/history-dialog", "History — Starlight Almanac", "No history events recorded for this series yet.")
+	assertGETContains(t, srv, "/series/"+seriesID+"/history-dialog?scope=volumes", "History — Volumes", "No history events recorded for this section yet.")
+	assertGETContains(t, srv, "/series/"+seriesID+"/history-dialog?scope=chapters", "History — Chapters", "No history events recorded for this section yet.")
 }
 
 func assertCoverProxyResponse(t *testing.T, srv *web.Server, path string, wantBytes []byte) {

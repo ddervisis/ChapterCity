@@ -65,6 +65,17 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 			</button>
 			<button
 				type="button"
+				popovertarget="section-history-dialog"
+				hx-get={ "/series/" + data.ID + "/history-dialog" }
+				hx-target="#section-history-body"
+				hx-swap="innerHTML"
+				class="toolbar-action"
+			>
+				<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#history"></use></svg>
+				<span>History</span>
+			</button>
+			<button
+				type="button"
 				popovertarget="monitoring-dialog"
 				class="toolbar-action"
 			>
@@ -76,7 +87,7 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 				popovertarget="edit-series-dialog"
 				class="toolbar-action"
 			>
-				<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#edit"></use></svg>
+				<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#wrench"></use></svg>
 				<span>Edit</span>
 			</button>
 			<span class="mx-1.5 hidden h-7 w-0.5 bg-line sm:block" aria-hidden="true"></span>
@@ -1518,7 +1529,13 @@ templ SeriesHistoryDialogBody(v view.SeriesHistoryDialogView) {
 		</button>
 	</div>
 	if len(v.Items) == 0 {
-		<p class="px-6 py-10 text-center text-sm font-normal text-muted">No history events recorded for this section yet.</p>
+		<p class="px-6 py-10 text-center text-sm font-normal text-muted">
+			if v.EmptyMessage != "" {
+				{ v.EmptyMessage }
+			} else {
+				No history events recorded yet.
+			}
+		</p>
 	} else {
 		<div class="max-h-[65vh] overflow-x-auto overflow-y-auto">
 			<table class="w-full border-collapse text-left text-sm">
