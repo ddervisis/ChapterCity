@@ -1390,6 +1390,15 @@
     pointer-events: auto;
   }
 
+  .volume-group-card > summary.section-header-bar .icon-action {
+    width: 2.125rem;
+    height: 2.125rem;
+  }
+
+  .volume-group-card > summary.section-header-bar svg {
+    stroke-width: 2.2;
+  }
+
   .volume-group-card .volume-group-chev {
     transition: transform 150ms ease;
   }

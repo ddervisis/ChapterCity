@@ -1060,8 +1060,8 @@ templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view
 		}
 		class="volume-group-card surface rounded-2xl border-2 border-ink bg-paper-soft"
 	>
-		<summary class="section-header-bar grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-ink bg-butter-soft px-4 py-2.5 select-none">
-			<span class="flex min-w-0 items-center gap-2 font-display text-base font-black text-ink">
+		<summary class="section-header-bar grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-ink bg-butter-soft px-5 py-3.5 select-none">
+			<span class="flex min-w-0 items-center gap-2.5 font-sans text-xl font-medium tracking-tight text-ink">
 				if grp.VolumeID != "" {
 					<span class="section-header-interactive inline-flex">
 						if !grp.SeriesMonitored {
@@ -1083,7 +1083,7 @@ templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view
 										title={ "Monitored (" + grp.Heading + ") — click to unmonitor" }
 										aria-label={ "Unmonitor " + grp.Heading }
 									>
-										<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bookmark-filled"></use></svg>
+										<svg class="size-[22px]" width="22" height="22" aria-hidden="true"><use href="/static/icons.svg#bookmark-filled"></use></svg>
 									</button>
 								} else {
 									<button
@@ -1092,7 +1092,7 @@ templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view
 										title={ "Unmonitored (" + grp.Heading + ") — click to monitor" }
 										aria-label={ "Monitor " + grp.Heading }
 									>
-										<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bookmark"></use></svg>
+										<svg class="size-[22px]" width="22" height="22" aria-hidden="true"><use href="/static/icons.svg#bookmark"></use></svg>
 									</button>
 								}
 							</form>
@@ -1101,22 +1101,22 @@ templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view
 				}
 				<span class="truncate">{ grp.Heading }</span>
 				if len(grp.VolumeFiles) > 0 {
-					<span class="rounded-full border border-ink bg-leaf-soft px-2.5 py-0.5 text-xs font-black text-ink">
+					<span class="rounded-lg border border-ink bg-leaf-soft px-2.5 py-0.5 text-[13px] font-semibold text-ink">
 						Owned
 					</span>
-					<span class="rounded-full border border-ink bg-paper-soft px-2.5 py-0.5 text-[11px] font-extrabold text-ink">
+					<span class="rounded-lg border border-ink bg-paper-soft px-2.5 py-0.5 text-xs font-semibold text-ink">
 						{ grp.VolumeFiles[0].Format } · { grp.VolumeFiles[0].QualityLabel }
 					</span>
 				}
 				if grp.TotalCount > 0 {
 					@sectionCountPillWithInfo(sectionInfoTitle(grp), grp.TotalCount, grp.MonitoredCount, grp.OwnedCount, grp.SizeLabel)
 				} else if len(grp.VolumeFiles) == 0 {
-					<span class="rounded-full border border-ink bg-paper-soft px-2.5 py-0.5 text-xs font-black text-muted">
+					<span class="rounded-lg border border-ink bg-paper-soft px-2.5 py-0.5 text-[13px] font-semibold text-muted">
 						Missing
 					</span>
 				}
 				if grp.SizeLabel != "" {
-					<span class="hidden text-xs font-semibold tabular-nums text-muted sm:inline">{ grp.SizeLabel }</span>
+					<span class="hidden text-sm font-normal tabular-nums text-muted sm:inline">{ grp.SizeLabel }</span>
 				}
 			</span>
 			<span
@@ -1124,9 +1124,9 @@ templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view
 				title={ "Expand or collapse " + grp.Heading }
 				aria-label={ "Toggle " + grp.Heading }
 			>
-				<svg class="volume-group-chev size-5" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#circle-chevron-down"></use></svg>
+				<svg class="volume-group-chev size-6" width="24" height="24" aria-hidden="true"><use href="/static/icons.svg#circle-chevron-down"></use></svg>
 			</span>
-			<div class="section-header-interactive flex items-center justify-self-end gap-0.5">
+			<div class="section-header-interactive flex items-center justify-self-end gap-1">
 				@sectionHeaderActions(
 					seriesID,
 					sectionAutoSearchID(grp.VolumeID),
@@ -1307,12 +1307,12 @@ templ ConsolidatedVolumesCard(seriesID string, volumes []view.VolumeGroupView, v
 		open?={ defaultOpen }
 		class="volume-group-card surface rounded-2xl border-2 border-ink bg-paper-soft"
 	>
-		<summary class="section-header-bar grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-ink bg-butter-soft px-4 py-2.5 select-none">
-			<span class="flex min-w-0 items-center gap-2 font-display text-base font-black text-ink">
+		<summary class="section-header-bar grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-ink bg-butter-soft px-5 py-3.5 select-none">
+			<span class="flex min-w-0 items-center gap-2.5 font-sans text-xl font-medium tracking-tight text-ink">
 				<span>Volumes</span>
 				@sectionCountPillWithInfo("Volume Information", len(volumes), countMonitoredVolumeGroups(volumes), countOwnedVolumeGroups(volumes), totalVolumesSizeLabel(volumes))
 				if sizeLbl := totalVolumesSizeLabel(volumes); sizeLbl != "" {
-					<span class="hidden text-xs font-semibold tabular-nums text-muted sm:inline">{ sizeLbl }</span>
+					<span class="hidden text-sm font-normal tabular-nums text-muted sm:inline">{ sizeLbl }</span>
 				}
 			</span>
 			<span
@@ -1320,9 +1320,9 @@ templ ConsolidatedVolumesCard(seriesID string, volumes []view.VolumeGroupView, v
 				title="Expand or collapse Volumes"
 				aria-label="Toggle Volumes"
 			>
-				<svg class="volume-group-chev size-5" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#circle-chevron-down"></use></svg>
+				<svg class="volume-group-chev size-6" width="24" height="24" aria-hidden="true"><use href="/static/icons.svg#circle-chevron-down"></use></svg>
 			</span>
-			<div class="section-header-interactive flex items-center justify-self-end gap-0.5">
+			<div class="section-header-interactive flex items-center justify-self-end gap-1">
 				@sectionHeaderActions(
 					seriesID,
 					"section-auto-search-volumes",
@@ -1527,7 +1527,7 @@ templ VolumeRowSwapResponse(seriesID string, grp view.VolumeGroupView, cols []vi
 // upward hover card showing Total, Monitored, With Files, and Size on disk.
 templ sectionCountPillWithInfo(infoTitle string, total, monitored, withFiles int, sizeLabel string) {
 	<span class="section-header-interactive hover-card-wrap">
-		<span class="inline-flex cursor-default items-center rounded-full border border-ink bg-paper-soft px-2.5 py-0.5 text-xs font-black tabular-nums text-ink">
+		<span class={ sectionCountPillClass(withFiles, total) }>
 			{ fmt.Sprintf("%d / %d", withFiles, total) }
 		</span>
 		<div
@@ -1564,7 +1564,7 @@ templ sectionAutoSearchControl(seriesID, controlID, heading, scope, volumeID str
 			title={ title }
 		>
 			<button type="button" disabled class="icon-action" aria-label={ title }>
-				<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
+				<svg class="size-5" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
 			</button>
 		</span>
 	} else {
@@ -1590,7 +1590,7 @@ templ sectionAutoSearchControl(seriesID, controlID, heading, scope, volumeID str
 				title={ title }
 				aria-label={ "Automatic search for " + heading }
 			>
-				<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
+				<svg class="size-5" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
 			</button>
 		</form>
 	}
@@ -1610,7 +1610,7 @@ templ sectionHeaderActions(seriesID, autoSearchID, heading, scope, volumeID stri
 		title={ "Interactive Search — " + heading }
 		aria-label={ "Interactive search for " + heading }
 	>
-		<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#user"></use></svg>
+		<svg class="size-5" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#user"></use></svg>
 	</button>
 	<button
 		type="button"
@@ -1622,7 +1622,7 @@ templ sectionHeaderActions(seriesID, autoSearchID, heading, scope, volumeID stri
 		title={ "Manage Files — " + heading }
 		aria-label={ "Manage files for " + heading }
 	>
-		<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#file"></use></svg>
+		<svg class="size-5" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#file"></use></svg>
 	</button>
 	<button
 		type="button"
@@ -1634,7 +1634,7 @@ templ sectionHeaderActions(seriesID, autoSearchID, heading, scope, volumeID stri
 		title={ "History — " + heading }
 		aria-label={ "History for " + heading }
 	>
-		<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#history"></use></svg>
+		<svg class="size-5" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#history"></use></svg>
 	</button>
 }
 
@@ -2924,6 +2924,14 @@ func sectionScopeForGroup(grp view.VolumeGroupView) string {
 		return "chapters"
 	}
 	return ""
+}
+
+func sectionCountPillClass(withFiles, total int) string {
+	base := "inline-flex cursor-default items-center rounded-lg border border-ink px-2.5 py-0.5 text-[13px] font-semibold tabular-nums text-ink "
+	if total > 0 && withFiles >= total {
+		return base + "bg-leaf-soft"
+	}
+	return base + "bg-paper-soft"
 }
 
 func sectionInfoTitle(grp view.VolumeGroupView) string {
