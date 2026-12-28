@@ -367,7 +367,7 @@ templ queueColumnCell(key string, item view.QueueRowView) {
 	switch key {
 		case "series":
 			<td class="px-3 py-2.5 whitespace-nowrap">
-				<a href={ templ.SafeURL("/series/" + item.SeriesID) } class="font-display font-bold text-ink no-underline hover:underline">{ item.SeriesTitle }</a>
+				<a href={ templ.SafeURL("/series/" + item.SeriesID) } class="font-display font-bold text-ink no-underline transition-colors hover:text-[var(--color-accent)] hover:underline">{ item.SeriesTitle }</a>
 			</td>
 		case "release":
 			<td class="max-w-md truncate px-3 py-2.5 font-semibold text-ink-soft" title={ item.ReleaseTitle }>
@@ -492,7 +492,7 @@ templ HistoryContentFragment(data view.HistoryPageView) {
 									</div>
 								</td>
 								<td class="px-3 py-2.5 whitespace-nowrap">
-									<a href={ templ.SafeURL("/series/" + ev.SeriesID) } class="font-display font-black text-ink hover:underline">{ ev.SeriesTitle }</a>
+									<a href={ templ.SafeURL("/series/" + ev.SeriesID) } class="font-display font-black text-ink no-underline transition-colors hover:text-[var(--color-accent)] hover:underline">{ ev.SeriesTitle }</a>
 								</td>
 								<td class="max-w-md px-3 py-2.5 font-mono text-[11px] font-semibold break-all text-ink-soft">
 									{ ev.ReleaseTitle }
@@ -560,7 +560,7 @@ templ BlocklistContentFragment(data view.BlocklistPageView) {
 						for _, b := range data.Items {
 							<tr>
 								<td class="px-3.5 py-2.5 whitespace-nowrap">
-									<a href={ templ.SafeURL("/series/" + b.SeriesID) } class="font-display font-black text-ink hover:underline">{ b.SeriesTitle }</a>
+									<a href={ templ.SafeURL("/series/" + b.SeriesID) } class="font-display font-black text-ink no-underline transition-colors hover:text-[var(--color-accent)] hover:underline">{ b.SeriesTitle }</a>
 								</td>
 								<td class="max-w-md px-3 py-2.5 font-mono text-[11px] font-semibold break-all text-ink">{ b.ReleaseTitle }</td>
 								<td class="px-3 py-2.5 whitespace-nowrap">

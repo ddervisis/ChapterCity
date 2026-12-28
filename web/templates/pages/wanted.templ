@@ -140,7 +140,7 @@ templ WantedContentFragment(data view.WantedPageView) {
 										/>
 									</td>
 									<td class="px-3 py-2 font-display font-black text-ink">
-										<a href={ templ.SafeURL("/series/" + row.SeriesID) } class="text-ink no-underline hover:underline">{ row.SeriesTitle }</a>
+										<a href={ templ.SafeURL("/series/" + row.SeriesID) } class="text-ink no-underline transition-colors hover:text-[var(--color-accent)] hover:underline">{ row.SeriesTitle }</a>
 										<div class="mt-0.5 flex flex-wrap items-center gap-1">
 											if row.LibraryName != "" {
 												<span class="font-sans text-[10px] font-bold text-muted">{ row.LibraryName }</span>
