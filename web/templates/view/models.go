@@ -736,6 +736,7 @@ type QueueRowView struct {
 	SizeLabel      string
 	StatusMessage  string
 	GrabbedAt      string
+	GrabbedAtUnix  int64
 	VolumeOptions  []SelectOption
 	ChapterOptions []SelectOption
 }
