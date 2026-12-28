@@ -788,12 +788,12 @@ func TestSeriesDetailZeroChapterVolumePackRendering(t *testing.T) {
 		srv,
 		"/series/"+ser.ID.String(),
 		"1 / 3 Vols · 0 / 2 Ch.",
+		`id="volumes-table-card"`,
+		`id="table-options-volumes"`,
 		"Volume 2",
-		"Owned",
 		"CBZ · Official Digital Volume",
 		"Starlight Almanac - Vol. 02.cbz",
 		"Missing",
-		"No volume archive on disk yet",
 	)
 
 	// Series Index grid & table show volume progress ("1 / 3 Vols", 33% bar) instead of "0 / 2".

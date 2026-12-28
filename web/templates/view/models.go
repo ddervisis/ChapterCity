@@ -466,6 +466,7 @@ type SeriesDetailView struct {
 	Aliases                          []AliasView
 	VolumeGroups                     []VolumeGroupView
 	ChapterTablePrefs                TablePrefsView
+	VolumeTablePrefs                 TablePrefsView
 	MediaFiles                       []MediaFileRowView
 	TotalMediaFiles                  int
 	FilesPage                        int

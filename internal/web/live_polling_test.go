@@ -208,4 +208,20 @@ func TestSeriesLargeChapterListOOBUpdatesRowBeyondPage50(t *testing.T) {
 		t.Fatalf("GET /chapters-poll = %d, want 200", pollRec.Code)
 	}
 	assertTargetedChapterOOB(t, pollRec.Body.String(), ch60ID, false)
+
+	// Chapterless volumes render in a single consolidated #volumes-table-card with per-row HTMX monitor toggle.
+	assertGETContains(t, srv, "/series/"+seriesID, `id="volumes-table-card"`, `Volumes`, `Volume 1`)
+	var volID string
+	for _, g := range detail.VolumeGroups {
+		if g.Volume != nil {
+			volID = g.Volume.ID.String()
+			break
+		}
+	}
+	if volID != "" {
+		togRec := postHTMXForm(t, srv, "/volumes/"+volID+"/monitor", url.Values{"series_id": {seriesID}, "row_mode": {"1"}})
+		if togRec.Code != http.StatusOK || !strings.Contains(togRec.Body.String(), `id="volume-row-`+volID+`"`) {
+			t.Fatalf("POST /volumes/%s/monitor row_mode=1 = %d, unexpected body", volID, togRec.Code)
+		}
+	}
 }

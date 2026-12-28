@@ -288,7 +288,9 @@ func handleSeriesDetail(authSvc AuthService, libSvc LibraryService) echo.Handler
 
 		activeTab := normalizeSeriesTab(c.QueryParam("tab"))
 		tablePrefs := ReadTablePrefs(c.Request(), tableKeyChapters, chaptersTableDialogID, c.Request().URL.RequestURI())
+		volTablePrefs := ReadTablePrefs(c.Request(), tableKeyVolumes, volumesTableDialogID, c.Request().URL.RequestURI())
 		viewData := mapSeriesDetailToView(detail, activeTab, tablePrefs)
+		viewData.VolumeTablePrefs = volTablePrefs
 		applySeriesDetailSort(c, &viewData)
 		if IsHTMXPartial(c.Request()) {
 			return Render(c, http.StatusOK, pages.SeriesTabPanel(viewData, true))
@@ -424,7 +426,9 @@ func renderSeriesHTMXRefresh(c echo.Context, libSvc LibraryService, id uuid.UUID
 	activeTab := normalizeSeriesTab(c.FormValue("tab"))
 	wanted, _ := libSvc.CountMissingMonitored(ctx)
 	tablePrefs := ReadTablePrefs(c.Request(), tableKeyChapters, chaptersTableDialogID, "/series/"+id.String()+"?tab="+activeTab)
+	volTablePrefs := ReadTablePrefs(c.Request(), tableKeyVolumes, volumesTableDialogID, "/series/"+id.String()+"?tab="+activeTab)
 	viewData := mapSeriesDetailToView(detail, activeTab, tablePrefs)
+	viewData.VolumeTablePrefs = volTablePrefs
 	applySeriesDetailSort(c, &viewData)
 	return Render(c, http.StatusOK, pages.SeriesRefreshSwapResponse(viewData, wanted, toastMsg))
 }

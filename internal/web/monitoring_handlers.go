@@ -35,7 +35,9 @@ func handleSeriesToggleMonitor(libSvc LibraryService) echo.HandlerFunc {
 			var vd *view.SeriesDetailView
 			if detail, dErr := libSvc.GetSeriesDetail(ctx, id); dErr == nil {
 				tablePrefs := ReadTablePrefs(c.Request(), tableKeyChapters, chaptersTableDialogID, "/series/"+id.String())
+				volTablePrefs := ReadTablePrefs(c.Request(), tableKeyVolumes, volumesTableDialogID, "/series/"+id.String())
 				mapped := mapSeriesDetailToView(detail, "chapters", tablePrefs)
+				mapped.VolumeTablePrefs = volTablePrefs
 				applySeriesDetailSort(c, &mapped)
 				vd = &mapped
 			}
@@ -102,6 +104,10 @@ func handleVolumeToggleMonitor(libSvc LibraryService) echo.HandlerFunc {
 			TotalVolumes: detail.TotalVolumes,
 			Owned:        detail.OwnedChapters,
 			Total:        detail.TotalChapters,
+		}
+		if c.FormValue("row_mode") == "1" {
+			volPrefs := ReadTablePrefs(c.Request(), tableKeyVolumes, volumesTableDialogID, seriesReturnPath(c.FormValue("series_id")))
+			return true, Render(c, http.StatusOK, pages.VolumeRowSwapResponse(detail.Series.ID.String(), grp, volPrefs.Columns, oob))
 		}
 		return true, Render(c, http.StatusOK, pages.VolumeGroupSwapResponse(detail.Series.ID.String(), grp, tablePrefs, oob))
 	})
