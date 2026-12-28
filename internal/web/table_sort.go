@@ -25,6 +25,7 @@ const (
 	colKeyQuality  = "quality"
 	colKeyGroup    = "group"
 	colKeySeries   = "series"
+	colKeyRelease  = "release"
 	colKeyScore    = "score"
 )
 
@@ -210,6 +211,14 @@ func sortQueueRows(rows []view.QueueRowView, col, dir string) {
 			if order == 0 {
 				order = cmpFold(a.ReleaseTitle, b.ReleaseTitle)
 			}
+		case colKeyRelease:
+			order = cmpFold(a.ReleaseTitle, b.ReleaseTitle)
+		case "protocol":
+			order = cmpFold(a.Protocol, b.Protocol)
+		case "indexer":
+			order = cmpFold(a.IndexerName, b.IndexerName)
+		case colKeySize:
+			order = cmp.Compare(a.SizeBytes, b.SizeBytes)
 		case "client":
 			order = cmpFold(a.ClientName, b.ClientName)
 			if order == 0 {
@@ -237,7 +246,7 @@ func sortHistoryRows(rows []view.HistoryRowView, col, dir string) {
 			order = cmpFold(a.EventType, b.EventType)
 		case colKeySeries:
 			order = cmpFold(a.SeriesTitle, b.SeriesTitle)
-		case "release":
+		case colKeyRelease:
 			order = cmpFold(a.ReleaseTitle, b.ReleaseTitle)
 		case colKeyQuality:
 			order = cmpFold(a.QualityLabel, b.QualityLabel)
@@ -257,7 +266,7 @@ func sortBlocklistRows(rows []view.BlocklistItemView, col, dir string) {
 		switch col {
 		case colKeySeries:
 			order = cmpFold(a.SeriesTitle, b.SeriesTitle)
-		case "release":
+		case colKeyRelease:
 			order = cmpFold(a.ReleaseTitle, b.ReleaseTitle)
 		case "protocol":
 			order = cmpFold(a.Protocol, b.Protocol)

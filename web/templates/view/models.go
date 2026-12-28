@@ -214,12 +214,15 @@ type TableColumnView struct {
 
 // TablePrefsView holds ordered column visibility state for a configurable table.
 type TablePrefsView struct {
-	TableKey string
-	DialogID string
-	ReturnTo string
-	SortCol  string
-	SortDir  string
-	Columns  []TableColumnView
+	TableKey         string
+	DialogID         string
+	ReturnTo         string
+	SortCol          string
+	SortDir          string
+	PinnedFirstLabel string
+	PageSize         int
+	PageSizeOptions  []int
+	Columns          []TableColumnView
 }
 
 // ScoreFactorView represents one positive score factor pill in a Score hover breakdown.
@@ -722,12 +725,14 @@ type QueueRowView struct {
 	SeriesID       string
 	SeriesTitle    string
 	ClientName     string
+	IndexerName    string
 	ReleaseTitle   string
 	Protocol       string
 	QualityLabel   string
 	State          string
 	ProgressPct    int
 	ProgressLabel  string
+	SizeBytes      int64
 	SizeLabel      string
 	StatusMessage  string
 	GrabbedAt      string
@@ -737,10 +742,15 @@ type QueueRowView struct {
 
 // QueuePageView backs Activity -> Queue (/activity/queue).
 type QueuePageView struct {
-	HasActive bool
-	SortCol   string
-	SortDir   string
-	Items     []QueueRowView
+	HasActive  bool
+	SortCol    string
+	SortDir    string
+	Page       int
+	TotalPages int
+	TotalCount int
+	PageSize   int
+	TablePrefs TablePrefsView
+	Items      []QueueRowView
 }
 
 // HistoryRowView represents one audit entry on Activity -> History.

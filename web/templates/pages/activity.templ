@@ -8,109 +8,287 @@ import (
 	"github.com/ddervisis/ChapterCity/web/templates/view"
 )
 
-// QueuePage renders Activity -> Queue (/activity/queue) with live 2s HTMX polling while active.
+// QueuePage renders Activity -> Queue (/activity/queue) with a flush sticky Servarr toolbar,
+// Table Options modal, pagination, bulk selection that pauses live polling while active, and compact rows.
 templ QueuePage(meta view.PageMeta, data view.QueuePageView) {
 	@layouts.AppShell(meta) {
-		<section class="flex w-full flex-col gap-6 p-4 md:p-6">
-			<div class="surface rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
-				<p class="eyebrow text-ink">Activity</p>
-				<h1 class="mt-1 font-display text-3xl font-black text-ink">Download Queue</h1>
-				<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
-					Live tracked downloads across built-in CBZ, qBittorrent, and SABnzbd. Auto-imports completed files and surfaces unmatched packs for Manual Import.
-				</p>
+		<div class="surface sticky top-16 z-30 flex flex-wrap items-center gap-1 border-b-2 border-ink bg-paper-soft px-4 py-1 md:px-6" role="toolbar" aria-label="Download Queue actions">
+			<div class="flex items-center gap-1">
+				<button
+					type="button"
+					hx-get={ queuePageURL(data, data.Page) }
+					hx-target="#activity-queue-panel"
+					hx-swap="outerHTML"
+					class="toolbar-action"
+					title="Refresh download queue"
+				>
+					<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#refresh"></use></svg>
+					<span>Refresh</span>
+				</button>
+				<span class="mx-1 h-8 w-0.5 bg-line" aria-hidden="true"></span>
+				@QueueRemoveSelectedButton(0, false)
 			</div>
+			<div class="ml-auto flex items-center gap-2">
+				@QueueLiveBadge(data.HasActive, 0, false)
+				<button
+					type="button"
+					popovertarget={ data.TablePrefs.DialogID }
+					class="toolbar-action"
+					title="Configure Queue columns and page size"
+				>
+					<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#grid"></use></svg>
+					<span>Options</span>
+				</button>
+			</div>
+		</div>
+		<section class="flex w-full flex-1 flex-col gap-4 p-4 md:p-6">
 			@QueueContentFragment(data)
+			<div
+				id="queue-bulk-remove-dialog"
+				popover="auto"
+				class="site-dialog surface w-full max-w-md rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg"
+				role="dialog"
+				aria-label="Remove selected downloads"
+			>
+				<h2 class="border-b-2 border-line pb-3 font-display text-lg font-black text-ink">Remove Selected Downloads</h2>
+				<p class="mt-3 text-xs font-semibold text-muted">
+					Cancel the selected items and remove them from the active Download Queue.
+				</p>
+				<label class="mt-4 flex cursor-pointer items-center gap-2 rounded-xl border-2 border-line bg-paper p-3 text-xs font-bold text-ink">
+					<input type="checkbox" name="blocklist" value="true" form="queue-bulk-form" class="size-4 accent-ink"/>
+					<span>Also add releases to Blocklist</span>
+				</label>
+				<div class="mt-5 flex items-center justify-end gap-2">
+					<button type="button" popovertarget="queue-bulk-remove-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
+					<button
+						type="submit"
+						form="queue-bulk-form"
+						formaction="/activity/queue/bulk-delete"
+						hx-post="/activity/queue/bulk-delete"
+						hx-include="#queue-bulk-form"
+						hx-target="#activity-queue-panel"
+						hx-swap="outerHTML"
+						popovertarget="queue-bulk-remove-dialog"
+						popovertargetaction="hide"
+						class="cap min-h-9 bg-candy px-4 text-xs text-ink"
+					>
+						Remove Selected
+					</button>
+				</div>
+			</div>
+			@components.TableOptionsDialog(data.TablePrefs)
 		</section>
 	}
 }
 
-// QueueContentFragment renders the live-polling queue table (2s while active, 5s while idle so new downloads appear automatically).
-templ QueueContentFragment(data view.QueuePageView) {
+// QueuePollSentinel drives live Queue polling (2s active / 5s idle) and pauses cleanly while any row is selected.
+templ QueuePollSentinel(data view.QueuePageView, paused, oob bool) {
 	<div
-		id="activity-queue-panel"
-		hx-get={ view.QueryURL("/activity/queue", [][2]string{{"sort", data.SortCol}, {"dir", data.SortDir}}) }
-		if data.HasActive {
-			hx-trigger="every 2s"
-		} else {
-			hx-trigger="every 5s"
+		id="queue-poll-sentinel"
+		hidden
+		if oob {
+			hx-swap-oob="outerHTML"
 		}
-		hx-swap="outerHTML"
-		class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm"
-	>
-		<div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-line pb-3">
-			<h2 class="font-display text-xl font-black text-ink">Active &amp; Pending ({ fmt.Sprintf("%d", len(data.Items)) })</h2>
+		if !paused {
+			hx-get={ queuePageURL(data, data.Page) }
 			if data.HasActive {
-				<span class="inline-flex items-center gap-1.5 rounded-full border border-ink bg-butter px-2.5 py-0.5 font-display text-[11px] font-black text-ink">
-					<span class="size-2 animate-pulse rounded-full bg-ink" aria-hidden="true"></span>
-					<span>Live · 2s</span>
-				</span>
+				hx-trigger="every 2s"
 			} else {
-				<span class="chip">Idle</span>
+				hx-trigger="every 5s"
 			}
-		</div>
-		if len(data.Items) == 0 {
-			<div class="mt-4 rounded-xl border-2 border-dashed border-line bg-paper p-8 text-center">
+			hx-target="#activity-queue-panel"
+			hx-swap="outerHTML"
+		}
+	></div>
+}
+
+// QueueRemoveSelectedButton renders the toolbar Remove Selected button (disabled when 0 selected).
+templ QueueRemoveSelectedButton(selectedCount int, oob bool) {
+	<button
+		id="queue-remove-selected-btn"
+		type="button"
+		popovertarget="queue-bulk-remove-dialog"
+		if oob {
+			hx-swap-oob="outerHTML"
+		}
+		disabled?={ selectedCount == 0 }
+		class="toolbar-action toolbar-action--danger"
+		title="Remove selected downloads from queue"
+	>
+		<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+		if selectedCount > 0 {
+			<span>Remove ({ fmt.Sprintf("%d", selectedCount) })</span>
+		} else {
+			<span>Remove Selected</span>
+		}
+	</button>
+}
+
+// QueueLiveBadge renders the live polling / paused status indicator in the Queue toolbar.
+templ QueueLiveBadge(hasActive bool, selectedCount int, oob bool) {
+	<span
+		id="queue-live-badge"
+		if oob {
+			hx-swap-oob="outerHTML"
+		}
+	>
+		if selectedCount > 0 {
+			<span class="chip tabular-nums">Paused · { fmt.Sprintf("%d", selectedCount) } selected</span>
+		} else if hasActive {
+			<span class="inline-flex items-center gap-1.5 rounded-full border border-ink bg-butter px-2.5 py-0.5 font-display text-[11px] font-black text-ink">
+				<span class="size-2 animate-pulse rounded-full bg-ink" aria-hidden="true"></span>
+				<span>Live · 2s</span>
+			</span>
+		} else {
+			<span class="chip">Idle</span>
+		}
+	</span>
+}
+
+// QueueSelectionSwapResponse pauses polling when >=1 row is selected and resumes immediately when 0 are selected.
+templ QueueSelectionSwapResponse(data view.QueuePageView, selectedCount int) {
+	@QueuePollSentinel(data, selectedCount > 0, true)
+	@QueueRemoveSelectedButton(selectedCount, true)
+	@QueueLiveBadge(data.HasActive, selectedCount, true)
+}
+
+// QueueContentFragment renders the dense Mangarr/Sonarr-style Download Queue table and pagination footer.
+templ QueueContentFragment(data view.QueuePageView) {
+	<div id="activity-queue-panel" class="surface rounded-[22px] border-2 border-ink bg-paper-soft shadow-key-sm" aria-label="Download Queue">
+		@QueuePollSentinel(data, false, false)
+		if data.TotalCount == 0 {
+			<div class="p-10 text-center">
 				<p class="font-display text-base font-black text-ink">Queue is empty</p>
-				<p class="mt-1 text-xs font-semibold text-muted">Grab a release from any Series Detail Interactive Search to start downloading.</p>
+				<p class="mt-1 text-xs font-semibold text-muted">Grab a release from any Series Detail Interactive Search or Search Monitored to start downloading.</p>
 			</div>
 		} else {
-			<div class="mt-4 overflow-x-auto rounded-xl border-2 border-ink bg-paper">
-				<table class="w-full border-collapse text-left text-xs">
-					<thead>
-						<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
-							@components.SortHeaderCell(queueSortHeader(data, "Series & Release", "series", "asc", "px-3.5 py-2.5"))
-							@components.SortHeaderCell(queueSortHeader(data, "Client / Protocol", "client", "asc", "px-3 py-2.5"))
-							@components.SortHeaderCell(queueSortHeader(data, "Quality", "quality", "asc", "px-3 py-2.5"))
-							@components.SortHeaderCell(queueSortHeader(data, "Progress", "progress", "desc", "w-48 px-3 py-2.5"))
-							@components.SortHeaderCell(queueSortHeader(data, "State", "state", "asc", "px-3 py-2.5"))
-							<th class="px-3.5 py-2.5 text-right">Actions</th>
-						</tr>
-					</thead>
-					<tbody class="divide-y divide-line">
-						for _, item := range data.Items {
-							<tr>
-								<td class="max-w-md px-3.5 py-2.5">
-									<a href={ templ.SafeURL("/series/" + item.SeriesID) } class="font-display font-black text-ink hover:underline">{ item.SeriesTitle }</a>
-									<p class="mt-0.5 font-mono text-[11px] font-semibold break-all text-ink-soft">{ item.ReleaseTitle }</p>
-									if item.StatusMessage != "" {
-										<p class="mt-0.5 text-[11px] font-semibold text-muted">{ item.StatusMessage }</p>
+			<form id="queue-bulk-form" method="post" action="/activity/queue/bulk-delete">
+				<input type="hidden" name="sort" value={ data.SortCol }/>
+				<input type="hidden" name="dir" value={ data.SortDir }/>
+				<input type="hidden" name="page" value={ fmt.Sprintf("%d", data.Page) }/>
+				<div class="overflow-x-auto rounded-t-[20px]">
+					<table class="w-full border-collapse text-left text-xs">
+						<thead>
+							<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
+								<th class="w-10 px-3 py-2.5 text-center" aria-label="Select"></th>
+								<th class="w-10 px-2 py-2.5 text-center" title="Status">
+									<span class="sr-only">Status</span>
+								</th>
+								for _, col := range data.TablePrefs.Columns {
+									if col.Visible {
+										@queueColumnHeader(data, col.Key, col.Label)
 									}
-								</td>
-								<td class="px-3 py-2.5 whitespace-nowrap">
-									<span class="chip uppercase">{ item.Protocol }</span>
-									<p class="mt-0.5 text-[10px] font-bold text-muted">{ item.ClientName }</p>
-								</td>
-								<td class="px-3 py-2.5 whitespace-nowrap"><span class="chip">{ item.QualityLabel }</span></td>
-								<td class="px-3 py-2.5">
-									<div class="h-2.5 w-full overflow-hidden rounded-full border border-ink bg-paper-deep">
-										<div class="h-full bg-leaf" style={ fmt.Sprintf("width:%d%%", item.ProgressPct) }></div>
-									</div>
-									<p class="mt-1 font-mono text-[10px] font-bold tabular-nums text-ink-soft">{ item.ProgressLabel } · { item.SizeLabel }</p>
-								</td>
-								<td class="px-3 py-2.5 whitespace-nowrap">
-									<span class={ queueStateClass(item.State) }>{ queueStateLabel(item.State) }</span>
-								</td>
-								<td class="px-3.5 py-2 text-right whitespace-nowrap">
-									<div class="inline-flex flex-wrap items-center justify-end gap-1.5">
-										if item.State == "import_pending" || item.State == "failed" {
-											<button type="button" popovertarget={ "manual-import-" + item.ID } class="cap min-h-7 bg-butter px-2.5 text-[11px] text-ink">
-												Manual Import
-											</button>
-										}
-										<form method="post" action={ templ.SafeURL("/activity/queue/" + item.ID + "/cancel") } class="inline-block">
-											<button type="submit" class="cap min-h-7 bg-paper-soft px-2.5 text-[11px] text-ink">Cancel</button>
-										</form>
-										<form method="post" action={ templ.SafeURL("/activity/queue/" + item.ID + "/blocklist") } class="inline-block">
-											<button type="submit" class="cap min-h-7 bg-candy-soft px-2.5 text-[11px] text-danger" title="Remove and blocklist release">Blocklist</button>
-										</form>
-									</div>
-								</td>
+								}
+								<th class="w-16 px-3 py-2 text-right">
+									<button
+										type="button"
+										popovertarget={ data.TablePrefs.DialogID }
+										class="icon-action"
+										title="Table Options"
+										aria-label="Configure Queue table columns"
+									>
+										<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
+									</button>
+								</th>
 							</tr>
-						}
-					</tbody>
-				</table>
+						</thead>
+						<tbody class="divide-y divide-line bg-paper">
+							for _, item := range data.Items {
+								<tr class="hover:bg-paper-soft/60">
+									<td class="w-10 px-3 py-2 text-center">
+										<input
+											type="checkbox"
+											name="queue_ids"
+											value={ item.ID }
+											hx-post="/activity/queue/selection"
+											hx-include="#queue-bulk-form"
+											hx-swap="none"
+											aria-label={ "Select " + item.ReleaseTitle }
+										/>
+									</td>
+									<td class="w-10 px-2 py-2 text-center">
+										<span class={ queueStatusIconClass(item.State) } title={ queueStatusTooltip(item) } aria-label={ queueStateLabel(item.State) }>
+											<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#cloud"></use></svg>
+										</span>
+									</td>
+									for _, col := range data.TablePrefs.Columns {
+										if col.Visible {
+											@queueColumnCell(col.Key, item)
+										}
+									}
+									<td class="w-16 px-3 py-1.5 text-right whitespace-nowrap">
+										<div class="inline-flex items-center justify-end gap-0.5">
+											if item.State == "import_pending" || item.State == "failed" {
+												<button
+													type="button"
+													popovertarget={ "manual-import-" + item.ID }
+													class="icon-action"
+													title={ "Manual Import — " + item.ReleaseTitle }
+													aria-label={ "Manual Import — " + item.ReleaseTitle }
+												>
+													<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#folder"></use></svg>
+												</button>
+											}
+											<button
+												type="button"
+												popovertarget={ "queue-remove-" + item.ID }
+												class="icon-action icon-action--danger"
+												title={ "Remove " + item.ReleaseTitle }
+												aria-label={ "Remove " + item.ReleaseTitle }
+											>
+												<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+											</button>
+										</div>
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			</form>
+			<div class="flex flex-wrap items-center justify-between gap-2 border-t-2 border-line px-4 py-2.5 text-xs font-bold text-muted">
+				<span class="hidden sm:inline"></span>
+				<div class="inline-flex items-center gap-2 font-mono text-xs font-black text-ink tabular-nums">
+					if data.Page > 1 {
+						<a href={ templ.SafeURL(queuePageURL(data, 1)) } hx-get={ queuePageURL(data, 1) } hx-target="#activity-queue-panel" hx-swap="outerHTML" hx-push-url="true" class="icon-action" title="First page" aria-label="First page">«</a>
+						<a href={ templ.SafeURL(queuePageURL(data, data.Page-1)) } hx-get={ queuePageURL(data, data.Page-1) } hx-target="#activity-queue-panel" hx-swap="outerHTML" hx-push-url="true" class="icon-action" title="Previous page" aria-label="Previous page">‹</a>
+					} else {
+						<span class="icon-action opacity-35" aria-hidden="true">«</span>
+						<span class="icon-action opacity-35" aria-hidden="true">‹</span>
+					}
+					<span>{ fmt.Sprintf("%d / %d", data.Page, data.TotalPages) }</span>
+					if data.Page < data.TotalPages {
+						<a href={ templ.SafeURL(queuePageURL(data, data.Page+1)) } hx-get={ queuePageURL(data, data.Page+1) } hx-target="#activity-queue-panel" hx-swap="outerHTML" hx-push-url="true" class="icon-action" title="Next page" aria-label="Next page">›</a>
+						<a href={ templ.SafeURL(queuePageURL(data, data.TotalPages)) } hx-get={ queuePageURL(data, data.TotalPages) } hx-target="#activity-queue-panel" hx-swap="outerHTML" hx-push-url="true" class="icon-action" title="Last page" aria-label="Last page">»</a>
+					} else {
+						<span class="icon-action opacity-35" aria-hidden="true">›</span>
+						<span class="icon-action opacity-35" aria-hidden="true">»</span>
+					}
+				</div>
+				<span class="tabular-nums">Total records: { fmt.Sprintf("%d", data.TotalCount) }</span>
 			</div>
 			for _, item := range data.Items {
+				<div id={ "queue-remove-" + item.ID } popover="auto" class="site-dialog surface w-full max-w-md rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg" role="dialog" aria-label={ "Remove — " + item.ReleaseTitle }>
+					<h3 class="border-b-2 border-line pb-3 font-display text-lg font-black text-ink">Remove From Queue</h3>
+					<p class="mt-2 font-mono text-xs font-semibold break-all text-muted">{ item.ReleaseTitle }</p>
+					<form
+						method="post"
+						action={ templ.SafeURL("/activity/queue/" + item.ID + "/cancel") }
+						hx-post={ "/activity/queue/" + item.ID + "/cancel" }
+						hx-target="#activity-queue-panel"
+						hx-swap="outerHTML"
+						class="mt-4 flex flex-col gap-4"
+					>
+						<label class="flex cursor-pointer items-center gap-2 rounded-xl border-2 border-line bg-paper p-3 text-xs font-bold text-ink">
+							<input type="checkbox" name="blocklist" value="true" class="size-4 accent-ink"/>
+							<span>Also add release to Blocklist</span>
+						</label>
+						<div class="flex items-center justify-end gap-2">
+							<button type="button" popovertarget={ "queue-remove-" + item.ID } popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
+							<button type="submit" popovertarget={ "queue-remove-" + item.ID } popovertargetaction="hide" class="cap min-h-9 bg-candy px-4 text-xs text-ink">Remove</button>
+						</div>
+					</form>
+				</div>
 				if item.State == "import_pending" || item.State == "failed" {
 					<div id={ "manual-import-" + item.ID } popover="auto" class="site-dialog surface w-full max-w-md rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg" role="dialog" aria-label="Manual Import">
 						<h3 class="border-b-2 border-line pb-3 font-display text-lg font-black text-ink">Manual Import — { item.SeriesTitle }</h3>
@@ -148,10 +326,83 @@ templ QueueContentFragment(data view.QueuePageView) {
 	</div>
 }
 
-// QueuePollResponse swaps the live queue panel and updates the sidebar #nav-badge-queue badge out-of-band.
+templ queueColumnHeader(data view.QueuePageView, key, label string) {
+	switch key {
+		case "series":
+			@components.SortHeaderCell(queueSortHeader(data, label, "series", "asc", "px-3 py-2.5"))
+		case "release":
+			@components.SortHeaderCell(queueSortHeader(data, label, "release", "asc", "px-3 py-2.5"))
+		case "quality":
+			@components.SortHeaderCell(queueSortHeader(data, label, "quality", "asc", "px-3 py-2.5 whitespace-nowrap"))
+		case "protocol":
+			@components.SortHeaderCell(queueSortHeader(data, label, "protocol", "asc", "px-3 py-2.5 whitespace-nowrap"))
+		case "indexer":
+			@components.SortHeaderCell(queueSortHeader(data, label, "indexer", "asc", "px-3 py-2.5 whitespace-nowrap"))
+		case "client":
+			@components.SortHeaderCell(queueSortHeader(data, label, "client", "asc", "px-3 py-2.5 whitespace-nowrap"))
+		case "size":
+			@components.SortHeaderCell(queueSortHeader(data, label, "size", "desc", "px-3 py-2.5 whitespace-nowrap"))
+		case "progress":
+			@components.SortHeaderCell(queueSortHeader(data, label, "progress", "desc", "w-44 px-3 py-2.5"))
+	}
+}
+
+templ queueColumnCell(key string, item view.QueueRowView) {
+	switch key {
+		case "series":
+			<td class="px-3 py-2 whitespace-nowrap">
+				<a href={ templ.SafeURL("/series/" + item.SeriesID) } class="font-display font-black text-ink no-underline hover:underline">{ item.SeriesTitle }</a>
+			</td>
+		case "release":
+			<td class="max-w-md truncate px-3 py-2 font-mono text-[11px] font-semibold text-ink-soft" title={ item.ReleaseTitle }>
+				{ item.ReleaseTitle }
+			</td>
+		case "quality":
+			<td class="px-3 py-2 whitespace-nowrap"><span class="chip">{ item.QualityLabel }</span></td>
+		case "protocol":
+			<td class="px-3 py-2 whitespace-nowrap"><span class="chip uppercase">{ item.Protocol }</span></td>
+		case "indexer":
+			<td class="px-3 py-2 whitespace-nowrap text-ink-soft">
+				if item.IndexerName != "" {
+					{ item.IndexerName }
+				} else {
+					—
+				}
+			</td>
+		case "client":
+			<td class="px-3 py-2 whitespace-nowrap text-ink-soft">{ item.ClientName }</td>
+		case "size":
+			<td class="px-3 py-2 font-mono text-[11px] whitespace-nowrap tabular-nums text-muted">{ item.SizeLabel }</td>
+		case "progress":
+			<td class="w-44 px-3 py-2">
+				if item.State == "downloading" || item.State == "importing" || item.State == "verifying" || item.ProgressPct > 0 {
+					<div class="progress-track progress-track--detailed relative h-4 overflow-hidden" title={ item.ProgressLabel }>
+						<div class="progress-fill h-full bg-leaf" style={ fmt.Sprintf("width:%d%%", item.ProgressPct) }></div>
+						<span class="pointer-events-none absolute inset-0 flex items-center justify-center font-mono text-[10px] font-black text-ink tabular-nums">
+							{ item.ProgressLabel }
+						</span>
+					</div>
+				} else {
+					<span class="font-mono text-[11px] font-bold text-muted">{ queueStateLabel(item.State) }</span>
+				}
+			</td>
+	}
+}
+
+// QueuePollResponse swaps the live queue panel and updates toolbar/sidebar badges out-of-band.
 templ QueuePollResponse(data view.QueuePageView, queueCount int) {
 	@QueueContentFragment(data)
+	@QueueLiveBadge(data.HasActive, 0, true)
+	@QueueRemoveSelectedButton(0, true)
 	@components.NavBadgeQueueOOB(queueCount)
+}
+
+// QueueMutationSwapResponse updates #activity-queue-panel, resets toolbar selection state, and emits an OOB toast.
+templ QueueMutationSwapResponse(data view.QueuePageView, queueCount int, toastMsg string) {
+	@QueuePollResponse(data, queueCount)
+	if toastMsg != "" {
+		@components.ToastOOB(toastMsg)
+	}
 }
 
 // HistoryPage renders Activity -> History (/activity/history) with event-type filters.
@@ -337,21 +588,40 @@ templ BlocklistSwapResponse(data view.BlocklistPageView, toastMsg string) {
 	}
 }
 
-func queueStateClass(state string) string {
+func queueStatusIconClass(state string) string {
 	switch state {
 	case "downloading", "importing":
-		return "rounded-full border border-ink bg-powder-soft px-2.5 py-0.5 font-display text-[10px] font-black text-ink uppercase"
+		return "inline-flex items-center justify-center text-[#3b82f6]"
 	case "verifying":
-		return "rounded-full border border-ink bg-lilac-soft px-2.5 py-0.5 font-display text-[10px] font-black text-ink uppercase"
+		return "inline-flex items-center justify-center text-[var(--color-accent)]"
 	case "completed", "imported":
-		return "rounded-full border border-ink bg-leaf-soft px-2.5 py-0.5 font-display text-[10px] font-black text-ink uppercase"
+		return "inline-flex items-center justify-center text-[#16a34a]"
 	case "import_pending":
-		return "rounded-full border border-ink bg-butter px-2.5 py-0.5 font-display text-[10px] font-black text-ink uppercase"
+		return "inline-flex items-center justify-center text-[#d97706]"
 	case "failed", "check_failed":
-		return "rounded-full border border-ink bg-candy-soft px-2.5 py-0.5 font-display text-[10px] font-black text-danger uppercase"
+		return "inline-flex items-center justify-center text-danger"
 	default:
-		return "chip uppercase"
+		return "inline-flex items-center justify-center text-muted"
 	}
+}
+
+func queueStatusTooltip(item view.QueueRowView) string {
+	label := queueStateLabel(item.State)
+	if item.StatusMessage != "" {
+		return label + " — " + item.StatusMessage
+	}
+	return label
+}
+
+func queuePageURL(data view.QueuePageView, page int) string {
+	params := [][2]string{
+		{"sort", data.SortCol},
+		{"dir", data.SortDir},
+	}
+	if page > 1 {
+		params = append(params, [2]string{"page", fmt.Sprintf("%d", page)})
+	}
+	return view.QueryURL("/activity/queue", params)
 }
 
 func queueStateLabel(state string) string {

@@ -236,4 +236,12 @@
   <symbol id="filter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
     <path d="M3 5h18l-7 8v5l-4 2v-7L3 5Z" />
   </symbol>
+
+  <symbol id="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M18 6 6 18M6 6l12 12" />
+  </symbol>
+
+  <symbol id="cloud" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+    <path d="M17.5 19H8.5a5.5 5.5 0 0 1-.82-10.94A6.5 6.5 0 0 1 20.1 10.2 4.5 4.5 0 0 1 17.5 19Z" />
+  </symbol>
 </svg>

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -39,8 +40,82 @@ func handleActivityQueueGet(authSvc AuthService, libSvc LibraryService, acq Acqu
 	}
 }
 
-func handleActivityQueueCancel(acq AcquisitionService) echo.HandlerFunc {
+func handleActivityQueueSelection(acq AcquisitionService) echo.HandlerFunc {
 	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		params, err := c.FormParams()
+		if err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, "invalid selection form")
+		}
+		selectedCount := len(params["queue_ids"])
+		hasActive := false
+		if acq != nil {
+			if n, nErr := acq.CountActiveQueue(c.Request().Context()); nErr == nil && n > 0 {
+				hasActive = true
+			}
+		}
+		page := 1
+		if p, pErr := strconv.Atoi(strings.TrimSpace(c.FormValue("page"))); pErr == nil && p > 0 {
+			page = p
+		}
+		data := view.QueuePageView{
+			HasActive: hasActive,
+			SortCol:   strings.TrimSpace(c.FormValue("sort")),
+			SortDir:   strings.TrimSpace(c.FormValue("dir")),
+			Page:      page,
+		}
+		return Render(c, http.StatusOK, pages.QueueSelectionSwapResponse(data, selectedCount))
+	}
+}
+
+func handleActivityQueueBulkDelete(libSvc LibraryService, acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		if acq == nil {
+			return domain.ErrNotFound
+		}
+		params, err := c.FormParams()
+		if err != nil {
+			return redirectWithError(c, "/activity/queue", "Invalid selection form.")
+		}
+		blocklist := formCheckboxEnabled(c, "blocklist")
+		reason := strings.TrimSpace(c.FormValue("reason"))
+		removed := 0
+		for _, rawID := range params["queue_ids"] {
+			id, pErr := uuid.Parse(strings.TrimSpace(rawID))
+			if pErr != nil {
+				continue
+			}
+			if blocklist {
+				if rErr := acq.RemoveAndBlocklist(c.Request().Context(), id, reason); rErr == nil {
+					removed++
+				}
+			} else {
+				if rErr := acq.CancelDownload(c.Request().Context(), id); rErr == nil {
+					removed++
+				}
+			}
+		}
+
+		msg := fmt.Sprintf("Removed %d download(s) from queue.", removed)
+		if blocklist {
+			msg = fmt.Sprintf("Removed and blocklisted %d release(s).", removed)
+		}
+		if IsHTMXPartial(c.Request()) {
+			data, bErr := buildQueuePageView(c, libSvc, acq)
+			if bErr != nil {
+				return bErr
+			}
+			queueCount, _ := acq.CountActiveQueue(c.Request().Context())
+			return Render(c, http.StatusOK, pages.QueueMutationSwapResponse(data, queueCount, msg))
+		}
+		return redirectWithNotice(c, "/activity/queue", msg)
+	}
+}
+
+func handleActivityQueueCancel(libSvc LibraryService, acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
 		if acq == nil {
 			return domain.ErrNotFound
 		}
@@ -48,16 +123,35 @@ func handleActivityQueueCancel(acq AcquisitionService) echo.HandlerFunc {
 		if err != nil {
 			return domain.ErrNotFound
 		}
-		if err := acq.CancelDownload(c.Request().Context(), id); err != nil {
-			return redirectWithError(c, "/activity/queue", err.Error())
+		blocklist := formCheckboxEnabled(c, "blocklist")
+		msg := "Download canceled."
+		if blocklist {
+			if err := acq.RemoveAndBlocklist(c.Request().Context(), id, c.FormValue("reason")); err != nil {
+				return redirectWithError(c, "/activity/queue", err.Error())
+			}
+			msg = "Download removed and release blocklisted."
+		} else {
+			if err := acq.CancelDownload(c.Request().Context(), id); err != nil {
+				return redirectWithError(c, "/activity/queue", err.Error())
+			}
 		}
 
-		return redirectWithNotice(c, "/activity/queue", "Download canceled.")
+		if IsHTMXPartial(c.Request()) {
+			data, bErr := buildQueuePageView(c, libSvc, acq)
+			if bErr != nil {
+				return bErr
+			}
+			queueCount, _ := acq.CountActiveQueue(c.Request().Context())
+			return Render(c, http.StatusOK, pages.QueueMutationSwapResponse(data, queueCount, msg))
+		}
+
+		return redirectWithNotice(c, "/activity/queue", msg)
 	}
 }
 
-func handleActivityQueueBlocklist(acq AcquisitionService) echo.HandlerFunc {
+func handleActivityQueueBlocklist(libSvc LibraryService, acq AcquisitionService) echo.HandlerFunc {
 	return func(c echo.Context) error {
+		SetVaryHTMX(c)
 		if acq == nil {
 			return domain.ErrNotFound
 		}
@@ -69,7 +163,17 @@ func handleActivityQueueBlocklist(acq AcquisitionService) echo.HandlerFunc {
 			return redirectWithError(c, "/activity/queue", err.Error())
 		}
 
-		return redirectWithNotice(c, "/activity/queue", "Download removed and release blocklisted.")
+		const msg = "Download removed and release blocklisted."
+		if IsHTMXPartial(c.Request()) {
+			data, bErr := buildQueuePageView(c, libSvc, acq)
+			if bErr != nil {
+				return bErr
+			}
+			queueCount, _ := acq.CountActiveQueue(c.Request().Context())
+			return Render(c, http.StatusOK, pages.QueueMutationSwapResponse(data, queueCount, msg))
+		}
+
+		return redirectWithNotice(c, "/activity/queue", msg)
 	}
 }
 
@@ -248,8 +352,18 @@ func buildBlocklistPageView(c echo.Context, acq AcquisitionService) (view.Blockl
 }
 
 func buildQueuePageView(c echo.Context, libSvc LibraryService, acq AcquisitionService) (view.QueuePageView, error) {
+	returnTo := c.Request().URL.RequestURI()
+	if !strings.HasPrefix(returnTo, "/activity/queue") {
+		returnTo = "/activity/queue"
+	}
+	tablePrefs := ReadTablePrefs(c.Request(), tableKeyQueue, queueTableDialogID, returnTo)
+	pageSize := tablePrefs.PageSize
+	if pageSize <= 0 {
+		pageSize = defaultQueuePageSize
+	}
+
 	if acq == nil {
-		return view.QueuePageView{}, nil
+		return view.QueuePageView{Page: 1, TotalPages: 1, PageSize: pageSize, TablePrefs: tablePrefs}, nil
 	}
 
 	ctx := c.Request().Context()
@@ -269,14 +383,34 @@ func buildQueuePageView(c echo.Context, libSvc LibraryService, acq AcquisitionSe
 		items = append(items, mapQueueRow(ctx, r, libSvc))
 	}
 
-	sortCol, sortDir := parseTableSort(c, "grabbed", sortDirDesc, "grabbed", "series", "client", "quality", "progress", "state")
+	sortCol, sortDir := parseTableSort(c, "grabbed", sortDirDesc, "grabbed", "series", "release", "protocol", "indexer", "client", "quality", "size", "progress", "state")
 	sortQueueRows(items, sortCol, sortDir)
 
+	totalCount := len(items)
+	totalPages := max(1, (totalCount+pageSize-1)/pageSize)
+	page := 1
+	if rawPage := strings.TrimSpace(c.QueryParam("page")); rawPage != "" {
+		if parsed, pErr := strconv.Atoi(rawPage); pErr == nil && parsed > 0 {
+			page = parsed
+		}
+	}
+	if page > totalPages {
+		page = totalPages
+	}
+	startIdx := (page - 1) * pageSize
+	endIdx := min(startIdx+pageSize, totalCount)
+	paged := items[startIdx:endIdx]
+
 	return view.QueuePageView{
-		HasActive: hasActive,
-		SortCol:   sortCol,
-		SortDir:   sortDir,
-		Items:     items,
+		HasActive:  hasActive,
+		SortCol:    sortCol,
+		SortDir:    sortDir,
+		Page:       page,
+		TotalPages: totalPages,
+		TotalCount: totalCount,
+		PageSize:   pageSize,
+		TablePrefs: tablePrefs,
+		Items:      paged,
 	}, nil
 }
 
@@ -331,12 +465,14 @@ func mapQueueRow(ctx context.Context, r acquisition.QueueItem, libSvc LibrarySer
 		SeriesID:      e.SeriesID.String(),
 		SeriesTitle:   r.SeriesName,
 		ClientName:    r.ClientName,
+		IndexerName:   r.IndexerName,
 		ReleaseTitle:  e.ReleaseTitle,
 		Protocol:      string(e.Protocol),
 		QualityLabel:  domain.QualityTier(e.QualityTier).Label(),
 		State:         stateStr,
 		ProgressPct:   pct,
 		ProgressLabel: progLabel,
+		SizeBytes:     e.SizeBytes,
 		SizeLabel:     sizeLabel,
 		StatusMessage: e.StatusMessage,
 		GrabbedAt:     e.GrabbedAt.UTC().Format("2006-01-02 15:04 UTC"),

@@ -99,9 +99,21 @@ func assertLivePollingEndpoints(t *testing.T, srv *web.Server) {
 	t.Helper()
 
 	assertGETContains(t, srv, "/", `id="nav-badges-poller"`, `hx-get="/partials/nav-badges"`, `hx-trigger="every 10s"`)
-	assertGETContains(t, srv, "/activity/queue", `id="activity-queue-panel"`, `hx-trigger="every 5s"`)
+	assertGETContains(t, srv, "/activity/queue", `id="activity-queue-panel"`, `id="queue-poll-sentinel"`, `hx-trigger="every 5s"`, `id="table-options-queue"`)
 	assertGETContains(t, srv, "/activity/history", `id="activity-history-shell"`, `id="activity-history-panel"`, `hx-trigger="every 10s"`)
 	assertGETContains(t, srv, "/system/tasks", `id="tasks-panel"`, `hx-trigger="every 10s"`)
 	assertGETContains(t, srv, "/system/status", `id="system-status-panel"`, `hx-trigger="every 15s"`)
 	assertGETContains(t, srv, "/partials/nav-badges", `id="nav-badge-wanted"`, `id="nav-badge-queue"`, `id="nav-badge-health"`)
+
+	// Queue selection pauses polling while rows are checked and resumes immediately once cleared.
+	pauseRec := postHTMXForm(t, srv, "/activity/queue/selection", url.Values{"queue_ids": {"id-1", "id-2"}, "page": {"1"}})
+	pauseBody := pauseRec.Body.String()
+	if pauseRec.Code != http.StatusOK || strings.Contains(pauseBody, "hx-trigger=") || !strings.Contains(pauseBody, "Paused · 2 selected") || !strings.Contains(pauseBody, "Remove (2)") {
+		t.Fatalf("POST /activity/queue/selection (paused) = %d, unexpected body", pauseRec.Code)
+	}
+	resumeRec := postHTMXForm(t, srv, "/activity/queue/selection", url.Values{"page": {"1"}})
+	resumeBody := resumeRec.Body.String()
+	if resumeRec.Code != http.StatusOK || !strings.Contains(resumeBody, `hx-trigger="every 5s"`) || !strings.Contains(resumeBody, "disabled") {
+		t.Fatalf("POST /activity/queue/selection (resumed) = %d, unexpected body", resumeRec.Code)
+	}
 }

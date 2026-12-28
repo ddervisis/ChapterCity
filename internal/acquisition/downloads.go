@@ -59,11 +59,12 @@ type DownloadClientSummary struct {
 	HasAPIKey   bool
 }
 
-// QueueItem bundles a TrackedDownload with its resolved Series, Client, and Manual Import options.
+// QueueItem bundles a TrackedDownload with its resolved Series, Client, and Indexer names.
 type QueueItem struct {
-	Entity     *ent.TrackedDownload
-	SeriesName string
-	ClientName string
+	Entity      *ent.TrackedDownload
+	SeriesName  string
+	ClientName  string
+	IndexerName string
 }
 
 // HistoryItem bundles a HistoryEvent with its Series title for Activity -> History.
@@ -330,6 +331,7 @@ func (s *Service) ListQueue(ctx context.Context) ([]QueueItem, error) {
 		Where(trackeddownload.StateNotIn(trackeddownload.StateImported, trackeddownload.StateCanceled)).
 		WithSeries().
 		WithDownloadClient().
+		WithIndexer().
 		Order(ent.Desc(trackeddownload.FieldGrabbedAt)).
 		All(ctx)
 	if err != nil {
@@ -346,7 +348,11 @@ func (s *Service) ListQueue(ctx context.Context) ([]QueueItem, error) {
 		if r.Edges.DownloadClient != nil {
 			cName = r.Edges.DownloadClient.Name
 		}
-		out = append(out, QueueItem{Entity: r, SeriesName: sName, ClientName: cName})
+		iName := ""
+		if r.Edges.Indexer != nil {
+			iName = r.Edges.Indexer.Name
+		}
+		out = append(out, QueueItem{Entity: r, SeriesName: sName, ClientName: cName, IndexerName: iName})
 	}
 
 	return out, nil

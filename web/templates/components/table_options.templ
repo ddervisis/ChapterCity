@@ -1,9 +1,13 @@
 package components
 
-import "github.com/ddervisis/ChapterCity/web/templates/view"
+import (
+	"fmt"
 
-// TableOptionsDialog renders a reusable Servarr-style Table Options popover with show/hide checkboxes
-// and zero-JS HTMX Up/Down column reordering.
+	"github.com/ddervisis/ChapterCity/web/templates/view"
+)
+
+// TableOptionsDialog renders a reusable Servarr-style Table Options popover with optional Page Size,
+// show/hide checkboxes, and zero-JS HTMX Up/Down column reordering.
 templ TableOptionsDialog(prefs view.TablePrefsView) {
 	<div
 		id={ prefs.DialogID }
@@ -22,11 +26,21 @@ templ TableOptionsDialog(prefs view.TablePrefsView) {
 			<input type="hidden" name="table_key" value={ prefs.TableKey }/>
 			<input type="hidden" name="dialog_id" value={ prefs.DialogID }/>
 			<input type="hidden" name="return_to" value={ prefs.ReturnTo }/>
+			if len(prefs.PageSizeOptions) > 0 {
+				<div class="flex flex-col gap-1">
+					<label class="font-display text-xs font-extrabold text-ink uppercase" for={ "table-page-size-" + prefs.TableKey }>Page Size</label>
+					<select id={ "table-page-size-" + prefs.TableKey } name="page_size" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-extrabold text-ink">
+						for _, sz := range prefs.PageSizeOptions {
+							<option value={ fmt.Sprintf("%d", sz) } selected?={ prefs.PageSize == sz }>{ fmt.Sprintf("%d items per page", sz) }</option>
+						}
+					</select>
+				</div>
+			}
 			<div class="flex flex-col gap-1.5">
 				<div class="flex items-center justify-between rounded-xl border border-line bg-paper-deep/60 px-3 py-2 text-xs font-bold text-muted">
 					<label class="inline-flex items-center gap-2">
 						<input type="checkbox" checked disabled/>
-						<span>Monitored</span>
+						<span>{ tablePinnedLabel(prefs.PinnedFirstLabel) }</span>
 					</label>
 					<span class="text-[10px] font-extrabold uppercase">Pinned</span>
 				</div>
@@ -99,4 +113,11 @@ templ TableOptionsList(prefs view.TablePrefsView) {
 			</div>
 		}
 	</div>
+}
+
+func tablePinnedLabel(label string) string {
+	if label == "" {
+		return "Monitored"
+	}
+	return label
 }
