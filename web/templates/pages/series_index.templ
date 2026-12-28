@@ -2,17 +2,26 @@ package pages
 
 import (
 	"fmt"
+	"net/url"
 
 	"github.com/ddervisis/ChapterCity/web/templates/components"
 	"github.com/ddervisis/ChapterCity/web/templates/layouts"
 	"github.com/ddervisis/ChapterCity/web/templates/view"
 )
 
-// SeriesIndexPage renders the full-width Servarr Series Index (/) with flush action toolbar,
-// FTS5 instant search, filters, and auto-fill Poster Grid / Dense Table views.
+// SeriesIndexPage renders the full-width Servarr Series Index (/) with sticky icon toolbar,
+// Toonkit dropdown menus, Poster Options modal, and Posters / Overview / Table views.
 templ SeriesIndexPage(meta view.PageMeta, data view.SeriesIndexView) {
 	@layouts.AppShell(meta) {
-		<div class="surface sticky top-16 z-30 flex flex-wrap items-center gap-2 border-b-2 border-ink bg-paper-soft px-4 py-1 md:px-6" role="toolbar" aria-label="Library actions">
+		@SeriesIndexShell(data)
+	}
+}
+
+// SeriesIndexShell renders the sticky toolbar, active results region, and Poster Options dialog
+// so HTMX dropdown selections update view/sort/filter state and close menus in one swap.
+templ SeriesIndexShell(data view.SeriesIndexView) {
+	<div id="series-index-shell" class="flex w-full flex-1 flex-col">
+		<div class="surface sticky top-16 z-30 flex flex-wrap items-center gap-1 border-b-2 border-ink bg-paper-soft px-4 py-1 md:px-6" role="toolbar" aria-label="Library actions">
 			<div class="flex items-center gap-1">
 				<form method="post" action="/system/tasks/run" hx-post="/system/tasks/run" hx-swap="none" hx-disabled-elt="find button" class="inline-flex">
 					<input type="hidden" name="task" value="RefreshSeries"/>
@@ -33,116 +42,408 @@ templ SeriesIndexPage(meta view.PageMeta, data view.SeriesIndexView) {
 					</button>
 				</form>
 			</div>
-			<span class="mx-1 hidden h-9 w-0.5 bg-line sm:block" aria-hidden="true"></span>
-			<form
-				method="get"
-				action="/"
-				hx-get="/"
-				hx-target="#series-results"
-				hx-push-url="true"
-				hx-trigger="change"
-				class="ml-auto flex flex-wrap items-center gap-2"
-			>
+			<div class="ml-auto flex flex-wrap items-center gap-1">
 				if data.Query != "" {
-					<input type="hidden" name="q" value={ data.Query }/>
 					<a
-						href="/"
-						class="inline-flex h-10 items-center gap-1.5 rounded-xl border-2 border-ink bg-butter-soft px-3 text-xs font-extrabold text-ink no-underline hover:bg-butter"
+						href={ templ.SafeURL(seriesIndexURL(data, "", data.LibraryID, data.Status, data.Sort, data.SortDir, data.ViewMode)) }
+						hx-get={ seriesIndexURL(data, "", data.LibraryID, data.Status, data.Sort, data.SortDir, data.ViewMode) }
+						hx-target="#series-index-shell"
+						hx-swap="outerHTML"
+						hx-push-url="true"
+						class="mr-1 inline-flex h-8 items-center gap-1.5 rounded-full border-2 border-ink bg-butter-soft px-3 text-xs font-extrabold text-ink no-underline hover:bg-butter"
 						title="Clear search filter"
 					>
 						<span>Search: { data.Query }</span>
 						<span aria-hidden="true">×</span>
 					</a>
 				}
-				<select name="library_id" aria-label="Filter by root folder" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-extrabold text-ink">
-					<option value="">All Root Folders</option>
-					for _, lib := range data.Libraries {
-						<option value={ lib.ID } selected?={ data.LibraryID == lib.ID }>{ lib.Label }</option>
-					}
-				</select>
-				<select name="status" aria-label="Filter by status" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-extrabold text-ink">
-					<option value="" selected?={ data.Status == "" }>All Statuses</option>
-					<option value="monitored" selected?={ data.Status == "monitored" }>Monitored</option>
-					<option value="missing" selected?={ data.Status == "missing" }>Missing Chapters</option>
-					<option value="releasing" selected?={ data.Status == "releasing" }>Continuing</option>
-					<option value="finished" selected?={ data.Status == "finished" }>Ended</option>
-					<option value="hiatus" selected?={ data.Status == "hiatus" }>Hiatus</option>
-				</select>
-				<select name="sort" aria-label="Sort series" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-extrabold text-ink">
-					<option value="title" selected?={ data.Sort == "" || data.Sort == "title" }>Title A–Z</option>
-					<option value="missing" selected?={ data.Sort == "missing" }>Most Missing</option>
-					<option value="added" selected?={ data.Sort == "added" }>Recently Added</option>
-				</select>
-				<select name="view" aria-label="View layout" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-extrabold text-ink">
-					<option value="grid" selected?={ data.ViewMode != "table" }>Posters</option>
-					<option value="table" selected?={ data.ViewMode == "table" }>Table</option>
-				</select>
-			</form>
+				<button
+					type="button"
+					popovertarget="poster-options-dialog"
+					class="toolbar-action"
+					title="Configure poster grid options"
+				>
+					<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#grid"></use></svg>
+					<span>Options</span>
+				</button>
+				<span class="mx-1 h-8 w-0.5 bg-line" aria-hidden="true"></span>
+				@seriesViewDropdown(data)
+				@seriesSortDropdown(data)
+				@seriesFilterDropdown(data)
+			</div>
 		</div>
 		<section class="flex w-full flex-1 flex-col gap-4 p-4 md:p-6">
 			<div id="series-results">
 				@SeriesResultsFragment(data)
 			</div>
 		</section>
+		@PosterOptionsDialog(data.PosterPrefs, false)
+	</div>
+}
+
+// SeriesPosterPrefsSwapResponse updates #series-results and #poster-options-dialog in place via HTMX with an OOB toast.
+templ SeriesPosterPrefsSwapResponse(data view.SeriesIndexView, toastMsg string) {
+	@SeriesResultsFragment(data)
+	@PosterOptionsDialog(data.PosterPrefs, true)
+	if toastMsg != "" {
+		@components.ToastOOB(toastMsg)
 	}
 }
 
-// SeriesResultsFragment renders the auto-fill poster grid or full-width dense table.
+templ seriesViewDropdown(data view.SeriesIndexView) {
+	<details name="series-toolbar-menu" class="toolbar-dropdown">
+		<summary class="toolbar-action" aria-label="Choose view layout">
+			<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#eye"></use></svg>
+			<span class="inline-flex items-center gap-0.5">
+				<span>View</span>
+				<span class="toolbar-dropdown-caret text-[9px] text-muted" aria-hidden="true">▾</span>
+			</span>
+		</summary>
+		<div class="toolbar-dropdown-panel" role="menu" aria-label="View layout">
+			<p class="toolbar-menu-heading">View</p>
+			@seriesDropdownLink(
+				"Posters",
+				seriesIndexURL(data, data.Query, data.LibraryID, data.Status, data.Sort, data.SortDir, "grid"),
+				data.ViewMode == "" || data.ViewMode == "grid",
+				"check",
+			)
+			@seriesDropdownLink(
+				"Overview",
+				seriesIndexURL(data, data.Query, data.LibraryID, data.Status, data.Sort, data.SortDir, "overview"),
+				data.ViewMode == "overview",
+				"check",
+			)
+			@seriesDropdownLink(
+				"Table",
+				seriesIndexURL(data, data.Query, data.LibraryID, data.Status, data.Sort, data.SortDir, "table"),
+				data.ViewMode == "table",
+				"check",
+			)
+		</div>
+	</details>
+}
+
+templ seriesSortDropdown(data view.SeriesIndexView) {
+	<details name="series-toolbar-menu" class="toolbar-dropdown">
+		<summary class="toolbar-action" aria-label="Sort series">
+			<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#sort"></use></svg>
+			<span class="inline-flex items-center gap-0.5">
+				<span>Sort</span>
+				<span class="toolbar-dropdown-caret text-[9px] text-muted" aria-hidden="true">▾</span>
+			</span>
+		</summary>
+		<div class="toolbar-dropdown-panel" role="menu" aria-label="Sort series">
+			<p class="toolbar-menu-heading">Sort By</p>
+			@seriesSortDropdownLink(data, "Title", "title", "asc")
+			@seriesSortDropdownLink(data, "Monitored / Status", "monitored", "desc")
+			@seriesSortDropdownLink(data, "Most Missing", "missing", "desc")
+			@seriesSortDropdownLink(data, "Recently Added", "added", "desc")
+			@seriesSortDropdownLink(data, "Chapters", "chapters", "desc")
+			@seriesSortDropdownLink(data, "Format", "format", "asc")
+			@seriesSortDropdownLink(data, "Root Folder", "library", "asc")
+		</div>
+	</details>
+}
+
+templ seriesFilterDropdown(data view.SeriesIndexView) {
+	<details name="series-toolbar-menu" class={ "toolbar-dropdown", templ.KV("toolbar-dropdown--active", data.Status != "" || data.LibraryID != "") }>
+		<summary class="toolbar-action" aria-label="Filter series">
+			<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#filter"></use></svg>
+			<span class="inline-flex items-center gap-0.5">
+				<span>Filter</span>
+				<span class="toolbar-dropdown-caret text-[9px] text-muted" aria-hidden="true">▾</span>
+			</span>
+		</summary>
+		<div class="toolbar-dropdown-panel" role="menu" aria-label="Filter series">
+			<p class="toolbar-menu-heading">Status</p>
+			@seriesDropdownLink("All", seriesIndexURL(data, data.Query, data.LibraryID, "", data.Sort, data.SortDir, data.ViewMode), data.Status == "", "check")
+			@seriesDropdownLink("Monitored", seriesIndexURL(data, data.Query, data.LibraryID, "monitored", data.Sort, data.SortDir, data.ViewMode), data.Status == "monitored", "check")
+			@seriesDropdownLink("Unmonitored", seriesIndexURL(data, data.Query, data.LibraryID, "unmonitored", data.Sort, data.SortDir, data.ViewMode), data.Status == "unmonitored", "check")
+			@seriesDropdownLink("Missing Chapters", seriesIndexURL(data, data.Query, data.LibraryID, "missing", data.Sort, data.SortDir, data.ViewMode), data.Status == "missing", "check")
+			@seriesDropdownLink("Continuing", seriesIndexURL(data, data.Query, data.LibraryID, "releasing", data.Sort, data.SortDir, data.ViewMode), data.Status == "releasing", "check")
+			@seriesDropdownLink("Ended", seriesIndexURL(data, data.Query, data.LibraryID, "finished", data.Sort, data.SortDir, data.ViewMode), data.Status == "finished", "check")
+			@seriesDropdownLink("Hiatus", seriesIndexURL(data, data.Query, data.LibraryID, "hiatus", data.Sort, data.SortDir, data.ViewMode), data.Status == "hiatus", "check")
+			if len(data.Libraries) > 0 {
+				<hr class="my-1.5 border-t border-line"/>
+				<p class="toolbar-menu-heading">Root Folder</p>
+				@seriesDropdownLink("All Root Folders", seriesIndexURL(data, data.Query, "", data.Status, data.Sort, data.SortDir, data.ViewMode), data.LibraryID == "", "check")
+				for _, lib := range data.Libraries {
+					@seriesDropdownLink(lib.Label, seriesIndexURL(data, data.Query, lib.ID, data.Status, data.Sort, data.SortDir, data.ViewMode), data.LibraryID == lib.ID, "check")
+				}
+			}
+		</div>
+	</details>
+}
+
+templ seriesDropdownLink(label, href string, active bool, iconName string) {
+	<a
+		href={ templ.SafeURL(href) }
+		hx-get={ href }
+		hx-target="#series-index-shell"
+		hx-swap="outerHTML"
+		hx-push-url="true"
+		role="menuitem"
+		class={ "toolbar-menu-item", templ.KV("toolbar-menu-item--active", active) }
+	>
+		<span>{ label }</span>
+		if active {
+			<svg class="size-3.5 shrink-0" width="14" height="14" aria-hidden="true"><use href={ "/static/icons.svg#" + iconName }></use></svg>
+		}
+	</a>
+}
+
+templ seriesSortDropdownLink(data view.SeriesIndexView, label, col, defaultDir string) {
+	if isActiveSortCol(data.Sort, col) {
+		@seriesDropdownLink(
+			label,
+			seriesIndexURL(data, data.Query, data.LibraryID, data.Status, col, toggleSortDir(data.SortDir), data.ViewMode),
+			true,
+			sortDirIcon(data.SortDir),
+		)
+	} else {
+		@seriesDropdownLink(
+			label,
+			seriesIndexURL(data, data.Query, data.LibraryID, data.Status, col, defaultDir, data.ViewMode),
+			false,
+			"arrow-up",
+		)
+	}
+}
+
+// PosterOptionsDialog renders the Servarr-style Poster Options popover modal backed by POST /preferences/posters.
+templ PosterOptionsDialog(prefs view.PosterPrefsView, oob bool) {
+	<div
+		id="poster-options-dialog"
+		popover="auto"
+		if oob {
+			hx-swap-oob="outerHTML"
+		}
+		class="site-dialog surface w-[min(32rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg"
+		role="dialog"
+		aria-label="Poster Options"
+	>
+		<div class="flex items-center justify-between gap-2 border-b-2 border-line pb-3">
+			<div>
+				<p class="eyebrow text-ink">Series Index</p>
+				<h2 class="font-display text-xl font-black text-ink">Poster Options</h2>
+			</div>
+			<button type="button" popovertarget="poster-options-dialog" popovertargetaction="hide" class="cap min-h-8 bg-paper px-3 text-xs text-ink">Close</button>
+		</div>
+		<form
+			method="post"
+			action="/preferences/posters"
+			hx-post="/preferences/posters"
+			hx-target="#series-results"
+			hx-swap="innerHTML"
+			class="mt-4 flex flex-col gap-4"
+		>
+			<input type="hidden" name="return_to" value={ prefs.ReturnTo }/>
+			<div class="flex flex-col gap-1.5">
+				<label class="font-display text-xs font-extrabold text-ink uppercase" for="poster-size-select">Poster Size</label>
+				<select id="poster-size-select" name="poster_size" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-extrabold text-ink">
+					<option value="small" selected?={ prefs.Size == "small" }>Small</option>
+					<option value="medium" selected?={ prefs.Size == "" || prefs.Size == "medium" }>Medium</option>
+					<option value="large" selected?={ prefs.Size == "large" }>Large</option>
+				</select>
+			</div>
+			<div class="flex flex-col gap-2.5 rounded-xl border-2 border-line bg-paper p-3.5">
+				@posterOptionCheckbox("detailed_progress_bar", "Detailed Progress Bar", "Show chapter/volume counts directly on a taller progress bar", prefs.DetailedProgressBar)
+				@posterOptionCheckbox("show_title", "Show Title", "Show series title under poster", prefs.ShowTitle)
+				@posterOptionCheckbox("show_monitored", "Show Monitored", "Show monitored status badge on poster", prefs.ShowMonitored)
+				@posterOptionCheckbox("show_root_folder", "Show Root Folder", "Show root folder badge on poster", prefs.ShowRootFolder)
+				@posterOptionCheckbox("show_format", "Show Format", "Show media format (Manga, Manhwa, Manhua, Webtoon) under poster", prefs.ShowFormat)
+				@posterOptionCheckbox("show_quality_profile", "Show Quality Profile", "Show assigned quality profile under poster", prefs.ShowQualityProfile)
+				@posterOptionCheckbox("show_search", "Show Search", "Show quick search button on poster hover", prefs.ShowSearch)
+			</div>
+			<div class="flex flex-wrap items-center justify-between gap-2 border-t-2 border-line pt-3">
+				<button
+					type="submit"
+					name="action"
+					value="reset"
+					popovertarget="poster-options-dialog"
+					popovertargetaction="hide"
+					class="cap min-h-9 bg-paper px-3.5 text-xs text-ink"
+				>
+					Reset Defaults
+				</button>
+				<div class="flex items-center gap-2">
+					<button type="button" popovertarget="poster-options-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-3.5 text-xs text-ink">Cancel</button>
+					<button
+						type="submit"
+						popovertarget="poster-options-dialog"
+						popovertargetaction="hide"
+						class="cap min-h-9 bg-leaf px-4 text-xs text-ink"
+					>
+						Save Options
+					</button>
+				</div>
+			</div>
+		</form>
+	</div>
+}
+
+templ posterOptionCheckbox(name, label, help string, checked bool) {
+	<label class="flex cursor-pointer items-start gap-2.5">
+		<input type="checkbox" name={ name } value="true" checked?={ checked } class="mt-0.5 size-4 shrink-0 accent-ink"/>
+		<span class="min-w-0">
+			<span class="block font-display text-xs font-black text-ink">{ label }</span>
+			<span class="block text-[11px] font-semibold text-muted">{ help }</span>
+		</span>
+	</label>
+}
+
+// SeriesResultsFragment renders Posters, Overview, or Table views for the Series Index.
 templ SeriesResultsFragment(data view.SeriesIndexView) {
 	if len(data.Series) == 0 {
 		<div class="surface rounded-[22px] border-2 border-dashed border-line bg-paper-soft p-10 text-center">
-			<p class="font-display text-xl font-black text-ink">No series in your library yet</p>
-			<p class="mt-1 text-sm font-semibold text-muted">
-				Add a Root Folder in Settings → Media Management, then search AniList, MangaDex, and MangaUpdates or import existing folders from disk.
-			</p>
-			<div class="mt-5 flex flex-wrap justify-center gap-3">
-				<a href="/settings/media#root-folders" class="cap min-h-10 bg-paper px-4 text-sm text-ink">Settings → Media Management</a>
-				<a href="/add/import" class="cap min-h-10 bg-powder px-4 text-sm text-ink">Library Import</a>
-				<a href="/add" class="cap min-h-10 bg-candy px-4 text-sm text-ink">Add New Series</a>
-			</div>
+			if hasActiveSeriesFilter(data) {
+				<p class="font-display text-xl font-black text-ink">No series match the current filter</p>
+				<p class="mt-1 text-sm font-semibold text-muted">
+					Adjust your active filter or clear it to show all tracked series.
+				</p>
+				<div class="mt-5 flex flex-wrap justify-center gap-3">
+					<a
+						href={ templ.SafeURL(seriesIndexURL(data, "", "", "", data.Sort, data.SortDir, data.ViewMode)) }
+						hx-get={ seriesIndexURL(data, "", "", "", data.Sort, data.SortDir, data.ViewMode) }
+						hx-target="#series-index-shell"
+						hx-swap="outerHTML"
+						hx-push-url="true"
+						class="cap min-h-10 bg-powder px-4 text-sm text-ink no-underline"
+					>
+						Clear Filters
+					</a>
+				</div>
+			} else if len(data.Libraries) == 0 {
+				<p class="font-display text-xl font-black text-ink">No root folders configured yet</p>
+				<p class="mt-1 text-sm font-semibold text-muted">
+					Add a Root Folder in Settings → Media Management, then search AniList, MangaDex, and MangaUpdates or import existing folders from disk.
+				</p>
+				<div class="mt-5 flex flex-wrap justify-center gap-3">
+					<a href="/settings/media#root-folders" class="cap min-h-10 bg-paper px-4 text-sm text-ink">Settings → Media Management</a>
+				</div>
+			} else {
+				<p class="font-display text-xl font-black text-ink">No series in your library yet</p>
+				<p class="mt-1 text-sm font-semibold text-muted">
+					Search AniList, MangaDex, and MangaUpdates to add a series, or import existing folders from disk.
+				</p>
+				<div class="mt-5 flex flex-wrap justify-center gap-3">
+					<a href="/add/import" class="cap min-h-10 bg-powder px-4 text-sm text-ink">Library Import</a>
+					<a href="/add" class="cap min-h-10 bg-candy px-4 text-sm text-ink">Add New Series</a>
+				</div>
+			}
 		</div>
 	} else if data.ViewMode == "table" {
-		<div class="surface overflow-x-auto rounded-2xl border-2 border-ink bg-paper-soft shadow-key-sm">
-			<table class="w-full border-collapse text-left text-sm">
-				<thead>
-					<tr class="border-b-2 border-ink bg-paper-deep font-display text-xs font-black text-ink uppercase">
-						@components.SortHeaderCell(seriesIndexSortHeader(data, "Title", "title", "asc", "px-4 py-3", false))
-						@components.SortHeaderCell(seriesIndexSortHeader(data, "Root Folder", "library", "asc", "px-4 py-3", false))
-						@components.SortHeaderCell(seriesIndexSortHeader(data, "Format", "format", "asc", "px-4 py-3", false))
-						@components.SortHeaderCell(seriesIndexSortHeader(data, "Status", "status", "asc", "px-4 py-3", false))
-						@components.SortHeaderCell(seriesIndexSortHeader(data, "Monitored", "monitored", "desc", "px-4 py-3", false))
-						@components.SortHeaderCell(seriesIndexSortHeader(data, "Chapters", "chapters", "desc", "px-4 py-3 text-right", true))
-					</tr>
-				</thead>
-				<tbody class="divide-y divide-line">
-					for _, s := range data.Series {
-						<tr>
-							<td class="px-4 py-2.5 font-bold">
-								<a href={ templ.SafeURL("/series/" + s.ID) } class="text-ink no-underline hover:underline">{ s.TitleCanonical }</a>
-							</td>
-							<td class="px-4 py-2.5 text-xs font-semibold text-ink-soft">{ s.LibraryName }</td>
-							<td class="px-4 py-2.5"><span class="chip uppercase">{ s.MediaType }</span></td>
-							<td class="px-4 py-2.5"><span class="chip uppercase">{ s.PublicationStatus }</span></td>
-							<td class="px-4 py-2.5">
-								if s.Monitored {
-									<span class="rounded-full border border-ink bg-leaf-soft px-2 py-0.5 font-display text-[11px] font-extrabold text-ink">Yes</span>
-								} else {
-									<span class="chip">No</span>
-								}
-							</td>
-							<td class="px-4 py-2.5 text-right font-mono text-xs font-black tabular-nums" title={ s.ProgressHint }>
-								{ seriesCardProgressText(s) }
-							</td>
-						</tr>
-					}
-				</tbody>
-			</table>
-		</div>
+		@seriesTableView(data)
+	} else if data.ViewMode == "overview" {
+		@seriesOverviewView(data)
 	} else {
-		<div class="grid grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))] gap-4">
-			for _, s := range data.Series {
-				<a href={ templ.SafeURL("/series/" + s.ID) } class="cap-card surface flex flex-col overflow-hidden bg-paper-soft no-underline">
-					<div class="relative aspect-[2/3] w-full overflow-hidden border-b-2 border-ink bg-paper-deep">
+		@seriesPostersView(data)
+	}
+}
+
+templ seriesTableView(data view.SeriesIndexView) {
+	<div class="surface overflow-x-auto rounded-2xl border-2 border-ink bg-paper-soft shadow-key-sm">
+		<table class="w-full border-collapse text-left text-sm">
+			<thead>
+				<tr class="border-b-2 border-ink bg-paper-deep font-display text-xs font-black text-ink uppercase">
+					@components.SortHeaderCell(seriesIndexSortHeader(data, "Title", "title", "asc", "px-4 py-3", false))
+					@components.SortHeaderCell(seriesIndexSortHeader(data, "Root Folder", "library", "asc", "px-4 py-3", false))
+					@components.SortHeaderCell(seriesIndexSortHeader(data, "Format", "format", "asc", "px-4 py-3", false))
+					@components.SortHeaderCell(seriesIndexSortHeader(data, "Status", "status", "asc", "px-4 py-3", false))
+					@components.SortHeaderCell(seriesIndexSortHeader(data, "Monitored", "monitored", "desc", "px-4 py-3", false))
+					@components.SortHeaderCell(seriesIndexSortHeader(data, "Chapters", "chapters", "desc", "px-4 py-3 text-right", true))
+				</tr>
+			</thead>
+			<tbody class="divide-y divide-line">
+				for _, s := range data.Series {
+					<tr>
+						<td class="px-4 py-2.5 font-bold">
+							<a href={ templ.SafeURL("/series/" + s.ID) } class="text-ink no-underline hover:underline">{ s.TitleCanonical }</a>
+						</td>
+						<td class="px-4 py-2.5 text-xs font-semibold text-ink-soft">{ s.LibraryName }</td>
+						<td class="px-4 py-2.5"><span class="chip uppercase">{ s.MediaType }</span></td>
+						<td class="px-4 py-2.5"><span class="chip uppercase">{ s.PublicationStatus }</span></td>
+						<td class="px-4 py-2.5">
+							if s.Monitored {
+								<span class="rounded-full border border-ink bg-leaf-soft px-2 py-0.5 font-display text-[11px] font-extrabold text-ink">Yes</span>
+							} else {
+								<span class="chip">No</span>
+							}
+						</td>
+						<td class="px-4 py-2.5 text-right font-mono text-xs font-black tabular-nums" title={ s.ProgressHint }>
+							{ seriesCardProgressText(s) }
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+}
+
+templ seriesOverviewView(data view.SeriesIndexView) {
+	<div class="flex flex-col gap-3">
+		for _, s := range data.Series {
+			<article class="surface flex gap-4 overflow-hidden rounded-2xl border-2 border-ink bg-paper-soft p-3.5 shadow-key-sm">
+				<a href={ templ.SafeURL("/series/" + s.ID) } class="relative aspect-[2/3] w-24 shrink-0 overflow-hidden rounded-xl border-2 border-ink bg-paper-deep no-underline sm:w-28">
+					if s.CoverURL != "" {
+						<img src={ s.CoverURL } alt={ s.TitleCanonical } loading="lazy" class="h-full w-full object-cover"/>
+					} else {
+						<div class="flex h-full w-full items-center justify-center p-2 text-center font-display text-xs font-black text-muted">
+							{ s.TitleCanonical }
+						</div>
+					}
+				</a>
+				<div class="flex min-w-0 flex-1 flex-col gap-2">
+					<div class="flex items-start justify-between gap-2">
+						<div class="min-w-0">
+							<a href={ templ.SafeURL("/series/" + s.ID) } class="font-display text-base font-black text-ink no-underline hover:underline sm:text-lg">
+								{ s.TitleCanonical }
+							</a>
+							if s.StartYear != "" {
+								<span class="ml-2 text-xs font-bold text-muted">({ s.StartYear })</span>
+							}
+						</div>
+						<div class="inline-flex shrink-0 items-center gap-1">
+							if s.Monitored {
+								<span class="rounded-full border border-ink bg-leaf-soft px-2 py-0.5 font-display text-[10px] font-black text-ink">Monitored</span>
+							} else {
+								<span class="chip">Unmonitored</span>
+							}
+							<form method="post" action={ templ.SafeURL("/series/" + s.ID + "/search/auto") } hx-post={ "/series/" + s.ID + "/search/auto" } hx-swap="none" class="inline-flex">
+								<button type="submit" class="icon-action" title={ "Search Monitored — " + s.TitleCanonical } aria-label={ "Search Monitored — " + s.TitleCanonical }>
+									<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
+								</button>
+							</form>
+						</div>
+					</div>
+					<div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+						if s.LibraryName != "" {
+							<span class="chip">{ s.LibraryName }</span>
+						}
+						<span class="chip uppercase">{ s.MediaType }</span>
+						<span class="chip uppercase">{ s.PublicationStatus }</span>
+						if s.QualityProfileName != "" {
+							<span class="chip">{ s.QualityProfileName }</span>
+						}
+					</div>
+					if s.Synopsis != "" {
+						<p class="line-clamp-2 text-xs font-semibold text-ink-soft">{ s.Synopsis }</p>
+					}
+					<div class="mt-auto flex flex-col gap-1 pt-1">
+						@seriesProgressBar(s, true)
+					</div>
+				</div>
+			</article>
+		}
+	</div>
+}
+
+templ seriesPostersView(data view.SeriesIndexView) {
+	<div class={ posterGridClass(data.PosterPrefs.Size) }>
+		for _, s := range data.Series {
+			<article class="cap-card surface group relative flex flex-col overflow-hidden bg-paper-soft">
+				<div class="relative aspect-[2/3] w-full overflow-hidden border-b-2 border-ink bg-paper-deep">
+					<a href={ templ.SafeURL("/series/" + s.ID) } class="block h-full w-full no-underline">
 						if s.CoverURL != "" {
 							<img src={ s.CoverURL } alt={ s.TitleCanonical } loading="lazy" class="h-full w-full object-cover"/>
 						} else {
@@ -150,30 +451,89 @@ templ SeriesResultsFragment(data view.SeriesIndexView) {
 								{ s.TitleCanonical }
 							</div>
 						}
-						<span class="absolute top-2 left-2 rounded-full border border-ink bg-paper-soft px-2 py-0.5 font-display text-[10px] font-black text-ink uppercase">
+					</a>
+					if data.PosterPrefs.ShowRootFolder && s.LibraryName != "" {
+						<span class="pointer-events-none absolute top-2 left-2 rounded-full border border-ink bg-paper-soft px-2 py-0.5 font-display text-[10px] font-black text-ink uppercase">
 							{ s.LibraryName }
 						</span>
-						if s.Monitored {
-							<span class="absolute top-2 right-2 rounded-full border border-ink bg-leaf-soft px-2 py-0.5 font-display text-[10px] font-black text-ink">
-								Monitored
-							</span>
-						}
-					</div>
-					<div class="flex flex-1 flex-col gap-2 p-3">
-						<h2 class="line-clamp-2 font-display text-sm font-black text-ink">{ s.TitleCanonical }</h2>
-						<div class="mt-auto flex flex-col gap-1">
+					}
+					if data.PosterPrefs.ShowMonitored && s.Monitored {
+						<span class="pointer-events-none absolute top-2 right-2 rounded-full border border-ink bg-leaf-soft px-2 py-0.5 font-display text-[10px] font-black text-ink">
+							Monitored
+						</span>
+					}
+					if data.PosterPrefs.ShowSearch {
+						<form
+							method="post"
+							action={ templ.SafeURL("/series/" + s.ID + "/search/auto") }
+							hx-post={ "/series/" + s.ID + "/search/auto" }
+							hx-swap="none"
+							class="absolute right-2 bottom-2 z-10 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+						>
+							<button
+								type="submit"
+								class="inline-flex size-8 cursor-pointer items-center justify-center rounded-full border-2 border-ink bg-paper-soft text-ink shadow-key-sm hover:text-[var(--color-accent)]"
+								title={ "Search Monitored — " + s.TitleCanonical }
+								aria-label={ "Search Monitored — " + s.TitleCanonical }
+							>
+								<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
+							</button>
+						</form>
+					}
+				</div>
+				<div class="flex flex-1 flex-col gap-1.5 p-3">
+					if data.PosterPrefs.ShowTitle {
+						<a href={ templ.SafeURL("/series/" + s.ID) } class="line-clamp-2 font-display text-sm font-black text-ink no-underline hover:underline">
+							{ s.TitleCanonical }
+						</a>
+					}
+					if data.PosterPrefs.ShowQualityProfile && s.QualityProfileName != "" {
+						<p class="truncate text-[11px] font-bold text-muted">{ s.QualityProfileName }</p>
+					}
+					<div class="mt-auto flex flex-col gap-1">
+						if data.PosterPrefs.ShowFormat || !data.PosterPrefs.DetailedProgressBar {
 							<div class="flex items-center justify-between text-[11px] font-extrabold text-muted">
-								<span class="uppercase">{ s.MediaType }</span>
-								<span class="tabular-nums text-ink" title={ s.ProgressHint }>{ seriesCardProgressText(s) }</span>
+								if data.PosterPrefs.ShowFormat {
+									<span class="uppercase">{ s.MediaType }</span>
+								} else {
+									<span></span>
+								}
+								if !data.PosterPrefs.DetailedProgressBar {
+									<span class="tabular-nums text-ink" title={ s.ProgressHint }>{ seriesCardProgressText(s) }</span>
+								}
 							</div>
-							<div class="progress-track h-2">
-								<div class="progress-fill bg-leaf" style={ fmt.Sprintf("width:%d%%", s.ProgressPct) }></div>
-							</div>
-						</div>
+						}
+						@seriesProgressBar(s, data.PosterPrefs.DetailedProgressBar)
 					</div>
-				</a>
-			}
+				</div>
+			</article>
+		}
+	</div>
+}
+
+templ seriesProgressBar(s view.SeriesCardView, detailed bool) {
+	if detailed {
+		<div class="progress-track progress-track--detailed relative h-5 overflow-hidden" title={ s.ProgressHint }>
+			<div class="progress-fill h-full bg-leaf" style={ fmt.Sprintf("width:%d%%", s.ProgressPct) }></div>
+			<span class="pointer-events-none absolute inset-0 flex items-center justify-center font-mono text-[10px] font-black text-ink tabular-nums">
+				{ seriesCardProgressText(s) }
+			</span>
 		</div>
+	} else {
+		<div class="progress-track h-2" title={ s.ProgressHint }>
+			<div class="progress-fill bg-leaf" style={ fmt.Sprintf("width:%d%%", s.ProgressPct) }></div>
+		</div>
+	}
+}
+
+func posterGridClass(size string) string {
+	switch size {
+	case "small":
+		return "grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3.5"
+	case "large":
+		return "grid grid-cols-[repeat(auto-fill,minmax(14.5rem,1fr))] gap-5"
+	default:
+		return "grid grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))] gap-4"
 	}
 }
 
@@ -182,6 +542,57 @@ func seriesCardProgressText(s view.SeriesCardView) string {
 		return s.ProgressLabel
 	}
 	return fmt.Sprintf("%d / %d", s.OwnedChapters, s.TotalChapters)
+}
+
+func seriesIndexURL(data view.SeriesIndexView, q, libID, status, sortCol, sortDir, viewMode string) string {
+	vals := url.Values{}
+	if q != "" {
+		vals.Set("q", q)
+	}
+	if libID != "" {
+		vals.Set("library_id", libID)
+	}
+	if status != "" {
+		vals.Set("status", status)
+	}
+	if sortCol != "" && sortCol != "title" {
+		vals.Set("sort", sortCol)
+	}
+	if sortDir != "" && (sortCol != "" && sortCol != "title" || sortDir == "desc") {
+		vals.Set("dir", sortDir)
+	}
+	if viewMode != "" && viewMode != "grid" {
+		vals.Set("view", viewMode)
+	}
+	if encoded := vals.Encode(); encoded != "" {
+		return "/?" + encoded
+	}
+	return "/"
+}
+
+func hasActiveSeriesFilter(data view.SeriesIndexView) bool {
+	return data.Query != "" || data.Status != "" || data.LibraryID != ""
+}
+
+func isActiveSortCol(active, col string) bool {
+	if active == "" {
+		return col == "title"
+	}
+	return active == col
+}
+
+func toggleSortDir(dir string) string {
+	if dir == "desc" {
+		return "asc"
+	}
+	return "desc"
+}
+
+func sortDirIcon(dir string) string {
+	if dir == "desc" {
+		return "arrow-down"
+	}
+	return "arrow-up"
 }
 
 func seriesIndexSortHeader(data view.SeriesIndexView, label, col, defaultDir, class string, rightAlign bool) view.SortHeader {
@@ -205,8 +616,8 @@ func seriesIndexSortHeader(data view.SeriesIndexView, label, col, defaultDir, cl
 		Href:       view.SortURL("/", params, col, activeCol, activeDir, defaultDir),
 		Class:      class,
 		RightAlign: rightAlign,
-		HXTarget:   "#series-results",
-		HXSwap:     "innerHTML",
+		HXTarget:   "#series-index-shell",
+		HXSwap:     "outerHTML",
 		HXPushURL:  true,
 	}
 }

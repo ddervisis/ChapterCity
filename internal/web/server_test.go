@@ -2010,9 +2010,9 @@ func assertM5ToolbarWantedAndCalendar(t *testing.T, srv *web.Server) {
 	// Series Index toolbar RSS Sync & Update All trigger toast-only HTMX enqueue.
 	assertGETContains(t, srv, "/", "Update All", "RSS Sync", "/static/icons.svg#rss")
 	rssRec := postHTMXMonitor(t, srv, "/system/tasks/run", url.Values{
-		"task":       {"RssSync"},
-		"return_to":  {"/"},
-		"toast_only": {testBoolTrue},
+		"task":           {"RssSync"},
+		testFormReturnTo: {"/"},
+		"toast_only":     {testBoolTrue},
 	})
 	if rssRec.Code != http.StatusOK || !strings.Contains(rssRec.Body.String(), "RSS Sync queued.") {
 		t.Fatalf("POST /system/tasks/run rss_sync = %d (%q)", rssRec.Code, rssRec.Body.String())

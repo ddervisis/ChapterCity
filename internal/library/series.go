@@ -56,23 +56,25 @@ type SeriesListFilter struct {
 
 // SeriesListItem summarizes one tracked Series for the Series Index poster grid and dense table.
 type SeriesListItem struct {
-	ID                uuid.UUID
-	Slug              string
-	TitleCanonical    string
-	TitleRomaji       string
-	LibraryID         uuid.UUID
-	LibraryName       string
-	MediaType         string
-	PublicationStatus string
-	Monitored         bool
-	IsAdult           bool
-	CoverKey          string
-	StartYear         *int
-	OwnedVolumes      int
-	TotalVolumes      int
-	OwnedChapters     int
-	TotalChapters     int
-	MissingMonitored  int
+	ID                 uuid.UUID
+	Slug               string
+	TitleCanonical     string
+	TitleRomaji        string
+	Synopsis           string
+	LibraryID          uuid.UUID
+	LibraryName        string
+	QualityProfileName string
+	MediaType          string
+	PublicationStatus  string
+	Monitored          bool
+	IsAdult            bool
+	CoverKey           string
+	StartYear          *int
+	OwnedVolumes       int
+	TotalVolumes       int
+	OwnedChapters      int
+	TotalChapters      int
+	MissingMonitored   int
 }
 
 // VolumeGroup pairs a canonical Volume (or nil for Unassigned Chapters) with its ordered Chapters
@@ -456,6 +458,7 @@ func (s *Service) ListSeries(ctx context.Context, filter SeriesListFilter) ([]Se
 func (s *Service) buildSeriesListQuery(ctx context.Context, filter SeriesListFilter) (*ent.SeriesQuery, bool, error) {
 	q := s.store.ReadClient().Series.Query().
 		WithLibrary().
+		WithQualityProfile().
 		WithVolumes().
 		WithMediaFiles().
 		WithChapters()
@@ -467,6 +470,8 @@ func (s *Service) buildSeriesListQuery(ctx context.Context, filter SeriesListFil
 	switch strings.ToLower(strings.TrimSpace(filter.Status)) {
 	case "monitored":
 		q = q.Where(series.MonitoredEQ(true))
+	case "unmonitored":
+		q = q.Where(series.MonitoredEQ(false))
 	case "releasing", "continuing":
 		q = q.Where(series.PublicationStatusEQ(series.PublicationStatusReleasing))
 	case "finished", "ended":
@@ -506,25 +511,31 @@ func buildSeriesListItems(rows []*ent.Series, missingOnly bool) []SeriesListItem
 		if row.Edges.Library != nil {
 			libName = row.Edges.Library.Name
 		}
+		qpName := ""
+		if row.Edges.QualityProfile != nil {
+			qpName = row.Edges.QualityProfile.Name
+		}
 
 		items = append(items, SeriesListItem{
-			ID:                row.ID,
-			Slug:              row.Slug,
-			TitleCanonical:    row.TitleCanonical,
-			TitleRomaji:       row.TitleRomaji,
-			LibraryID:         row.LibraryID,
-			LibraryName:       libName,
-			MediaType:         string(row.MediaType),
-			PublicationStatus: string(row.PublicationStatus),
-			Monitored:         row.Monitored,
-			IsAdult:           row.IsAdult,
-			CoverKey:          row.CoverKey,
-			StartYear:         row.StartYear,
-			OwnedVolumes:      ownedVols,
-			TotalVolumes:      totalVols,
-			OwnedChapters:     owned,
-			TotalChapters:     len(row.Edges.Chapters),
-			MissingMonitored:  missingMonitored,
+			ID:                 row.ID,
+			Slug:               row.Slug,
+			TitleCanonical:     row.TitleCanonical,
+			TitleRomaji:        row.TitleRomaji,
+			Synopsis:           row.SynopsisHTML,
+			LibraryID:          row.LibraryID,
+			LibraryName:        libName,
+			QualityProfileName: qpName,
+			MediaType:          string(row.MediaType),
+			PublicationStatus:  string(row.PublicationStatus),
+			Monitored:          row.Monitored,
+			IsAdult:            row.IsAdult,
+			CoverKey:           row.CoverKey,
+			StartYear:          row.StartYear,
+			OwnedVolumes:       ownedVols,
+			TotalVolumes:       totalVols,
+			OwnedChapters:      owned,
+			TotalChapters:      len(row.Edges.Chapters),
+			MissingMonitored:   missingMonitored,
 		})
 	}
 

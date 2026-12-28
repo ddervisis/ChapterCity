@@ -14,6 +14,8 @@ import (
 const (
 	sortDirAsc     = "asc"
 	sortDirDesc    = "desc"
+	sortColTitle   = "title"
+	sortColAdded   = "added"
 	colKeyChapter  = "chapter"
 	colKeySource   = "source"
 	colKeySize     = "size"
@@ -95,12 +97,19 @@ func sortSeriesCards(items []view.SeriesCardView, col, dir string) {
 			order = cmpFold(a.PublicationStatus, b.PublicationStatus)
 		case "monitored":
 			order = cmpBool(a.Monitored, b.Monitored)
-		case "chapters":
+			if order == 0 {
+				order = cmpFold(a.PublicationStatus, b.PublicationStatus)
+			}
+		case "missing":
+			order = cmp.Compare(a.MissingMonitored, b.MissingMonitored)
+		case sortColAdded:
+			order = strings.Compare(a.ID, b.ID)
+		case tableKeyChapters:
 			order = cmp.Compare(a.OwnedChapters, b.OwnedChapters)
 			if order == 0 {
 				order = cmp.Compare(a.TotalChapters, b.TotalChapters)
 			}
-		case "title":
+		case sortColTitle:
 			order = cmpFold(a.TitleCanonical, b.TitleCanonical)
 		default:
 			return 0

@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/labstack/echo/v4"
@@ -81,7 +82,13 @@ func handleSetTheme(cfg *config.Config) echo.HandlerFunc {
 
 func sanitizeReturnPath(raw string) string {
 	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" || !strings.HasPrefix(trimmed, "/") || strings.HasPrefix(trimmed, "//") {
+	if trimmed == "" || !strings.HasPrefix(trimmed, "/") {
+		return "/"
+	}
+	if len(trimmed) > 1 && (trimmed[1] == '/' || trimmed[1] == '\\') {
+		return "/"
+	}
+	if u, err := url.Parse(trimmed); err != nil || u.Scheme != "" || u.Host != "" {
 		return "/"
 	}
 

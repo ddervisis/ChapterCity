@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"net/url"
 	"path"
 	"path/filepath"
 	"slices"
@@ -31,91 +32,127 @@ func handleSeriesIndex(authSvc AuthService, libSvc LibraryService) echo.HandlerF
 		SetVaryHTMX(c)
 		ctx := c.Request().Context()
 
-		filter := library.SeriesListFilter{
-			Query:  strings.TrimSpace(c.QueryParam("q")),
-			Status: strings.TrimSpace(c.QueryParam("status")),
-			Sort:   strings.TrimSpace(c.QueryParam("sort")),
-		}
-		libParam := strings.TrimSpace(c.QueryParam("library_id"))
-		if libParam != "" {
-			if parsed, err := uuid.Parse(libParam); err == nil {
-				filter.LibraryID = &parsed
-			}
-		}
-
-		viewMode := strings.TrimSpace(c.QueryParam("view"))
-		if viewMode != "table" {
-			viewMode = "grid"
-		}
-
-		sortCol := filter.Sort
-		sortDir := sortDirAsc
-		if viewMode == "table" {
-			sortCol, sortDir = parseTableSort(c, "title", sortDirAsc, "title", "library", "format", "status", "monitored", "chapters")
-		}
-
-		items, err := libSvc.ListSeries(ctx, filter)
+		returnTo := c.Request().URL.RequestURI()
+		prefs := ReadPosterPrefs(c.Request(), returnTo)
+		data, err := buildSeriesIndexView(ctx, libSvc, c.QueryParams(), prefs)
 		if err != nil {
 			return err
-		}
-
-		libs, err := libSvc.ListLibraries(ctx)
-		if err != nil {
-			return err
-		}
-
-		cards := make([]view.SeriesCardView, 0, len(items))
-		for _, it := range items {
-			progressLabel, progressHint, pct := computeSeriesCardProgress(it)
-			yearStr := ""
-			if it.StartYear != nil {
-				yearStr = strconv.Itoa(*it.StartYear)
-			}
-			cards = append(cards, view.SeriesCardView{
-				ID:                it.ID.String(),
-				TitleCanonical:    it.TitleCanonical,
-				TitleRomaji:       it.TitleRomaji,
-				LibraryName:       it.LibraryName,
-				MediaType:         it.MediaType,
-				PublicationStatus: it.PublicationStatus,
-				Monitored:         it.Monitored,
-				IsAdult:           it.IsAdult,
-				CoverURL:          media.PublicURL(it.CoverKey),
-				StartYear:         yearStr,
-				OwnedVolumes:      it.OwnedVolumes,
-				TotalVolumes:      it.TotalVolumes,
-				OwnedChapters:     it.OwnedChapters,
-				TotalChapters:     it.TotalChapters,
-				MissingMonitored:  it.MissingMonitored,
-				ProgressPct:       pct,
-				ProgressLabel:     progressLabel,
-				ProgressHint:      progressHint,
-			})
-		}
-
-		if viewMode == "table" {
-			sortSeriesCards(cards, sortCol, sortDir)
-		}
-
-		data := view.SeriesIndexView{
-			Query:      filter.Query,
-			LibraryID:  libParam,
-			Status:     filter.Status,
-			Sort:       sortCol,
-			SortDir:    sortDir,
-			ViewMode:   viewMode,
-			Libraries:  toLibraryOptions(libs),
-			Series:     cards,
-			TotalCount: len(cards),
 		}
 
 		if IsHTMXPartial(c.Request()) {
+			if c.Request().Header.Get("HX-Target") == "series-index-shell" {
+				return Render(c, http.StatusOK, pages.SeriesIndexShell(data))
+			}
 			return Render(c, http.StatusOK, pages.SeriesResultsFragment(data))
 		}
 
 		meta := buildPageMeta(c, authSvc, libSvc, "Series", "series", "")
 		return Render(c, http.StatusOK, pages.SeriesIndexPage(meta, data))
 	}
+}
+
+func buildSeriesIndexView(ctx context.Context, libSvc LibraryService, params url.Values, prefs view.PosterPrefsView) (view.SeriesIndexView, error) {
+	filter := library.SeriesListFilter{
+		Query:  strings.TrimSpace(params.Get("q")),
+		Status: strings.TrimSpace(params.Get("status")),
+		Sort:   strings.TrimSpace(params.Get("sort")),
+	}
+	libParam := strings.TrimSpace(params.Get("library_id"))
+	if libParam != "" {
+		if parsed, err := uuid.Parse(libParam); err == nil {
+			filter.LibraryID = &parsed
+		}
+	}
+
+	viewMode := normalizeSeriesViewMode(params.Get("view"))
+	sortCol, sortDir := parseSeriesIndexSort(params)
+
+	items, err := libSvc.ListSeries(ctx, filter)
+	if err != nil {
+		return view.SeriesIndexView{}, err
+	}
+
+	libs, err := libSvc.ListLibraries(ctx)
+	if err != nil {
+		return view.SeriesIndexView{}, err
+	}
+
+	cards := make([]view.SeriesCardView, 0, len(items))
+	for _, it := range items {
+		progressLabel, progressHint, pct := computeSeriesCardProgress(it)
+		yearStr := ""
+		if it.StartYear != nil {
+			yearStr = strconv.Itoa(*it.StartYear)
+		}
+		cards = append(cards, view.SeriesCardView{
+			ID:                 it.ID.String(),
+			TitleCanonical:     it.TitleCanonical,
+			TitleRomaji:        it.TitleRomaji,
+			Synopsis:           it.Synopsis,
+			LibraryName:        it.LibraryName,
+			QualityProfileName: it.QualityProfileName,
+			MediaType:          it.MediaType,
+			PublicationStatus:  it.PublicationStatus,
+			Monitored:          it.Monitored,
+			IsAdult:            it.IsAdult,
+			CoverURL:           media.PublicURL(it.CoverKey),
+			StartYear:          yearStr,
+			OwnedVolumes:       it.OwnedVolumes,
+			TotalVolumes:       it.TotalVolumes,
+			OwnedChapters:      it.OwnedChapters,
+			TotalChapters:      it.TotalChapters,
+			MissingMonitored:   it.MissingMonitored,
+			ProgressPct:        pct,
+			ProgressLabel:      progressLabel,
+			ProgressHint:       progressHint,
+		})
+	}
+
+	sortSeriesCards(cards, sortCol, sortDir)
+
+	return view.SeriesIndexView{
+		Query:       filter.Query,
+		LibraryID:   libParam,
+		Status:      filter.Status,
+		Sort:        sortCol,
+		SortDir:     sortDir,
+		ViewMode:    viewMode,
+		Libraries:   toLibraryOptions(libs),
+		Series:      cards,
+		TotalCount:  len(cards),
+		PosterPrefs: prefs,
+	}, nil
+}
+
+func normalizeSeriesViewMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "table":
+		return "table"
+	case "overview":
+		return "overview"
+	default:
+		return "grid"
+	}
+}
+
+func parseSeriesIndexSort(params url.Values) (col, dir string) {
+	col = strings.ToLower(strings.TrimSpace(params.Get("sort")))
+	switch col {
+	case sortColTitle, "library", "format", "status", "monitored", "missing", sortColAdded, tableKeyChapters:
+	default:
+		col = sortColTitle
+	}
+
+	dir = strings.ToLower(strings.TrimSpace(params.Get("dir")))
+	if dir != sortDirAsc && dir != sortDirDesc {
+		switch col {
+		case "missing", sortColAdded, "monitored", tableKeyChapters:
+			dir = sortDirDesc
+		default:
+			dir = sortDirAsc
+		}
+	}
+	return col, dir
 }
 
 func computeSeriesCardProgress(it library.SeriesListItem) (label, hint string, pct int) {

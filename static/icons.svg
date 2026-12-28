@@ -227,4 +227,13 @@
     <path d="m3.5 12 1.5 1.5L7 11" />
     <path d="m3.5 18 1.5 1.5L7 17" />
   </symbol>
+
+  <symbol id="sort" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m7 9 5-5 5 5" />
+    <path d="m7 15 5 5 5-5" />
+  </symbol>
+
+  <symbol id="filter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3 5h18l-7 8v5l-4 2v-7L3 5Z" />
+  </symbol>
 </svg>
