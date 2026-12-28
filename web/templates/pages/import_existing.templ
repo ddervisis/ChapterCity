@@ -196,7 +196,7 @@ templ ImportBatchShell(data view.ImportExistingPageView) {
 							</thead>
 							<tbody class="divide-y divide-line [&>tr:last-child>td:first-child]:rounded-bl-[20px] [&>tr:last-child>td:last-child]:rounded-br-[20px]">
 								for _, folder := range data.UnmappedFolders {
-									<tr id={ fmt.Sprintf("import-row-%d", folder.Index) } class="bg-paper hover:bg-paper-soft/60">
+									<tr id={ fmt.Sprintf("import-row-%d", folder.Index) } class="[&>td]:bg-paper hover:[&>td]:bg-paper-soft/60">
 										<td class="w-10 px-3 py-2.5 text-center align-middle">
 											<input type="hidden" form="import-batch-form" name="row_index" value={ fmt.Sprintf("%d", folder.Index) }/>
 											<input type="hidden" form="import-batch-form" name={ fmt.Sprintf("folder_%d_name", folder.Index) } value={ folder.FolderName }/>

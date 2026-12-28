@@ -218,7 +218,9 @@ templ MediaManagementPage(meta view.PageMeta, data view.MediaManagementView) {
 								for _, lib := range data.Libraries {
 									<tr>
 										<td class="px-3.5 py-2.5 font-display font-black text-ink">{ lib.Name }</td>
-										<td class="px-3 py-2.5 font-mono text-[11px] font-semibold break-all text-ink-soft">{ lib.RootPath }</td>
+										<td class="px-3 py-2.5 font-mono text-[11px] font-semibold break-all">
+											<a href={ templ.SafeURL("/add/import?library_id=" + lib.ID) } class="text-[var(--color-accent)] no-underline hover:underline" title={ "Open Library Import for " + lib.Name }>{ lib.RootPath }</a>
+										</td>
 										<td class="px-3 py-2.5 font-display font-black tabular-nums text-ink">{ fmt.Sprintf("%d", lib.SeriesCount) }</td>
 										<td class="px-3 py-2.5">
 											<div class="flex flex-wrap gap-1">
