@@ -3,12 +3,15 @@ package app
 import (
 	"context"
 	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/google/uuid"
 
 	"github.com/ddervisis/ChapterCity/internal/acquisition"
 	"github.com/ddervisis/ChapterCity/internal/auth"
 	"github.com/ddervisis/ChapterCity/internal/db"
+	"github.com/ddervisis/ChapterCity/internal/domain"
 	"github.com/ddervisis/ChapterCity/internal/ent"
 	"github.com/ddervisis/ChapterCity/internal/ent/command"
 	"github.com/ddervisis/ChapterCity/internal/jobs"
@@ -57,6 +60,7 @@ func registerCommandHandlers(q *jobs.Queue, store *db.Store, authSvc *auth.Servi
 
 	q.Register(command.NameRefreshSeries, buildRefreshHandler(libSvc))
 	q.Register(command.NameDiskScan, buildDiskScanHandler(libSvc))
+	q.Register(command.NameLibraryImport, buildLibraryImportHandler(libSvc))
 	q.Register(command.NameSeriesSearch, buildAutoSearchHandler(acqSvc))
 	q.Register(command.NameVolumeSearch, buildAutoSearchHandler(acqSvc))
 	q.Register(command.NameChapterSearch, buildAutoSearchHandler(acqSvc))
@@ -126,6 +130,104 @@ func buildDiskScanHandler(libSvc *library.Service) jobs.Handler {
 		}
 		return fmt.Sprintf("Scanned %d series (%d file(s) indexed).", len(items), files), nil
 	}
+}
+
+func buildLibraryImportHandler(libSvc *library.Service) jobs.Handler {
+	return func(ctx context.Context, cmd *ent.Command) (string, error) {
+		libID, ok := parseCommandUUID(cmd.BodyJSON, "library_id")
+		if !ok {
+			return "", fmt.Errorf("%w: library_id required for LibraryImport command", domain.ErrInvalidInput)
+		}
+		folderName := parseCommandString(cmd.BodyJSON, "folder_name")
+		if folderName == "" {
+			return "", fmt.Errorf("%w: folder_name required for LibraryImport command", domain.ErrInvalidInput)
+		}
+
+		qpID, _ := parseCommandUUID(cmd.BodyJSON, "quality_profile_id")
+		var rpID *uuid.UUID
+		if parsedRP, rpOk := parseCommandUUID(cmd.BodyJSON, "release_profile_id"); rpOk {
+			rpID = &parsedRP
+		}
+
+		created, scanRes, err := libSvc.ImportExistingFolder(ctx, library.ImportExistingInput{
+			FolderName: folderName,
+			AddSeriesInput: library.AddSeriesInput{
+				LibraryID:        libID,
+				AniListID:        parseCommandIntPtr(cmd.BodyJSON, "anilist_id"),
+				MangaDexID:       parseCommandString(cmd.BodyJSON, "mangadex_id"),
+				MangaUpdatesID:   parseCommandInt64Ptr(cmd.BodyJSON, "mangaupdates_id"),
+				TitleHint:        parseCommandString(cmd.BodyJSON, "title_hint"),
+				QualityProfileID: qpID,
+				ReleaseProfileID: rpID,
+				MonitoringMode:   domain.ParseMonitoringMode(parseCommandString(cmd.BodyJSON, "monitoring_mode")),
+			},
+		})
+		if err != nil {
+			return "", err
+		}
+
+		matched, unmatched := 0, 0
+		if scanRes != nil {
+			matched = scanRes.ChaptersMatched
+			unmatched = scanRes.UnmatchedFiles
+		}
+		if unmatched > 0 {
+			return fmt.Sprintf("Imported %q (%d chapter(s) matched, %d unmatched).", created.TitleCanonical, matched, unmatched), nil
+		}
+		return fmt.Sprintf("Imported %q (%d chapter(s) matched).", created.TitleCanonical, matched), nil
+	}
+}
+
+func parseCommandString(body map[string]any, key string) string {
+	if body == nil {
+		return ""
+	}
+	s, _ := body[key].(string)
+	return strings.TrimSpace(s)
+}
+
+func parseCommandIntPtr(body map[string]any, key string) *int {
+	if body == nil {
+		return nil
+	}
+	switch v := body[key].(type) {
+	case float64:
+		if int(v) > 0 {
+			n := int(v)
+			return &n
+		}
+	case int:
+		if v > 0 {
+			return &v
+		}
+	case string:
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n > 0 {
+			return &n
+		}
+	}
+	return nil
+}
+
+func parseCommandInt64Ptr(body map[string]any, key string) *int64 {
+	if body == nil {
+		return nil
+	}
+	switch v := body[key].(type) {
+	case float64:
+		if int64(v) > 0 {
+			n := int64(v)
+			return &n
+		}
+	case int64:
+		if v > 0 {
+			return &v
+		}
+	case string:
+		if n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil && n > 0 {
+			return &n
+		}
+	}
+	return nil
 }
 
 func buildAutoSearchHandler(acqSvc *acquisition.Service) jobs.Handler {

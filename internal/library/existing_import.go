@@ -35,6 +35,50 @@ type ImportExistingInput struct {
 	FolderName string
 }
 
+// CountUnmappedFolders counts subdirectories in Library.root_path not yet tracked in SQLite
+// without performing external metadata lookups (used by the Library Import Root Folders table).
+func (s *Service) CountUnmappedFolders(ctx context.Context, libraryID uuid.UUID) (int, error) {
+	lib, err := s.store.ReadClient().Library.Get(ctx, libraryID)
+	if err != nil {
+		return 0, mapNotFound("library", err)
+	}
+
+	existingSeries, err := s.store.ReadClient().Series.Query().
+		Where(series.LibraryIDEQ(libraryID)).
+		Select(series.FieldFolderName).
+		All(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("load tracked folders for library: %w", err)
+	}
+	mapped := make(map[string]struct{}, len(existingSeries))
+	for _, row := range existingSeries {
+		mapped[strings.ToLower(row.FolderName)] = struct{}{}
+	}
+
+	libRoot, err := os.OpenRoot(lib.RootPath)
+	if err != nil {
+		return 0, fmt.Errorf("open library root %q: %w", lib.RootPath, err)
+	}
+	defer func() { _ = libRoot.Close() }()
+
+	entries, err := fs.ReadDir(libRoot.FS(), ".")
+	if err != nil {
+		return 0, fmt.Errorf("read library root %q: %w", lib.RootPath, err)
+	}
+
+	count := 0
+	for _, entry := range entries {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		if _, exists := mapped[strings.ToLower(entry.Name())]; exists {
+			continue
+		}
+		count++
+	}
+	return count, nil
+}
+
 // ScanUnmappedFolders lists subdirectories in Library.root_path that are not yet tracked in SQLite,
 // counts their comic archives via os.Root, and fetches top metadata suggestions per folder.
 func (s *Service) ScanUnmappedFolders(ctx context.Context, libraryID uuid.UUID) ([]UnmappedFolder, error) {

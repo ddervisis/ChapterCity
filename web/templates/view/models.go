@@ -282,7 +282,17 @@ type NamingPreviewView struct {
 	VolumeExample  string
 }
 
-// UnmappedFolderView displays one unmapped disk folder in the Import Existing Library wizard.
+// ImportRootFolderRowView displays one Root Folder on the Library Import landing table.
+type ImportRootFolderRowView struct {
+	ID            string
+	Name          string
+	RootPath      string
+	FreeSpace     string
+	UnmappedCount int
+	Accessible    bool
+}
+
+// UnmappedFolderView displays one unmapped disk folder row in the Servarr batch Library Import table.
 type UnmappedFolderView struct {
 	Index            int
 	FolderName       string
@@ -290,28 +300,49 @@ type UnmappedFolderView struct {
 	ComicInfoSeries  string
 	ArchiveCount     int
 	SampleFiles      []string
+	Selected         bool
+	MonitoringMode   string
+	QualityProfileID string
+	ReleaseProfileID string
+	SelectedMatch    *SearchResultView
 	SuggestedMatches []SearchResultView
 }
 
-// ImportFolderCandidatesView holds candidate matches for one unmapped folder (used for SSR & HTMX custom search).
+// ImportFolderCandidatesView holds candidate matches for one unmapped folder's inline Series Match picker.
 type ImportFolderCandidatesView struct {
 	Index           int
 	LibraryID       string
 	FolderName      string
 	SearchQuery     string
+	SelectedMatch   *SearchResultView
 	Matches         []SearchResultView
 	QualityProfiles []SelectOption
 	ReleaseProfiles []SelectOption
 }
 
-// ImportExistingPageView backs Add New -> Import Existing Library (/add/import).
+// ImportRowCheckOOB updates a single row checkbox via HTMX OOB during Select All/None or match selection.
+type ImportRowCheckOOB struct {
+	Index      int
+	FolderName string
+	Checked    bool
+	Disabled   bool
+}
+
+// ImportExistingPageView backs Series -> Library Import (/add/import).
 type ImportExistingPageView struct {
-	SelectedLibraryID string
-	Libraries         []SelectOption
-	QualityProfiles   []SelectOption
-	ReleaseProfiles   []SelectOption
-	UnmappedFolders   []UnmappedFolderView
-	ScanError         string
+	SelectedLibraryID   string
+	SelectedLibraryName string
+	SelectedLibraryPath string
+	DefaultQualityID    string
+	DefaultReleaseID    string
+	DefaultMonitor      string
+	SelectedCount       int
+	RootFolders         []ImportRootFolderRowView
+	Libraries           []SelectOption
+	QualityProfiles     []SelectOption
+	ReleaseProfiles     []SelectOption
+	UnmappedFolders     []UnmappedFolderView
+	ScanError           string
 }
 
 // ChapterSwapOOB bundles out-of-band counter and toast updates for HTMX chapter/volume swaps.

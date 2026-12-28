@@ -139,13 +139,13 @@ func assertWantedServarrToolbarAndUnmonitor(t *testing.T, srv *web.Server, serie
 		`Total records:`,
 	)
 
-	selRec := postHTMXForm(t, srv, "/wanted/selection", url.Values{testFormTab: {"missing"}, "chapter_targets": {seriesID + ":" + chID}})
+	selRec := postHTMXForm(t, srv, "/wanted/selection", url.Values{testFormTab: {testValMissing}, "chapter_targets": {seriesID + ":" + chID}})
 	selBody := selRec.Body.String()
 	if selRec.Code != http.StatusOK || !strings.Contains(selBody, "Search (1)") || !strings.Contains(selBody, "Unmonitor (1)") || strings.Contains(selBody, "hx-trigger=") {
 		t.Fatalf("POST /wanted/selection = %d, unexpected body", selRec.Code)
 	}
 
-	unmonRec := postHTMXForm(t, srv, "/wanted/unmonitor", url.Values{testFormTab: {"missing"}, "chapter_targets": {seriesID + ":" + chID}})
+	unmonRec := postHTMXForm(t, srv, "/wanted/unmonitor", url.Values{testFormTab: {testValMissing}, "chapter_targets": {seriesID + ":" + chID}})
 	if unmonRec.Code != http.StatusOK || !strings.Contains(unmonRec.Body.String(), "Unmonitored 1 chapter(s).") {
 		t.Fatalf("POST /wanted/unmonitor = %d, unexpected body", unmonRec.Code)
 	}

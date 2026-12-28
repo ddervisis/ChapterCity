@@ -36,6 +36,7 @@ func (Command) Fields() []ent.Field {
 				"CheckHealth",
 				"Housekeeping",
 				"SyncDefinitions",
+				"LibraryImport",
 			),
 		field.Enum("lane").
 			Values("metadata", "indexer", "library"),

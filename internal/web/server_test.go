@@ -395,7 +395,7 @@ func TestHTMXPartialAndErrorContract(t *testing.T) {
 	if errRec.Code != http.StatusNotFound {
 		t.Fatalf("HTMX 404 status = %d, want 404", errRec.Code)
 	}
-	if errRec.Header().Get("HX-Reswap") != "none" {
+	if errRec.Header().Get("HX-Reswap") != testValNone {
 		t.Fatalf("HX-Reswap = %q, want none", errRec.Header().Get("HX-Reswap"))
 	}
 	if !strings.Contains(errRec.Header().Get("Vary"), "HX-Request") {
@@ -654,7 +654,7 @@ func TestM1LibraryProfilesAddSeriesAndDetailFlow(t *testing.T) {
 	addRec := postSameOriginForm(t, srv, "/add", url.Values{
 		"anilist_id":         {"100001"},
 		"mangadex_id":        {testSampleMDID},
-		"library_id":         {libs[0].Entity.ID.String()},
+		testFieldLibraryID:   {libs[0].Entity.ID.String()},
 		"quality_profile_id": {qps[0].ID.String()},
 		"monitoring_mode":    {"all"},
 	})
@@ -985,11 +985,10 @@ func TestM2MediaManagementImportExistingAndRescanFlow(t *testing.T) {
 		t.Fatalf("CreateLibrary: %v", err)
 	}
 
-	assertGETContains(t, srv, "/add/import?library_id="+lib.ID.String(), "Starlight Almanac", "1 comic archive(s) detected", "ComicInfo: Starlight Almanac")
-	assertGETContains(t, srv, "/add/import/search?library_id="+lib.ID.String()+"&folder_name=Starlight+Almanac&index=0&q=Starlight", "import-candidates-0", "release_profile_id")
+	assertBatchLibraryImportEndpoints(t, srv, lib.ID.String(), qps[0].ID.String())
 
 	impRec := postSameOriginForm(t, srv, "/add/import", url.Values{
-		"library_id":         {lib.ID.String()},
+		testFieldLibraryID:   {lib.ID.String()},
 		"folder_name":        {"Starlight Almanac"},
 		"anilist_id":         {"100001"},
 		"mangadex_id":        {testSampleMDID},
@@ -1064,6 +1063,57 @@ func assertFlashCookieAndHTMXRefresh(t *testing.T, srv *web.Server, impRec *http
 	}
 
 	return seriesPath
+}
+
+func assertBatchLibraryImportEndpoints(t *testing.T, srv *web.Server, libID, qpID string) {
+	t.Helper()
+
+	assertGETContains(t, srv, "/add/import?picker=1", "Import series you already have", "Root Folders", "Unmapped Folders")
+	assertGETContains(t, srv, "/add/import?library_id="+libID, "Starlight Almanac", "1 comic archive(s) detected", "ComicInfo: Starlight Almanac", "Import 1 Series")
+	assertGETContains(t, srv, "/add/import/search?library_id="+libID+"&folder_name=Starlight+Almanac&index=0&q=Starlight", "import-candidates-0", testSeriesStarlight)
+
+	selRec := postHTMXForm(t, srv, "/add/import/selection", url.Values{
+		"row_index":           {"0"},
+		"folder_0_name":       {testSeriesStarlight},
+		"folder_0_anilist_id": {"100001"},
+		"select_mode":         {testValNone},
+	})
+	if selRec.Code != http.StatusOK || !strings.Contains(selRec.Body.String(), "Import 0 Series") {
+		t.Fatalf("POST /add/import/selection none = %d (%q)", selRec.Code, selRec.Body.String())
+	}
+
+	defRec := postHTMXForm(t, srv, "/add/import/apply-defaults", url.Values{
+		"row_index":    {"0"},
+		"apply_field":  {"monitor"},
+		"bulk_monitor": {testValMissing},
+	})
+	if defRec.Code != http.StatusOK || !strings.Contains(defRec.Body.String(), `id="import-monitor-0"`) {
+		t.Fatalf("POST /add/import/apply-defaults = %d", defRec.Code)
+	}
+
+	matchRec := postHTMXForm(t, srv, "/add/import/select-match", url.Values{
+		"index":            {"0"},
+		testFieldLibraryID: {libID},
+		"folder_name":      {testSeriesStarlight},
+		"anilist_id":       {"100001"},
+		"title_canonical":  {testSeriesStarlight},
+	})
+	if matchRec.Code != http.StatusOK || !strings.Contains(matchRec.Body.String(), "Import 1 Series") || !strings.Contains(matchRec.Body.String(), `id="import-check-0"`) {
+		t.Fatalf("POST /add/import/select-match = %d", matchRec.Code)
+	}
+
+	batchRec := postHTMXForm(t, srv, "/add/import/batch", url.Values{
+		testFieldLibraryID:            {libID},
+		"selected":                    {"0"},
+		"folder_0_name":               {testSeriesStarlight},
+		"folder_0_anilist_id":         {"100001"},
+		"folder_0_title_hint":         {testSeriesStarlight},
+		"folder_0_quality_profile_id": {qpID},
+		"folder_0_monitoring_mode":    {testValNone},
+	})
+	if batchRec.Code != http.StatusOK || !strings.Contains(batchRec.Body.String(), "Queued import of 1 series") || !strings.Contains(batchRec.Body.String(), `id="import-row-0" hx-swap-oob="delete"`) {
+		t.Fatalf("POST /add/import/batch = %d (%q)", batchRec.Code, batchRec.Body.String())
+	}
 }
 
 func assertManageFilesManualMapping(t *testing.T, srv *web.Server, libSvc *library.Service, libRoot *os.Root, seriesPath string) {
@@ -1226,7 +1276,7 @@ func assertHTMXMonitorSwaps(t *testing.T, srv *web.Server, libSvc *library.Servi
 	}
 
 	// HTMX bulk monitoring preset swaps #series-tab-panel + OOB toast & badge.
-	bulkForm := url.Values{"preset": {"none"}, testFormTab: {testTableKeyChapters}}
+	bulkForm := url.Values{"preset": {testValNone}, testFormTab: {testTableKeyChapters}}
 	hxBulkRec := postHTMXMonitor(t, srv, seriesPath+"/monitoring", bulkForm)
 	if hxBulkRec.Code != http.StatusOK || !strings.Contains(hxBulkRec.Body.String(), "Monitoring updated (0 chapter(s) monitored).") {
 		t.Fatalf("HTMX bulk monitor = %d, unexpected body", hxBulkRec.Code)
@@ -1242,6 +1292,9 @@ const (
 	testFormAction       = "action"
 	testFormName         = "name"
 	testFormTab          = "tab"
+	testFieldLibraryID   = "library_id"
+	testValNone          = "none"
+	testValMissing       = "missing"
 	testBoolTrue         = "true"
 )
 
