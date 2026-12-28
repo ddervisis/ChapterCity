@@ -38,7 +38,7 @@ func TestSeriesAutoSearchPreservesOpenDetailsAndLivePollingEndpoints(t *testing.
 	}
 	assertTargetedChapterOOB(t, pollRec.Body.String(), chID, false)
 
-	assertLivePollingEndpoints(t, srv)
+	assertLivePollingEndpoints(t, srv, seriesID, chID)
 }
 
 func seedLivePollingSeries(t *testing.T, libSvc *library.Service) (seriesID, chapterID string) {
@@ -95,7 +95,7 @@ func assertTargetedChapterOOB(t *testing.T, body, chID string, expectToast bool)
 	}
 }
 
-func assertLivePollingEndpoints(t *testing.T, srv *web.Server) {
+func assertLivePollingEndpoints(t *testing.T, srv *web.Server, seriesID, chID string) {
 	t.Helper()
 
 	assertGETContains(t, srv, "/", `id="nav-badges-poller"`, `hx-get="/partials/nav-badges"`, `hx-trigger="every 10s"`)
@@ -115,5 +115,31 @@ func assertLivePollingEndpoints(t *testing.T, srv *web.Server) {
 	resumeBody := resumeRec.Body.String()
 	if resumeRec.Code != http.StatusOK || !strings.Contains(resumeBody, `hx-trigger="every 5s"`) || !strings.Contains(resumeBody, "disabled") {
 		t.Fatalf("POST /activity/queue/selection (resumed) = %d, unexpected body", resumeRec.Code)
+	}
+
+	assertWantedServarrToolbarAndUnmonitor(t, srv, seriesID, chID)
+}
+
+func assertWantedServarrToolbarAndUnmonitor(t *testing.T, srv *web.Server, seriesID, chID string) {
+	t.Helper()
+
+	assertGETContains(t, srv, "/wanted/missing",
+		`id="wanted-shell"`,
+		`id="wanted-panel"`,
+		`id="table-options-wanted"`,
+		`name="wanted-toolbar-menu"`,
+		`Unmonitor Selected`,
+		`Total records:`,
+	)
+
+	selRec := postHTMXForm(t, srv, "/wanted/selection", url.Values{testFormTab: {"missing"}, "chapter_targets": {seriesID + ":" + chID}})
+	selBody := selRec.Body.String()
+	if selRec.Code != http.StatusOK || !strings.Contains(selBody, "Search (1)") || !strings.Contains(selBody, "Unmonitor (1)") || strings.Contains(selBody, "hx-trigger=") {
+		t.Fatalf("POST /wanted/selection = %d, unexpected body", selRec.Code)
+	}
+
+	unmonRec := postHTMXForm(t, srv, "/wanted/unmonitor", url.Values{testFormTab: {"missing"}, "chapter_targets": {seriesID + ":" + chID}})
+	if unmonRec.Code != http.StatusOK || !strings.Contains(unmonRec.Body.String(), "Unmonitored 1 chapter(s).") {
+		t.Fatalf("POST /wanted/unmonitor = %d, unexpected body", unmonRec.Code)
 	}
 }

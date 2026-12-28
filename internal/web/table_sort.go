@@ -26,12 +26,14 @@ const (
 	colKeyGroup    = "group"
 	colKeySeries   = "series"
 	colKeyRelease  = "release"
+	colKeyReleased = "released"
+	colKeyLibrary  = "library"
 	colKeyScore    = "score"
 )
 
 // parseChapterTableSort parses the Chapter table's allowed sort columns with default chapter asc.
 func parseChapterTableSort(c echo.Context) (col, dir string) {
-	return parseTableSort(c, colKeyChapter, sortDirAsc, colKeyChapter, colKeySource, "released", "pages", colKeySize, colKeyLanguage, colKeyGroup, colKeyScore, jsonKeyStatus)
+	return parseTableSort(c, colKeyChapter, sortDirAsc, colKeyChapter, colKeySource, colKeyReleased, "pages", colKeySize, colKeyLanguage, colKeyGroup, colKeyScore, jsonKeyStatus)
 }
 
 // parseTableSort extracts and validates ?sort=<col>&dir=<asc|desc> against an allowlist,
@@ -90,7 +92,7 @@ func sortSeriesCards(items []view.SeriesCardView, col, dir string) {
 	slices.SortStableFunc(items, func(a, b view.SeriesCardView) int {
 		var order int
 		switch col {
-		case "library":
+		case colKeyLibrary:
 			order = cmpFold(a.LibraryName, b.LibraryName)
 		case "format":
 			order = cmpFold(a.MediaType, b.MediaType)
@@ -130,7 +132,7 @@ func sortVolumeGroupChapters(groups []view.VolumeGroupView, col, dir string) {
 			switch col {
 			case colKeySource:
 				order = cmpFold(a.Source, b.Source)
-			case "released":
+			case colKeyReleased:
 				order = cmp.Compare(a.ReleasedAt, b.ReleasedAt)
 			case "pages":
 				order = cmp.Compare(a.PageCount, b.PageCount)

@@ -88,6 +88,7 @@ type LibraryService interface {
 	ApplySeriesMonitoring(ctx context.Context, seriesID uuid.UUID, preset domain.BulkMonitorPreset) (int, error)
 	ToggleVolumeMonitored(ctx context.Context, volumeID uuid.UUID) (bool, error)
 	ToggleChapterMonitored(ctx context.Context, chapterID uuid.UUID) (bool, error)
+	UnmonitorChapters(ctx context.Context, chapterIDs []uuid.UUID) (int, error)
 	SetDisplayTitle(ctx context.Context, seriesID uuid.UUID, title string) error
 	DeleteSeries(ctx context.Context, seriesID uuid.UUID, deleteFiles bool) error
 	RescanSeriesDisk(ctx context.Context, seriesID uuid.UUID) (*library.ScanResult, error)
@@ -99,8 +100,8 @@ type LibraryService interface {
 	ImportExistingFolder(ctx context.Context, in library.ImportExistingInput) (*ent.Series, *library.ScanResult, error)
 	CountMissingMonitored(ctx context.Context) (int, error)
 	CountActiveDownloads(ctx context.Context) (int, error)
-	ListWantedMissing(ctx context.Context, page, pageSize int, includeUnmonitoredSeries bool, sortCol, sortDir string) ([]library.WantedChapterItem, int, error)
-	ListWantedCutoffUnmet(ctx context.Context, page, pageSize int, includeUnmonitoredSeries bool, sortCol, sortDir string) ([]library.WantedChapterItem, int, error)
+	ListWantedMissing(ctx context.Context, page, pageSize int, includeUnmonitoredSeries bool, libraryID *uuid.UUID, sortCol, sortDir string) ([]library.WantedChapterItem, int, error)
+	ListWantedCutoffUnmet(ctx context.Context, page, pageSize int, includeUnmonitoredSeries bool, libraryID *uuid.UUID, sortCol, sortDir string) ([]library.WantedChapterItem, int, error)
 	ListCalendarEntries(ctx context.Context, from, to time.Time) ([]library.CalendarEntry, error)
 	GetMediaFileForOPDS(ctx context.Context, fileID uuid.UUID) (*library.OPDSFileInfo, error)
 }

@@ -817,12 +817,16 @@ type WantedRowView struct {
 type WantedPageView struct {
 	Tab                string // "missing" | "cutoff"
 	Filter             string // "monitored" | "all"
+	LibraryID          string
+	Libraries          []SelectOption
 	SortCol            string
 	SortDir            string
 	Page               int
 	TotalPages         int
 	TotalCount         int
+	PageSize           int
 	HasActiveDownloads bool
+	TablePrefs         TablePrefsView
 	Items              []WantedRowView
 }
 

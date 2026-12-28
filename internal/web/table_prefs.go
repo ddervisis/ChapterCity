@@ -16,10 +16,12 @@ import (
 const (
 	tableKeyChapters      = "chapters"
 	tableKeyQueue         = "queue"
+	tableKeyWanted        = "wanted"
 	tableCookiePrefix     = "chaptercity_table_"
 	tableCookieMaxAge     = 365 * 24 * 60 * 60
 	chaptersTableDialogID = "table-options-chapters"
 	queueTableDialogID    = "table-options-queue"
+	wantedTableDialogID   = "table-options-wanted"
 	defaultQueuePageSize  = 20
 )
 
@@ -33,7 +35,7 @@ var tableDefinitions = map[string][]tableColumnDef{
 	tableKeyChapters: {
 		{key: colKeyChapter, label: "Chapter", defaultVisible: true},
 		{key: colKeySource, label: "Source", defaultVisible: true},
-		{key: "released", label: "Release Date", defaultVisible: true},
+		{key: colKeyReleased, label: "Release Date", defaultVisible: true},
 		{key: "pages", label: "Pages", defaultVisible: false},
 		{key: colKeySize, label: "File Size", defaultVisible: false},
 		{key: colKeyLanguage, label: "Language", defaultVisible: false},
@@ -51,15 +53,25 @@ var tableDefinitions = map[string][]tableColumnDef{
 		{key: colKeySize, label: "Size", defaultVisible: false},
 		{key: "progress", label: "Progress", defaultVisible: true},
 	},
+	tableKeyWanted: {
+		{key: colKeySeries, label: "Series", defaultVisible: true},
+		{key: colKeyLibrary, label: "Root Folder", defaultVisible: false},
+		{key: colKeyChapter, label: "Chapter", defaultVisible: true},
+		{key: sortColTitle, label: "Chapter Title", defaultVisible: false},
+		{key: colKeyReleased, label: "Release Date", defaultVisible: true},
+		{key: jsonKeyStatus, label: "Status / Cutoff", defaultVisible: true},
+	},
 }
 
 var tablePageSizeOptions = map[string][]int{
-	tableKeyQueue: {20, 50, 100},
+	tableKeyQueue:  {20, 50, 100},
+	tableKeyWanted: {20, 50, 100},
 }
 
 var tablePinnedFirstLabels = map[string]string{
 	tableKeyChapters: "Monitored",
 	tableKeyQueue:    "Status",
+	tableKeyWanted:   "Select",
 }
 
 // ReadTablePrefs parses and normalizes a per-table column preference cookie against defaults.

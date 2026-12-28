@@ -251,6 +251,8 @@ func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibrarySer
 
 	g.GET("/wanted/missing", handleWantedGet(authSvc, libSvc, "missing"))
 	g.GET("/wanted/cutoff", handleWantedGet(authSvc, libSvc, "cutoff"))
+	g.POST("/wanted/selection", handleWantedSelection(libSvc))
+	g.POST("/wanted/unmonitor", handleWantedUnmonitorPost(libSvc))
 	g.POST("/wanted/search", handleWantedSearchPost(libSvc, tasks))
 
 	g.GET("/activity/queue", handleActivityQueueGet(authSvc, libSvc, acq))

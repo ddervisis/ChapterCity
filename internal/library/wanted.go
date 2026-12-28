@@ -23,6 +23,7 @@ type WantedChapterItem struct {
 	SeriesID        uuid.UUID
 	SeriesTitle     string
 	SeriesMonitored bool
+	LibraryID       uuid.UUID
 	LibraryName     string
 	VolumeDisplay   string
 	NumberNumeric   float64
@@ -37,7 +38,7 @@ type WantedChapterItem struct {
 
 // ListWantedMissing returns monitored chapters lacking a MediaFile, sorted globally before pagination.
 // By default (includeUnmonitoredSeries == false), only monitored series are included (Sonarr master switch).
-func (s *Service) ListWantedMissing(ctx context.Context, page, pageSize int, includeUnmonitoredSeries bool, sortCol, sortDir string) ([]WantedChapterItem, int, error) {
+func (s *Service) ListWantedMissing(ctx context.Context, page, pageSize int, includeUnmonitoredSeries bool, libraryID *uuid.UUID, sortCol, sortDir string) ([]WantedChapterItem, int, error) {
 	if page < 1 {
 		page = 1
 	}
@@ -52,6 +53,9 @@ func (s *Service) ListWantedMissing(ctx context.Context, page, pageSize int, inc
 		)
 	if !includeUnmonitoredSeries {
 		q = q.Where(chapter.HasSeriesWith(series.MonitoredEQ(true)))
+	}
+	if libraryID != nil && *libraryID != uuid.Nil {
+		q = q.Where(chapter.HasSeriesWith(series.LibraryIDEQ(*libraryID)))
 	}
 
 	rows, err := q.
@@ -73,7 +77,7 @@ func (s *Service) ListWantedMissing(ctx context.Context, page, pageSize int, inc
 }
 
 // ListWantedCutoffUnmet returns monitored owned chapters below their QualityProfile cutoff, sorted globally before pagination.
-func (s *Service) ListWantedCutoffUnmet(ctx context.Context, page, pageSize int, includeUnmonitoredSeries bool, sortCol, sortDir string) ([]WantedChapterItem, int, error) {
+func (s *Service) ListWantedCutoffUnmet(ctx context.Context, page, pageSize int, includeUnmonitoredSeries bool, libraryID *uuid.UUID, sortCol, sortDir string) ([]WantedChapterItem, int, error) {
 	if page < 1 {
 		page = 1
 	}
@@ -88,6 +92,9 @@ func (s *Service) ListWantedCutoffUnmet(ctx context.Context, page, pageSize int,
 		)
 	if !includeUnmonitoredSeries {
 		q = q.Where(chapter.HasSeriesWith(series.MonitoredEQ(true)))
+	}
+	if libraryID != nil && *libraryID != uuid.Nil {
+		q = q.Where(chapter.HasSeriesWith(series.LibraryIDEQ(*libraryID)))
 	}
 
 	rows, err := q.
@@ -127,14 +134,33 @@ func (s *Service) ListWantedCutoffUnmet(ctx context.Context, page, pageSize int,
 	return sortAndPaginateWanted(all, page, pageSize, sortCol, sortDir), len(all), nil
 }
 
+// UnmonitorChapters marks the specified chapter IDs as unmonitored in a single update.
+func (s *Service) UnmonitorChapters(ctx context.Context, chapterIDs []uuid.UUID) (int, error) {
+	if len(chapterIDs) == 0 {
+		return 0, nil
+	}
+	n, err := s.store.WriteClient().Chapter.Update().
+		Where(chapter.IDIn(chapterIDs...)).
+		SetMonitored(false).
+		Save(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("unmonitor chapters: %w", err)
+	}
+	return n, nil
+}
+
 func sortAndPaginateWanted(all []WantedChapterItem, page, pageSize int, sortCol, sortDir string) []WantedChapterItem {
 	slices.SortStableFunc(all, func(a, b WantedChapterItem) int {
 		var order int
 		switch sortCol {
 		case "series":
 			order = cmp.Compare(strings.ToLower(a.SeriesTitle), strings.ToLower(b.SeriesTitle))
+		case "library":
+			order = cmp.Compare(strings.ToLower(a.LibraryName), strings.ToLower(b.LibraryName))
 		case "chapter":
 			order = cmp.Compare(a.NumberNumeric, b.NumberNumeric)
+		case "title":
+			order = cmp.Compare(strings.ToLower(a.ChapterTitle), strings.ToLower(b.ChapterTitle))
 		case "quality":
 			order = cmp.Compare(strings.ToLower(a.CurrentQuality), strings.ToLower(b.CurrentQuality))
 		default: // "released"
@@ -210,6 +236,7 @@ func mapWantedItem(ch *ent.Chapter, activeMap map[uuid.UUID]string) WantedChapte
 	if ch.Edges.Series != nil {
 		item.SeriesTitle = ch.Edges.Series.TitleCanonical
 		item.SeriesMonitored = ch.Edges.Series.Monitored
+		item.LibraryID = ch.Edges.Series.LibraryID
 		if ch.Edges.Series.Edges.Library != nil {
 			item.LibraryName = ch.Edges.Series.Edges.Library.Name
 		}

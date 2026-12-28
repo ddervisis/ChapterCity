@@ -763,9 +763,9 @@ func registerAPIWantedOp(api huma.API, libSvc LibraryService, opID, path, summar
 			err   error
 		)
 		if tab == wantedTabCutoff {
-			items, total, err = libSvc.ListWantedCutoffUnmet(ctx, page, wantedPageSize, includeUnmon, sortCol, sortDir)
+			items, total, err = libSvc.ListWantedCutoffUnmet(ctx, page, wantedPageSize, includeUnmon, nil, sortCol, sortDir)
 		} else {
-			items, total, err = libSvc.ListWantedMissing(ctx, page, wantedPageSize, includeUnmon, sortCol, sortDir)
+			items, total, err = libSvc.ListWantedMissing(ctx, page, wantedPageSize, includeUnmon, nil, sortCol, sortDir)
 		}
 		if err != nil {
 			return nil, toHumaError(ctx, err)
@@ -786,7 +786,7 @@ func sanitizeWantedSortCol(raw string) string {
 	case colKeySeries, colKeyChapter, colKeyQuality:
 		return strings.ToLower(strings.TrimSpace(raw))
 	default:
-		return "released"
+		return colKeyReleased
 	}
 }
 

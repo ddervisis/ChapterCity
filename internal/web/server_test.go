@@ -1226,7 +1226,7 @@ func assertHTMXMonitorSwaps(t *testing.T, srv *web.Server, libSvc *library.Servi
 	}
 
 	// HTMX bulk monitoring preset swaps #series-tab-panel + OOB toast & badge.
-	bulkForm := url.Values{"preset": {"none"}, "tab": {testTableKeyChapters}}
+	bulkForm := url.Values{"preset": {"none"}, testFormTab: {testTableKeyChapters}}
 	hxBulkRec := postHTMXMonitor(t, srv, seriesPath+"/monitoring", bulkForm)
 	if hxBulkRec.Code != http.StatusOK || !strings.Contains(hxBulkRec.Body.String(), "Monitoring updated (0 chapter(s) monitored).") {
 		t.Fatalf("HTMX bulk monitor = %d, unexpected body", hxBulkRec.Code)
@@ -1241,6 +1241,7 @@ const (
 	testFormReturnTo     = "return_to"
 	testFormAction       = "action"
 	testFormName         = "name"
+	testFormTab          = "tab"
 	testBoolTrue         = "true"
 )
 
@@ -2023,8 +2024,8 @@ func assertM5ToolbarWantedAndCalendar(t *testing.T, srv *web.Server) {
 	assertGETContains(t, srv, "/wanted/missing?filter=all", "Missing Chapters", testSeriesStarlight)
 	assertGETContains(t, srv, "/wanted/cutoff", "Cutoff Unmet")
 	searchRec := postSameOriginForm(t, srv, "/wanted/search", url.Values{
-		"tab":    {"missing"},
-		"action": {"all"},
+		testFormTab: {"missing"},
+		"action":    {"all"},
 	})
 	if searchRec.Code != http.StatusSeeOther || !strings.HasPrefix(searchRec.Header().Get("Location"), "/wanted/missing") {
 		t.Fatalf("POST /wanted/search = %d (%q)", searchRec.Code, searchRec.Header().Get("Location"))
