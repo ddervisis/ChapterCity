@@ -167,7 +167,7 @@ templ QueueContentFragment(data view.QueuePageView) {
 				<input type="hidden" name="dir" value={ data.SortDir }/>
 				<input type="hidden" name="page" value={ fmt.Sprintf("%d", data.Page) }/>
 				<div class="overflow-x-auto rounded-t-[20px]">
-					<table class="w-full border-collapse text-left text-xs">
+					<table class="w-full border-collapse text-left text-sm">
 						<thead>
 							<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
 								<th class="w-10 px-3 py-2.5 text-center" aria-label="Select"></th>
@@ -366,19 +366,19 @@ templ queueColumnHeader(data view.QueuePageView, key, label string) {
 templ queueColumnCell(key string, item view.QueueRowView) {
 	switch key {
 		case "series":
-			<td class="px-3 py-2 whitespace-nowrap">
-				<a href={ templ.SafeURL("/series/" + item.SeriesID) } class="font-display font-black text-ink no-underline hover:underline">{ item.SeriesTitle }</a>
+			<td class="px-3 py-2.5 whitespace-nowrap">
+				<a href={ templ.SafeURL("/series/" + item.SeriesID) } class="font-display font-bold text-ink no-underline hover:underline">{ item.SeriesTitle }</a>
 			</td>
 		case "release":
-			<td class="max-w-md truncate px-3 py-2 font-mono text-[11px] font-semibold text-ink-soft" title={ item.ReleaseTitle }>
+			<td class="max-w-md truncate px-3 py-2.5 font-semibold text-ink-soft" title={ item.ReleaseTitle }>
 				{ item.ReleaseTitle }
 			</td>
 		case "quality":
-			<td class="px-3 py-2 whitespace-nowrap"><span class="chip">{ item.QualityLabel }</span></td>
+			<td class="px-3 py-2.5 whitespace-nowrap"><span class="chip">{ item.QualityLabel }</span></td>
 		case "protocol":
-			<td class="px-3 py-2 whitespace-nowrap"><span class="chip uppercase">{ item.Protocol }</span></td>
+			<td class="px-3 py-2.5 whitespace-nowrap"><span class="chip uppercase">{ item.Protocol }</span></td>
 		case "indexer":
-			<td class="px-3 py-2 whitespace-nowrap text-ink-soft">
+			<td class="px-3 py-2.5 whitespace-nowrap font-semibold text-ink-soft">
 				if item.IndexerName != "" {
 					{ item.IndexerName }
 				} else {
@@ -386,11 +386,11 @@ templ queueColumnCell(key string, item view.QueueRowView) {
 				}
 			</td>
 		case "client":
-			<td class="px-3 py-2 whitespace-nowrap text-ink-soft">{ item.ClientName }</td>
+			<td class="px-3 py-2.5 whitespace-nowrap font-semibold text-ink-soft">{ item.ClientName }</td>
 		case "size":
-			<td class="px-3 py-2 font-mono text-[11px] whitespace-nowrap tabular-nums text-muted">{ item.SizeLabel }</td>
+			<td class="px-3 py-2.5 whitespace-nowrap font-semibold tabular-nums text-muted">{ item.SizeLabel }</td>
 		case "progress":
-			<td class="w-56 px-3 py-2">
+			<td class="w-56 px-3 py-2.5">
 				if item.State == "downloading" || item.State == "importing" || item.State == "verifying" || item.ProgressPct > 0 {
 					<div class="progress-track progress-track--detailed relative h-6 overflow-hidden" title={ item.ProgressLabel }>
 						<div class="progress-fill h-full bg-leaf" style={ fmt.Sprintf("width:%d%%", item.ProgressPct) }></div>
@@ -399,7 +399,7 @@ templ queueColumnCell(key string, item view.QueueRowView) {
 						</span>
 					</div>
 				} else {
-					<span class="font-mono text-xs font-bold text-muted">{ queueStateLabel(item.State) }</span>
+					<span class="font-semibold text-muted">{ queueStateLabel(item.State) }</span>
 				}
 			</td>
 	}

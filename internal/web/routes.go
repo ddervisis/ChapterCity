@@ -106,9 +106,13 @@ func NewServer(deps ServerDeps) *Server {
 		return c.JSON(http.StatusOK, map[string]string{jsonKeyStatus: "ready"})
 	})
 
-	// Embedded static assets (/static/*).
+	// Embedded static assets (/static/*) with no-cache so browser picks up updated site.css/icons.svg immediately on upgrades.
 	staticHandler := http.StripPrefix("/static/", http.FileServer(http.FS(static.FS)))
-	e.GET("/static/*", echo.WrapHandler(staticHandler))
+	e.GET("/static/*", func(c echo.Context) error {
+		c.Response().Header().Set("Cache-Control", "no-cache")
+		staticHandler.ServeHTTP(c.Response(), c.Request())
+		return nil
+	})
 
 	// Public Web UI routes (CSRF-protected; theme + auth forms).
 	publicWeb := e.Group("", csrfMiddleware(cfg))
