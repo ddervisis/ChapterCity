@@ -241,7 +241,12 @@
     <path d="M18 6 6 18M6 6l12 12" />
   </symbol>
 
-  <symbol id="cloud" viewBox="0 0 24 24" fill="currentColor" stroke="none">
-    <path d="M17.5 19H8.5a5.5 5.5 0 0 1-.82-10.94A6.5 6.5 0 0 1 20.1 10.2 4.5 4.5 0 0 1 17.5 19Z" />
+  <symbol id="cloud" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
+  </symbol>
+
+  <symbol id="cloud-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 13v8l-3-3m3 3 3-3" />
+    <path d="M4.39 15.27A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.44 8.28" />
   </symbol>
 </svg>

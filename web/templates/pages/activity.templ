@@ -208,7 +208,7 @@ templ QueueContentFragment(data view.QueuePageView) {
 									</td>
 									<td class="w-10 px-2 py-2 text-center">
 										<span class={ queueStatusIconClass(item.State) } title={ queueStatusTooltip(item) } aria-label={ queueStateLabel(item.State) }>
-											<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#cloud"></use></svg>
+											<svg class="size-4" width="16" height="16" aria-hidden="true"><use href={ "/static/icons.svg#" + queueStatusIconID(item.State) }></use></svg>
 										</span>
 									</td>
 									for _, col := range data.TablePrefs.Columns {
@@ -585,6 +585,23 @@ templ BlocklistSwapResponse(data view.BlocklistPageView, toastMsg string) {
 	@BlocklistContentFragment(data)
 	if toastMsg != "" {
 		@components.ToastOOB(toastMsg)
+	}
+}
+
+func queueStatusIconID(state string) string {
+	switch state {
+	case "queued":
+		return "cloud"
+	case "downloading", "failed", "check_failed":
+		return "cloud-download"
+	case "verifying":
+		return "clock"
+	case "paused":
+		return "pause"
+	case "completed", "imported", "importing", "import_pending":
+		return "download"
+	default:
+		return "cloud"
 	}
 }
 
