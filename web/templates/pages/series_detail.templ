@@ -1061,7 +1061,7 @@ templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view
 		class="volume-group-card surface rounded-2xl border-2 border-ink bg-paper-soft"
 	>
 		<summary class="section-header-bar grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-ink bg-butter-soft px-5 py-3.5 select-none">
-			<span class="flex min-w-0 items-center gap-2.5 font-sans text-xl font-medium tracking-tight text-ink">
+			<span class="flex min-w-0 items-center gap-2.5 font-display text-xl font-bold tracking-tight text-ink">
 				if grp.VolumeID != "" {
 					<span class="section-header-interactive inline-flex">
 						if !grp.SeriesMonitored {
@@ -1116,7 +1116,7 @@ templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view
 					</span>
 				}
 				if grp.SizeLabel != "" {
-					<span class="hidden text-sm font-normal tabular-nums text-muted sm:inline">{ grp.SizeLabel }</span>
+					<span class="hidden font-sans text-sm font-normal tabular-nums text-muted sm:inline">{ grp.SizeLabel }</span>
 				}
 			</span>
 			<span
@@ -1308,11 +1308,11 @@ templ ConsolidatedVolumesCard(seriesID string, volumes []view.VolumeGroupView, v
 		class="volume-group-card surface rounded-2xl border-2 border-ink bg-paper-soft"
 	>
 		<summary class="section-header-bar grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-ink bg-butter-soft px-5 py-3.5 select-none">
-			<span class="flex min-w-0 items-center gap-2.5 font-sans text-xl font-medium tracking-tight text-ink">
+			<span class="flex min-w-0 items-center gap-2.5 font-display text-xl font-bold tracking-tight text-ink">
 				<span>Volumes</span>
 				@sectionCountPillWithInfo("Volume Information", len(volumes), countMonitoredVolumeGroups(volumes), countOwnedVolumeGroups(volumes), totalVolumesSizeLabel(volumes))
 				if sizeLbl := totalVolumesSizeLabel(volumes); sizeLbl != "" {
-					<span class="hidden text-sm font-normal tabular-nums text-muted sm:inline">{ sizeLbl }</span>
+					<span class="hidden font-sans text-sm font-normal tabular-nums text-muted sm:inline">{ sizeLbl }</span>
 				}
 			</span>
 			<span
