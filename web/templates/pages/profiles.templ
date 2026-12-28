@@ -33,10 +33,10 @@ templ ProfilesPage(meta view.PageMeta, data view.ProfilesPageView) {
 				if len(data.QualityProfiles) > 0 {
 					<div class="grid gap-4 lg:grid-cols-2">
 						for _, qp := range data.QualityProfiles {
-							<article class="surface flex flex-col justify-between gap-4 rounded-2xl border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
+							<article class="surface flex flex-col gap-4 rounded-2xl border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
 								<div class="flex flex-col gap-4">
 									<div class="flex items-start justify-between gap-2">
-										<div>
+										<div class="min-w-0">
 											<h3 class="font-display text-lg font-black text-ink">{ qp.Name }</h3>
 											<p class="mt-0.5 text-xs font-bold text-muted">
 												Cutoff: <span class="text-ink">{ qp.CutoffLabel }</span>
@@ -49,6 +49,27 @@ templ ProfilesPage(meta view.PageMeta, data view.ProfilesPageView) {
 													· Prefer Volume Packs
 												}
 											</p>
+										</div>
+										<div class="flex shrink-0 items-center gap-0.5">
+											<button
+												type="button"
+												popovertarget={ "edit-qp-" + qp.ID }
+												class="icon-action"
+												title={ "Edit " + qp.Name }
+												aria-label={ "Edit " + qp.Name }
+											>
+												<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#edit"></use></svg>
+											</button>
+											<form method="post" action={ templ.SafeURL("/settings/profiles/quality/" + qp.ID + "/delete") } class="inline-flex">
+												<button
+													type="submit"
+													class="icon-action icon-action--danger"
+													title={ "Delete " + qp.Name }
+													aria-label={ "Delete " + qp.Name }
+												>
+													<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#trash"></use></svg>
+												</button>
+											</form>
 										</div>
 									</div>
 									<ol class="m-0 flex list-none flex-col gap-1.5 p-0">
@@ -94,14 +115,6 @@ templ ProfilesPage(meta view.PageMeta, data view.ProfilesPageView) {
 										}
 									</ol>
 								</div>
-								<div class="flex items-center justify-between gap-2 border-t border-line pt-3">
-									<button type="button" popovertarget={ "edit-qp-" + qp.ID } class="cap min-h-8 bg-paper px-3.5 text-xs text-ink hover:bg-butter-soft">
-										Edit Profile
-									</button>
-									<form method="post" action={ templ.SafeURL("/settings/profiles/quality/" + qp.ID + "/delete") }>
-										<button type="submit" class="cap min-h-8 bg-candy-soft px-3 text-xs text-danger">Delete</button>
-									</form>
-								</div>
 							</article>
 							@qualityProfileFormModal("edit-qp-"+qp.ID, "Edit — "+qp.Name, "/settings/profiles/quality/"+qp.ID, qp, data, true)
 						}
@@ -126,11 +139,34 @@ templ ProfilesPage(meta view.PageMeta, data view.ProfilesPageView) {
 				if len(data.ReleaseProfiles) > 0 {
 					<div class="grid gap-4 lg:grid-cols-2">
 						for _, rp := range data.ReleaseProfiles {
-							<article class="surface flex flex-col justify-between gap-4 rounded-2xl border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
+							<article class="surface flex flex-col gap-4 rounded-2xl border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
 								<div class="flex flex-col gap-3">
-									<div>
-										<h3 class="font-display text-lg font-black text-ink">{ rp.Name }</h3>
-										<p class="text-xs font-bold text-muted">Preferred source protocol: <span class="text-ink uppercase">{ rp.PreferProtocol }</span></p>
+									<div class="flex items-start justify-between gap-2">
+										<div class="min-w-0">
+											<h3 class="font-display text-lg font-black text-ink">{ rp.Name }</h3>
+											<p class="text-xs font-bold text-muted">Preferred source protocol: <span class="text-ink uppercase">{ rp.PreferProtocol }</span></p>
+										</div>
+										<div class="flex shrink-0 items-center gap-0.5">
+											<button
+												type="button"
+												popovertarget={ "edit-rp-" + rp.ID }
+												class="icon-action"
+												title={ "Edit " + rp.Name }
+												aria-label={ "Edit " + rp.Name }
+											>
+												<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#edit"></use></svg>
+											</button>
+											<form method="post" action={ templ.SafeURL("/settings/profiles/release/" + rp.ID + "/delete") } class="inline-flex">
+												<button
+													type="submit"
+													class="icon-action icon-action--danger"
+													title={ "Delete " + rp.Name }
+													aria-label={ "Delete " + rp.Name }
+												>
+													<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#trash"></use></svg>
+												</button>
+											</form>
+										</div>
 									</div>
 									<dl class="grid gap-2 text-xs">
 										<div>
@@ -184,14 +220,6 @@ templ ProfilesPage(meta view.PageMeta, data view.ProfilesPageView) {
 											</div>
 										}
 									</dl>
-								</div>
-								<div class="flex items-center justify-between gap-2 border-t border-line pt-3">
-									<button type="button" popovertarget={ "edit-rp-" + rp.ID } class="cap min-h-8 bg-paper px-3.5 text-xs text-ink hover:bg-butter-soft">
-										Edit Rules
-									</button>
-									<form method="post" action={ templ.SafeURL("/settings/profiles/release/" + rp.ID + "/delete") }>
-										<button type="submit" class="cap min-h-8 bg-candy-soft px-3 text-xs text-danger">Delete</button>
-									</form>
 								</div>
 							</article>
 							@releaseProfileFormModal("edit-rp-"+rp.ID, "Edit — "+rp.Name, "/settings/profiles/release/"+rp.ID, rp, true, meta.ShowAdvanced)
