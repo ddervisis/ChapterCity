@@ -16,8 +16,8 @@ var (
 )
 
 // TestIconSpriteCoverageAndLucideUniformity ensures every icons.svg#<id> referenced by templates
-// exists in static/icons.svg, no orphaned legacy symbols remain, and all Lucide UI symbols use
-// uniform stroke-width="2" (and fill="none" except #bookmark-filled).
+// exists in static/icons.svg, no orphaned legacy symbols remain, and all Lucide UI symbols inherit
+// stroke-width from CSS (2 globally, 2.3 on .toolbar-action) with fill="none" except #bookmark-filled.
 func TestIconSpriteCoverageAndLucideUniformity(t *testing.T) {
 	t.Parallel()
 
@@ -72,8 +72,13 @@ func parseAndValidateIconSprite(t *testing.T) map[string]string {
 
 func validateLucideSymbolAttrs(t *testing.T, id, attrs string) {
 	t.Helper()
-	if !strings.Contains(attrs, `stroke-width="2"`) {
-		t.Errorf("symbol %q must use Lucide uniform stroke-width=\"2\": %s", id, attrs)
+	if strings.Contains(attrs, `stroke-width=`) {
+		t.Errorf("symbol %q must inherit stroke-width from CSS (do not hardcode stroke-width on <symbol>): %s", id, attrs)
+	}
+	for _, req := range []string{`viewBox="0 0 24 24"`, `stroke="currentColor"`, `stroke-linecap="round"`, `stroke-linejoin="round"`} {
+		if !strings.Contains(attrs, req) {
+			t.Errorf("symbol %q must include %s: %s", id, req, attrs)
+		}
 	}
 	wantFill := `fill="none"`
 	if id == "bookmark-filled" {

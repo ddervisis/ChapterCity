@@ -9,6 +9,11 @@
     text-rendering: optimizeLegibility;
   }
 
+  /* Default Lucide icon stroke weight; inherited into <use href="/static/icons.svg#..."> */
+  svg {
+    stroke-width: 2;
+  }
+
   :root:has(#theme-state[data-theme="dark"]) {
     color-scheme: dark;
     --color-paper: #15131c;
