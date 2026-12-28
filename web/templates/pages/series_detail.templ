@@ -1531,13 +1531,13 @@ templ sectionCountPillWithInfo(infoTitle string, total, monitored, withFiles int
 			{ fmt.Sprintf("%d / %d", withFiles, total) }
 		</span>
 		<div
-			class="hover-card hover-card--top surface w-56 rounded-xl border-2 border-ink bg-paper-soft text-xs font-normal shadow-key-lg"
+			class="hover-card hover-card--top surface w-56 rounded-xl border-2 border-ink bg-paper-soft text-xs font-normal shadow-md"
 			role="tooltip"
 		>
 			<div class="rounded-t-[10px] border-b border-line bg-paper-deep px-3.5 py-2 text-center font-sans text-xs font-semibold text-ink">
 				{ infoTitle }
 			</div>
-			<dl class="m-0 grid grid-cols-[1fr_auto] items-baseline gap-x-3 gap-y-1 px-4 py-2.5 font-sans text-xs font-normal">
+			<dl class="m-0 grid grid-cols-[1fr_1fr] items-baseline gap-x-3 gap-y-1 px-4 py-2.5 font-sans text-xs font-normal">
 				<dt class="text-right text-ink-soft">Total</dt>
 				<dd class="m-0 tabular-nums text-ink">{ fmt.Sprintf("%d", total) }</dd>
 				<dt class="text-right text-ink-soft">Monitored</dt>
