@@ -226,7 +226,7 @@ templ QueueContentFragment(data view.QueuePageView) {
 													title={ "Manual Import — " + item.ReleaseTitle }
 													aria-label={ "Manual Import — " + item.ReleaseTitle }
 												>
-													<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#folder"></use></svg>
+													<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#user"></use></svg>
 												</button>
 											}
 											<button
@@ -614,7 +614,7 @@ func queueStatusIconClass(state string) string {
 	case "completed", "imported":
 		return "inline-flex items-center justify-center text-[#16a34a]"
 	case "import_pending":
-		return "inline-flex items-center justify-center text-[#d97706]"
+		return "inline-flex items-center justify-center text-[#f59e0b]"
 	case "failed", "check_failed":
 		return "inline-flex items-center justify-center text-danger"
 	default:
