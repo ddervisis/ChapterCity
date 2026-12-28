@@ -473,6 +473,8 @@ type SeriesDetailView struct {
 	VolumeGroups                     []VolumeGroupView
 	ChapterTablePrefs                TablePrefsView
 	VolumeTablePrefs                 TablePrefsView
+	VolumesCardOpen                  bool
+	AllSectionsExpanded              bool
 	MediaFiles                       []MediaFileRowView
 	TotalMediaFiles                  int
 	FilesPage                        int

@@ -847,6 +847,38 @@ func assertScopedSeriesDialogs(t *testing.T, srv *web.Server, seriesID string) {
 	assertGETContains(t, srv, "/series/"+seriesID+"/history-dialog", "History — Starlight Almanac", "No history events recorded for this series yet.")
 	assertGETContains(t, srv, "/series/"+seriesID+"/history-dialog?scope=volumes", "History — Volumes", "No history events recorded for this section yet.")
 	assertGETContains(t, srv, "/series/"+seriesID+"/history-dialog?scope=chapters", "History — Chapters", "No history events recorded for this section yet.")
+
+	assertSeriesExpandToggle(t, srv, seriesID)
+}
+
+func assertSeriesExpandToggle(t *testing.T, srv *web.Server, seriesID string) {
+	t.Helper()
+
+	collapseReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/series/"+seriesID+"?expand=none", nil)
+	collapseReq.Header.Set("HX-Request", "true")
+	collapseRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(collapseRec, collapseReq)
+	collapseBody := collapseRec.Body.String()
+	if collapseRec.Code != http.StatusOK ||
+		!strings.Contains(collapseBody, `id="series-expand-toggle" hx-swap-oob="outerHTML"`) ||
+		!strings.Contains(collapseBody, `Expand All`) ||
+		strings.Contains(collapseBody, `id="volumes-table-card" open`) ||
+		strings.Contains(collapseBody, `section-header-bar grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-b-2`) ||
+		strings.Contains(collapseBody, `volume-group-card surface overflow-hidden rounded-2xl border-2 border-ink bg-paper-soft shadow-key-sm`) {
+		t.Fatalf("expand=none HTMX response failed contract: code=%d", collapseRec.Code)
+	}
+
+	expandReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/series/"+seriesID+"?expand=all", nil)
+	expandReq.Header.Set("HX-Request", "true")
+	expandRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(expandRec, expandReq)
+	expandBody := expandRec.Body.String()
+	if expandRec.Code != http.StatusOK ||
+		!strings.Contains(expandBody, `id="series-expand-toggle" hx-swap-oob="outerHTML"`) ||
+		!strings.Contains(expandBody, `Collapse All`) ||
+		!strings.Contains(expandBody, `id="volumes-table-card" open`) {
+		t.Fatalf("expand=all HTMX response failed contract: code=%d", expandRec.Code)
+	}
 }
 
 func assertCoverProxyResponse(t *testing.T, srv *web.Server, path string, wantBytes []byte) {

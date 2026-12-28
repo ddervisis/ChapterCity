@@ -1340,8 +1340,9 @@
     display: none;
   }
 
-  .volume-group-card:not([open]) > summary {
-    border-bottom-width: 0;
+  .volume-group-card[open] > summary {
+    border-bottom-width: 2px;
+    border-bottom-style: solid;
   }
 
   .volume-group-card > summary.section-header-bar {
@@ -1576,12 +1577,12 @@
     display: inline-flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
-    gap: 0.2rem;
+    justify-content: flex-start;
+    gap: 0.1875rem;
     min-width: 4rem;
     max-width: 5.25rem;
     height: 3.5rem;
-    padding: 0.25rem 0.375rem;
+    padding: 0.375rem 0.375rem 0.25rem;
     border: 0;
     border-radius: 0.5rem;
     background: transparent;
@@ -1598,6 +1599,13 @@
 
   .toolbar-action > svg {
     transition: color 120ms ease;
+  }
+
+  .toolbar-action > span {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    justify-content: center;
   }
 
   .toolbar-action:hover:not(:disabled) > svg {

@@ -293,6 +293,9 @@ func handleSeriesDetail(authSvc AuthService, libSvc LibraryService) echo.Handler
 		viewData.VolumeTablePrefs = volTablePrefs
 		applySeriesDetailSort(c, &viewData)
 		if IsHTMXPartial(c.Request()) {
+			if strings.TrimSpace(c.QueryParam("expand")) != "" {
+				return Render(c, http.StatusOK, pages.SeriesExpandToggleResponse(viewData))
+			}
 			return Render(c, http.StatusOK, pages.SeriesTabPanel(viewData, true))
 		}
 
@@ -302,7 +305,11 @@ func handleSeriesDetail(authSvc AuthService, libSvc LibraryService) echo.Handler
 	}
 }
 
-const seriesTabFiles = "files"
+const (
+	seriesTabFiles   = "files"
+	seriesExpandAll  = "all"
+	seriesExpandNone = "none"
+)
 
 func normalizeSeriesTab(raw string) string {
 	if strings.EqualFold(strings.TrimSpace(raw), "details") {
@@ -1193,8 +1200,10 @@ func applySeriesDetailSort(c echo.Context, vd *view.SeriesDetailView) {
 	} else {
 		chCol, chDir = parseChapterTableSort(c)
 		sortVolumeGroupChapters(vd.VolumeGroups, chCol, chDir)
-		forceEager := c.QueryParam("ch_page") != "" || c.QueryParam("ch_q") != "" || c.QueryParam("sort") != ""
+		expandMode := strings.ToLower(strings.TrimSpace(c.QueryParam("expand")))
+		forceEager := expandMode == seriesExpandAll || c.QueryParam("ch_page") != "" || c.QueryParam("ch_q") != "" || c.QueryParam("sort") != ""
 		prepareVolumeGroupsForInitialRender(vd.VolumeGroups, parsePositivePage(c.QueryParam("ch_page")), c.QueryParam("ch_q"), forceEager)
+		applySeriesExpandState(vd, expandMode)
 	}
 
 	vd.ChapterSort = chCol
@@ -1203,4 +1212,43 @@ func applySeriesDetailSort(c echo.Context, vd *view.SeriesDetailView) {
 	vd.ChapterTablePrefs.SortDir = chDir
 	vd.FilesSort = filesCol
 	vd.FilesSortDir = filesDir
+}
+
+func applySeriesExpandState(vd *view.SeriesDetailView, expandMode string) {
+	switch expandMode {
+	case seriesExpandAll:
+		for i := range vd.VolumeGroups {
+			vd.VolumeGroups[i].DefaultOpen = true
+		}
+		vd.VolumesCardOpen = true
+	case seriesExpandNone:
+		for i := range vd.VolumeGroups {
+			vd.VolumeGroups[i].DefaultOpen = false
+		}
+		vd.VolumesCardOpen = false
+	default:
+		vd.VolumesCardOpen = true
+	}
+
+	vd.AllSectionsExpanded = computeAllSectionsExpanded(vd.VolumeGroups, vd.VolumesCardOpen)
+}
+
+func computeAllSectionsExpanded(groups []view.VolumeGroupView, volumesCardOpen bool) bool {
+	if len(groups) == 0 {
+		return false
+	}
+	hasStandalone := false
+	for _, g := range groups {
+		if g.VolumeID != "" && g.TotalCount == 0 && len(g.Chapters) == 0 {
+			hasStandalone = true
+			continue
+		}
+		if !g.DefaultOpen {
+			return false
+		}
+	}
+	if hasStandalone && !volumesCardOpen {
+		return false
+	}
+	return true
 }

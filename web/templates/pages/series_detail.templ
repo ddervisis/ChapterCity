@@ -99,6 +99,7 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 				<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#trash"></use></svg>
 				<span>Delete</span>
 			</button>
+			@SeriesExpandToggleButton(data, false)
 		</div>
 		<header class="surface border-b-2 border-ink bg-powder-soft px-4 py-5 md:px-6">
 			<div class="grid gap-5 md:grid-cols-[10.5rem_minmax(0,1fr)] lg:grid-cols-[11.5rem_minmax(0,1fr)]">
@@ -281,9 +282,59 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 	}
 }
 
-// SeriesTabPanel renders the main Chapters & Volumes container (supports HTMX partial swaps).
-templ SeriesTabPanel(data view.SeriesDetailView, _ bool) {
+// SeriesExpandToggleButton renders the right-aligned Expand All / Collapse All toolbar control.
+templ SeriesExpandToggleButton(data view.SeriesDetailView, oob bool) {
+	<div
+		id="series-expand-toggle"
+		if oob {
+			hx-swap-oob="outerHTML"
+		}
+		class="ml-auto inline-flex items-center"
+	>
+		if len(data.VolumeGroups) > 0 {
+			if data.AllSectionsExpanded {
+				<button
+					type="button"
+					hx-get={ "/series/" + data.ID + "?expand=none" }
+					hx-target="#series-chapters"
+					hx-swap="outerHTML"
+					class="toolbar-action"
+					title="Collapse all sections"
+					aria-label="Collapse all sections"
+				>
+					<svg class="size-5 shrink-0 rotate-180" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#circle-chevron-down"></use></svg>
+					<span>Collapse All</span>
+				</button>
+			} else {
+				<button
+					type="button"
+					hx-get={ "/series/" + data.ID + "?expand=all" }
+					hx-target="#series-chapters"
+					hx-swap="outerHTML"
+					class="toolbar-action"
+					title="Expand all sections"
+					aria-label="Expand all sections"
+				>
+					<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#circle-chevron-down"></use></svg>
+					<span>Expand All</span>
+				</button>
+			}
+		}
+	</div>
+}
+
+// SeriesExpandToggleResponse swaps all section cards and flips the right-aligned Expand/Collapse All button OOB.
+templ SeriesExpandToggleResponse(data view.SeriesDetailView) {
 	@SeriesChaptersBlock(data, false)
+	@SeriesExpandToggleButton(data, true)
+}
+
+// SeriesTabPanel renders the main Chapters & Volumes container (supports HTMX partial swaps).
+templ SeriesTabPanel(data view.SeriesDetailView, oob bool) {
+	@SeriesChaptersBlock(data, false)
+	if oob {
+		@SeriesExpandToggleButton(data, true)
+	}
 }
 
 // SeriesChaptersPollSentinel drives live 2s polling via targeted OOB row swaps without replacing #series-chapters
@@ -325,7 +376,7 @@ templ SeriesChaptersBlock(data view.SeriesDetailView, oob bool) {
 				@VolumeGroupCard(data.ID, grp, data.ChapterTablePrefs)
 			}
 			if standalone := standaloneVolumeGroups(data.VolumeGroups); len(standalone) > 0 {
-				@ConsolidatedVolumesCard(data.ID, standalone, data.VolumeTablePrefs)
+				@ConsolidatedVolumesCard(data.ID, standalone, data.VolumeTablePrefs, data.VolumesCardOpen)
 			}
 		}
 	</div>
@@ -991,9 +1042,9 @@ templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view
 			hx-swap="innerHTML"
 			hx-disinherit="hx-target hx-swap"
 		}
-		class="volume-group-card surface overflow-hidden rounded-2xl border-2 border-ink bg-paper-soft shadow-key-sm"
+		class="volume-group-card surface overflow-hidden rounded-2xl border-2 border-ink bg-paper-soft"
 	>
-		<summary class="section-header-bar grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-b-2 border-ink bg-butter-soft px-4 py-2.5 select-none">
+		<summary class="section-header-bar grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-ink bg-butter-soft px-4 py-2.5 select-none">
 			<span class="flex min-w-0 items-center gap-2 font-display text-base font-black text-ink">
 				if grp.VolumeID != "" {
 					<span class="section-header-interactive inline-flex">
@@ -1228,13 +1279,13 @@ templ volumePackFilesPanel(seriesID string, files []view.VolumePackFileView, has
 }
 
 // ConsolidatedVolumesCard renders all chapterless volumes as a single collapsible table card matching Chapters.
-templ ConsolidatedVolumesCard(seriesID string, volumes []view.VolumeGroupView, volPrefs view.TablePrefsView) {
+templ ConsolidatedVolumesCard(seriesID string, volumes []view.VolumeGroupView, volPrefs view.TablePrefsView, defaultOpen bool) {
 	<details
 		id="volumes-table-card"
-		open
-		class="volume-group-card surface overflow-hidden rounded-2xl border-2 border-ink bg-paper-soft shadow-key-sm"
+		open?={ defaultOpen }
+		class="volume-group-card surface overflow-hidden rounded-2xl border-2 border-ink bg-paper-soft"
 	>
-		<summary class="section-header-bar grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-b-2 border-ink bg-butter-soft px-4 py-2.5 select-none">
+		<summary class="section-header-bar grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-ink bg-butter-soft px-4 py-2.5 select-none">
 			<span class="flex min-w-0 items-center gap-2 font-display text-base font-black text-ink">
 				<span>Volumes</span>
 				<span class="rounded-full border border-ink bg-paper-soft px-2.5 py-0.5 text-xs font-black tabular-nums text-ink">
