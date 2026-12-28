@@ -8,17 +8,6 @@ import (
 	"github.com/ddervisis/ChapterCity/web/templates/view"
 )
 
-func htmlThemeAttrs(choice domain.ThemeChoice) templ.Attributes {
-	switch choice {
-	case domain.ThemeLight:
-		return templ.Attributes{"data-theme": "light"}
-	case domain.ThemeDark:
-		return templ.Attributes{"data-theme": "dark"}
-	default:
-		return nil
-	}
-}
-
 func returnPathOrRoot(p string) string {
 	if p == "" {
 		return "/"
@@ -36,7 +25,7 @@ func pageTitle(title string) string {
 }
 
 func navLinkClass(active bool) string {
-	base := "app-shell-item sidebar-nav-link flex min-h-9 items-center justify-between gap-2 px-3 py-1.5 font-display text-sm font-extrabold no-underline"
+	base := "app-shell-item sidebar-nav-link flex min-h-[38px] items-center justify-between gap-2 px-3 py-1.5 font-display text-[15px] font-extrabold no-underline"
 	if active {
 		return base + " sidebar-nav-link--active"
 	}
@@ -46,13 +35,13 @@ func navLinkClass(active bool) string {
 
 func navSectionClass(active bool) string {
 	if active {
-		return "border-l-[3px] border-[#6c5ce7] -ml-3 pl-2.5"
+		return "border-l-[3px] border-[var(--color-accent)] -ml-3 pl-2.5"
 	}
 	return ""
 }
 
 func subNavLinkClass(active bool) string {
-	base := "sidebar-sub-link flex min-h-8 items-center px-3 py-1 text-xs font-bold no-underline"
+	base := "sidebar-sub-link flex min-h-[33px] items-center px-3 py-1 text-[13px] font-bold no-underline"
 	if active {
 		return base + " sidebar-sub-link--active font-extrabold"
 	}
@@ -63,7 +52,7 @@ func subNavLinkClass(active bool) string {
 // AppShell renders the main Servarr-style sidebar application shell with Toonkit styling.
 templ AppShell(meta view.PageMeta) {
 	<!doctype html>
-	<html lang="en" class="bg-paper text-ink" { htmlThemeAttrs(meta.ThemeChoice)... }>
+	<html lang="en" class="bg-paper text-ink">
 		<head>
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
@@ -76,6 +65,7 @@ templ AppShell(meta view.PageMeta) {
 			<script defer src="/static/htmx.min.js"></script>
 		</head>
 		<body class="flex min-h-svh flex-col font-sans antialiased">
+			<span id="theme-state" hidden data-theme={ string(domain.ParseThemeChoice(string(meta.ThemeChoice))) }></span>
 			<a
 				class="fixed top-3 left-3 z-[100] -translate-y-24 rounded-full border-2 border-ink bg-paper-soft px-4 py-2 font-display font-bold shadow-key-sm transition-transform focus:translate-y-0"
 				href="#main-content"
@@ -122,7 +112,7 @@ templ AppShell(meta view.PageMeta) {
 						</div>
 					</form>
 					<div class="ml-auto flex items-center gap-2">
-						@ThemeSwitcherForm(domain.ParseThemeChoice(string(meta.ThemeChoice)), returnPathOrRoot(meta.CurrentPath), "hidden sm:inline-flex")
+						@ThemeSwitcherForm("theme-switcher-desktop", domain.ParseThemeChoice(string(meta.ThemeChoice)), returnPathOrRoot(meta.CurrentPath), "hidden sm:inline-flex", false)
 						if meta.AuthMethod == domain.AuthForms && meta.Username != "" {
 							<form method="post" action="/logout">
 								<button type="submit" class="cap min-h-9 bg-paper-soft px-3 text-xs hover:bg-candy-soft">
@@ -171,7 +161,7 @@ templ AppShell(meta view.PageMeta) {
 				@sidebarNav(meta, false)
 				<div class="mt-4 border-t-2 border-line pt-4">
 					<p class="eyebrow mb-2">Theme</p>
-					@ThemeSwitcherForm(domain.ParseThemeChoice(string(meta.ThemeChoice)), returnPathOrRoot(meta.CurrentPath), "flex w-full")
+					@ThemeSwitcherForm("theme-switcher-mobile", domain.ParseThemeChoice(string(meta.ThemeChoice)), returnPathOrRoot(meta.CurrentPath), "flex w-full", false)
 				</div>
 			</div>
 			<div class="pointer-events-none fixed bottom-3 left-3 z-50 flex w-[13rem] max-w-[calc(100vw-1.5rem)] flex-col gap-2">
@@ -204,7 +194,7 @@ templ AppShell(meta view.PageMeta) {
 // AuthShell renders a centered standalone Toonkit page without sidebar chrome for Login/Setup/Errors.
 templ AuthShell(meta view.PageMeta) {
 	<!doctype html>
-	<html lang="en" class="bg-paper text-ink" { htmlThemeAttrs(meta.ThemeChoice)... }>
+	<html lang="en" class="bg-paper text-ink">
 		<head>
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
@@ -215,6 +205,7 @@ templ AuthShell(meta view.PageMeta) {
 			<script defer src="/static/htmx.min.js"></script>
 		</head>
 		<body class="flex min-h-svh flex-col items-center justify-center p-4 font-sans antialiased">
+			<span id="theme-state" hidden data-theme={ string(domain.ParseThemeChoice(string(meta.ThemeChoice))) }></span>
 			<main id="main-content" class="w-full max-w-md">
 				{ children... }
 			</main>
@@ -236,7 +227,7 @@ templ sidebarNav(meta view.PageMeta, withIDs bool) {
 		<div class={ navSectionClass(meta.ActiveNav == "series" || meta.ActiveNav == "add") }>
 			<a href="/" class={ navLinkClass(meta.ActiveNav == "series") } if meta.ActiveNav == "series" { aria-current="page" }>
 				<span class="inline-flex items-center gap-2.5">
-					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#grid"></use></svg>
+					<svg class="size-[18px] shrink-0" width="18" height="18" aria-hidden="true"><use href="/static/icons.svg#grid"></use></svg>
 					<span class="app-shell-label">Series</span>
 				</span>
 			</a>
@@ -250,7 +241,7 @@ templ sidebarNav(meta view.PageMeta, withIDs bool) {
 		<div class={ navSectionClass(meta.ActiveNav == "calendar") }>
 			<a href="/calendar" class={ navLinkClass(meta.ActiveNav == "calendar") } if meta.ActiveNav == "calendar" { aria-current="page" }>
 				<span class="inline-flex items-center gap-2.5">
-					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#card"></use></svg>
+					<svg class="size-[18px] shrink-0" width="18" height="18" aria-hidden="true"><use href="/static/icons.svg#card"></use></svg>
 					<span class="app-shell-label">Calendar</span>
 				</span>
 			</a>
@@ -258,7 +249,7 @@ templ sidebarNav(meta view.PageMeta, withIDs bool) {
 		<div class={ navSectionClass(meta.ActiveNav == "activity") }>
 			<a href="/activity/queue" class={ navLinkClass(meta.ActiveNav == "activity" && meta.ActiveSubNav == "") } if meta.ActiveNav == "activity" && meta.ActiveSubNav == "queue" { aria-current="page" }>
 				<span class="inline-flex items-center gap-2.5">
-					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#clock"></use></svg>
+					<svg class="size-[18px] shrink-0" width="18" height="18" aria-hidden="true"><use href="/static/icons.svg#clock"></use></svg>
 					<span class="app-shell-label">Activity</span>
 				</span>
 				<span { badgeIDAttrs(withIDs, "nav-badge-queue")... }>
@@ -278,7 +269,7 @@ templ sidebarNav(meta view.PageMeta, withIDs bool) {
 		<div class={ navSectionClass(meta.ActiveNav == "wanted") }>
 			<a href="/wanted/missing" class={ navLinkClass(meta.ActiveNav == "wanted" && meta.ActiveSubNav == "") } if meta.ActiveNav == "wanted" && meta.ActiveSubNav == "missing" { aria-current="page" }>
 				<span class="inline-flex items-center gap-2.5">
-					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bolt"></use></svg>
+					<svg class="size-[18px] shrink-0" width="18" height="18" aria-hidden="true"><use href="/static/icons.svg#bolt"></use></svg>
 					<span class="app-shell-label">Wanted</span>
 				</span>
 				<span { badgeIDAttrs(withIDs, "nav-badge-wanted")... }>
@@ -298,7 +289,7 @@ templ sidebarNav(meta view.PageMeta, withIDs bool) {
 		<div class={ navSectionClass(meta.ActiveNav == "settings") }>
 			<a href="/settings" class={ navLinkClass(meta.ActiveNav == "settings" && meta.ActiveSubNav == "") } if meta.ActiveNav == "settings" && meta.ActiveSubNav == "" { aria-current="page" }>
 				<span class="inline-flex items-center gap-2.5">
-					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
+					<svg class="size-[18px] shrink-0" width="18" height="18" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
 					<span class="app-shell-label">Settings</span>
 				</span>
 			</a>
@@ -316,7 +307,7 @@ templ sidebarNav(meta view.PageMeta, withIDs bool) {
 		<div class={ navSectionClass(meta.ActiveNav == "system") }>
 			<a href="/system/status" class={ navLinkClass(meta.ActiveNav == "system" && meta.ActiveSubNav == "") }>
 				<span class="inline-flex items-center gap-2.5">
-					<svg class="size-4 shrink-0" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#monitor"></use></svg>
+					<svg class="size-[18px] shrink-0" width="18" height="18" aria-hidden="true"><use href="/static/icons.svg#monitor"></use></svg>
 					<span class="app-shell-label">System</span>
 				</span>
 				<span { badgeIDAttrs(withIDs, "nav-badge-health")... }>
@@ -337,11 +328,24 @@ templ sidebarNav(meta view.PageMeta, withIDs bool) {
 	</nav>
 }
 
-// ThemeSwitcherForm renders the zero-JS cookie-backed Light / Dark / Auto switcher.
-templ ThemeSwitcherForm(activeChoice domain.ThemeChoice, returnTo, extraClass string) {
+// ThemeSwitchOOB swaps the theme state marker and both header/drawer switchers in place without refreshing the page.
+templ ThemeSwitchOOB(choice domain.ThemeChoice, returnTo string) {
+	<span id="theme-state" hidden data-theme={ string(choice) } hx-swap-oob="outerHTML"></span>
+	@ThemeSwitcherForm("theme-switcher-desktop", choice, returnTo, "hidden sm:inline-flex", true)
+	@ThemeSwitcherForm("theme-switcher-mobile", choice, returnTo, "flex w-full", true)
+}
+
+// ThemeSwitcherForm renders the zero-JS cookie-backed Light / Dark / Auto switcher with HTMX in-place swap.
+templ ThemeSwitcherForm(id string, activeChoice domain.ThemeChoice, returnTo, extraClass string, oob bool) {
 	<form
+		id={ id }
 		method="post"
 		action="/preferences/theme"
+		hx-post="/preferences/theme"
+		hx-swap="none"
+		if oob {
+			hx-swap-oob="outerHTML"
+		}
 		class={ "surface items-center gap-0.5 rounded-lg border-2 border-ink bg-paper-soft p-0.5 text-xs font-extrabold text-ink " + extraClass }
 		role="group"
 		aria-label="Color theme switcher"

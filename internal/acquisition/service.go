@@ -500,6 +500,21 @@ func (s *Service) CreateIndexer(ctx context.Context, in IndexerInput) (*ent.Inde
 		return nil, err
 	}
 
+	if clean.Kind == entindexer.KindDirectYaml && clean.DefinitionID != "" {
+		exists, existErr := s.store.ReadClient().Indexer.Query().
+			Where(
+				entindexer.KindEQ(entindexer.KindDirectYaml),
+				entindexer.DefinitionIDEQ(clean.DefinitionID),
+			).
+			Exist(ctx)
+		if existErr != nil {
+			return nil, fmt.Errorf("check existing yaml indexer: %w", existErr)
+		}
+		if exists {
+			return nil, fmt.Errorf("%w: YAML scanlator %q is already registered as an indexer", domain.ErrConflict, clean.DefinitionID)
+		}
+	}
+
 	encKey, err := s.encryptOptionalSecret(clean.APIKey)
 	if err != nil {
 		return nil, err

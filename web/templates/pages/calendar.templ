@@ -104,7 +104,7 @@ func calendarDateBadgeClass(isToday bool) string {
 }
 
 func calendarEntryClass(status string) string {
-	base := "block rounded-lg px-2 py-1 no-underline transition-transform hover:-translate-y-0.5"
+	base := "cal-entry block rounded-lg px-2 py-1 no-underline transition-transform hover:-translate-y-0.5"
 	switch status {
 	case "owned":
 		return base + " border border-ink bg-leaf-soft"

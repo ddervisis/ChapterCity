@@ -5,4 +5,4 @@
 @import "./components.css";
 
 @source "../../web/templates";
-@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+@custom-variant dark (&:where(:root:has(#theme-state[data-theme="dark"]), :root:has(#theme-state[data-theme="dark"]) *));

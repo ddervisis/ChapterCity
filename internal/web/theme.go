@@ -8,6 +8,7 @@ import (
 
 	"github.com/ddervisis/ChapterCity/internal/config"
 	"github.com/ddervisis/ChapterCity/internal/domain"
+	"github.com/ddervisis/ChapterCity/web/templates/layouts"
 )
 
 const (
@@ -55,6 +56,7 @@ func ReadThemeChoice(r *http.Request) domain.ThemeChoice {
 
 func handleSetTheme(cfg *config.Config) echo.HandlerFunc {
 	return func(c echo.Context) error {
+		SetVaryHTMX(c)
 		choice := domain.ParseThemeChoice(c.FormValue("theme"))
 
 		http.SetCookie(c.Response(), &http.Cookie{ //nolint:gosec // local dev runs over plain HTTP; Secure is enforced when not dev or over HTTPS.
@@ -70,8 +72,7 @@ func handleSetTheme(cfg *config.Config) echo.HandlerFunc {
 		target := sanitizeReturnPath(c.FormValue("return_to"))
 
 		if IsHTMXPartial(c.Request()) {
-			c.Response().Header().Set("HX-Refresh", boolTrue)
-			return c.NoContent(http.StatusNoContent)
+			return Render(c, http.StatusOK, layouts.ThemeSwitchOOB(choice, target))
 		}
 
 		return c.Redirect(http.StatusSeeOther, target)

@@ -12,7 +12,7 @@ import (
 // FTS5 instant search, filters, and auto-fill Poster Grid / Dense Table views.
 templ SeriesIndexPage(meta view.PageMeta, data view.SeriesIndexView) {
 	@layouts.AppShell(meta) {
-		<div class="surface flex flex-wrap items-center gap-2 border-b-2 border-ink bg-paper-soft px-4 py-1 md:px-6" role="toolbar" aria-label="Library actions">
+		<div class="surface sticky top-16 z-30 flex flex-wrap items-center gap-2 border-b-2 border-ink bg-paper-soft px-4 py-1 md:px-6" role="toolbar" aria-label="Library actions">
 			<div class="flex items-center gap-1">
 				<form method="post" action="/system/tasks/run" hx-post="/system/tasks/run" hx-swap="none" hx-disabled-elt="find button" class="inline-flex">
 					<input type="hidden" name="task" value="RefreshSeries"/>

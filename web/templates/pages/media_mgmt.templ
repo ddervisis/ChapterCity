@@ -101,7 +101,7 @@ templ MediaManagementPage(meta view.PageMeta, data view.MediaManagementView) {
 									<span>Recycle Bin Path (Optional, Absolute)</span>
 									@components.AdvancedBadge()
 								</label>
-								<div class="flex items-center gap-2">
+								<div class="input-addon-group">
 									<input
 										id="recycle-bin-path"
 										name="recycle_bin_path"
@@ -110,16 +110,19 @@ templ MediaManagementPage(meta view.PageMeta, data view.MediaManagementView) {
 										placeholder="/config/recycle"
 										class="h-11 min-w-0 flex-1 rounded-xl border-2 border-ink bg-paper px-3.5 font-mono text-sm font-semibold text-ink"
 									/>
-									<input
+									<button
 										type="button"
-										value="Browse"
 										popovertarget="fs-browser-dialog"
 										hx-get="/settings/fs-browse?target=recycle-bin-path"
 										hx-include="#recycle-bin-path"
 										hx-target="#fs-browser-body"
 										hx-swap="innerHTML"
-										class="cap min-h-11 shrink-0 cursor-pointer bg-paper-soft px-3.5 text-xs text-ink hover:bg-powder-soft"
-									/>
+										class="input-addon-btn"
+										title="Browse filesystem"
+										aria-label="Browse filesystem for recycle bin path"
+									>
+										<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#folder"></use></svg>
+									</button>
 								</div>
 								<p class="text-xs font-semibold text-muted">Leave blank to permanently delete upgraded or removed files.</p>
 							</div>
@@ -235,13 +238,13 @@ templ MediaManagementPage(meta view.PageMeta, data view.MediaManagementView) {
 											}
 										</td>
 										<td class="px-3.5 py-2 text-right whitespace-nowrap">
-											<div class="inline-flex items-center gap-1.5">
-												<button type="button" popovertarget={ "edit-lib-" + lib.ID } class="cap min-h-7 bg-paper-soft px-2.5 text-[11px] text-ink hover:bg-butter-soft">
-													Edit
+											<div class="inline-flex items-center gap-0.5">
+												<button type="button" popovertarget={ "edit-lib-" + lib.ID } class="icon-action" title={ "Edit " + lib.Name } aria-label={ "Edit " + lib.Name }>
+													<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#edit"></use></svg>
 												</button>
-												<form method="post" action={ templ.SafeURL("/settings/root-folders/" + lib.ID + "/delete") } class="inline-block">
-													<button type="submit" class="cap min-h-7 bg-candy-soft px-2.5 text-[11px] text-danger">
-														Delete
+												<form method="post" action={ templ.SafeURL("/settings/root-folders/" + lib.ID + "/delete") } class="inline-flex">
+													<button type="submit" class="icon-action icon-action--danger" title={ "Delete " + lib.Name } aria-label={ "Delete " + lib.Name }>
+														<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#trash"></use></svg>
 													</button>
 												</form>
 											</div>
@@ -290,18 +293,21 @@ templ rootFolderFormModal(id, title, action string, lib view.LibraryView, data v
 			</div>
 			<div class="flex flex-col gap-1">
 				<label class="font-display text-xs font-extrabold text-ink uppercase" for={ id + "-root" }>Root Folder Path</label>
-				<div class="flex items-center gap-2">
+				<div class="input-addon-group">
 					<input id={ id + "-root" } name="root_path" type="text" required value={ lib.RootPath } placeholder="/data/manga" class="h-10 min-w-0 flex-1 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
-					<input
+					<button
 						type="button"
-						value="Browse"
 						popovertarget="fs-browser-dialog"
 						hx-get={ "/settings/fs-browse?target=" + id + "-root" }
 						hx-include={ "#" + id + "-root" }
 						hx-target="#fs-browser-body"
 						hx-swap="innerHTML"
-						class="cap min-h-10 shrink-0 cursor-pointer bg-paper-soft px-3 text-xs text-ink hover:bg-powder-soft"
-					/>
+						class="input-addon-btn"
+						title="Browse filesystem"
+						aria-label="Browse filesystem for root folder path"
+					>
+						<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#folder"></use></svg>
+					</button>
 				</div>
 				<p class="text-[11px] font-semibold text-muted">Folder path where your manga folders are stored.</p>
 			</div>

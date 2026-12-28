@@ -11,7 +11,7 @@ import (
 // DownloadClientsPage renders Settings -> Download Clients (/settings/downloaders).
 templ DownloadClientsPage(meta view.PageMeta, data view.DownloadClientsPageView) {
 	@layouts.AppShell(meta) {
-		<div class="surface flex flex-wrap items-center gap-1 border-b-2 border-ink bg-paper-soft px-4 py-1 md:px-6" role="toolbar" aria-label="Download client settings actions">
+		<div class="surface sticky top-16 z-30 flex flex-wrap items-center gap-1 border-b-2 border-ink bg-paper-soft px-4 py-1 md:px-6" role="toolbar" aria-label="Download client settings actions">
 			@components.SettingsAdvancedToggle(meta.ShowAdvanced, "/settings/downloaders")
 		</div>
 		<section class="flex w-full flex-col gap-6 p-4 md:p-6">
@@ -78,13 +78,19 @@ templ DownloadClientsPage(meta view.PageMeta, data view.DownloadClientsPageView)
 											}
 										</td>
 										<td class="px-3.5 py-2 text-right whitespace-nowrap">
-											<div class="inline-flex items-center gap-1.5">
-												<form method="post" action={ templ.SafeURL("/settings/downloaders/" + cl.ID + "/test") } hx-post={ "/settings/downloaders/" + cl.ID + "/test" } hx-swap="none" class="inline-block">
-													<button type="submit" class="cap min-h-7 bg-paper-soft px-2.5 text-[11px] text-ink hover:bg-powder-soft">Test</button>
+											<div class="inline-flex items-center gap-0.5">
+												<form method="post" action={ templ.SafeURL("/settings/downloaders/" + cl.ID + "/test") } hx-post={ "/settings/downloaders/" + cl.ID + "/test" } hx-swap="none" class="inline-flex">
+													<button type="submit" class="icon-action icon-action--test" title={ "Test " + cl.Name } aria-label={ "Test " + cl.Name }>
+														<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bolt"></use></svg>
+													</button>
 												</form>
-												<button type="button" popovertarget={ "edit-dl-" + cl.ID } class="cap min-h-7 bg-paper-soft px-2.5 text-[11px] text-ink hover:bg-butter-soft">Edit</button>
-												<form method="post" action={ templ.SafeURL("/settings/downloaders/" + cl.ID + "/delete") } class="inline-block">
-													<button type="submit" class="cap min-h-7 bg-candy-soft px-2.5 text-[11px] text-danger">Delete</button>
+												<button type="button" popovertarget={ "edit-dl-" + cl.ID } class="icon-action" title={ "Edit " + cl.Name } aria-label={ "Edit " + cl.Name }>
+													<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#edit"></use></svg>
+												</button>
+												<form method="post" action={ templ.SafeURL("/settings/downloaders/" + cl.ID + "/delete") } class="inline-flex">
+													<button type="submit" class="icon-action icon-action--danger" title={ "Delete " + cl.Name } aria-label={ "Delete " + cl.Name }>
+														<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#trash"></use></svg>
+													</button>
 												</form>
 											</div>
 										</td>
