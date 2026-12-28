@@ -367,10 +367,10 @@ templ queueColumnCell(key string, item view.QueueRowView) {
 	switch key {
 		case "series":
 			<td class="px-3 py-2.5 whitespace-nowrap">
-				<a href={ templ.SafeURL("/series/" + item.SeriesID) } class="font-display font-bold text-ink no-underline transition-colors hover:text-[var(--color-accent)] hover:underline">{ item.SeriesTitle }</a>
+				<a href={ templ.SafeURL("/series/" + item.SeriesID) } class="font-normal text-ink no-underline transition-colors hover:text-[var(--color-accent)] hover:underline">{ item.SeriesTitle }</a>
 			</td>
 		case "release":
-			<td class="max-w-md truncate px-3 py-2.5 font-semibold text-ink-soft" title={ item.ReleaseTitle }>
+			<td class="max-w-md truncate px-3 py-2.5 font-normal text-ink-soft" title={ item.ReleaseTitle }>
 				{ item.ReleaseTitle }
 			</td>
 		case "quality":
@@ -378,7 +378,7 @@ templ queueColumnCell(key string, item view.QueueRowView) {
 		case "protocol":
 			<td class="px-3 py-2.5 whitespace-nowrap"><span class="chip uppercase">{ item.Protocol }</span></td>
 		case "indexer":
-			<td class="px-3 py-2.5 whitespace-nowrap font-semibold text-ink-soft">
+			<td class="px-3 py-2.5 whitespace-nowrap font-normal text-ink-soft">
 				if item.IndexerName != "" {
 					{ item.IndexerName }
 				} else {
@@ -386,9 +386,9 @@ templ queueColumnCell(key string, item view.QueueRowView) {
 				}
 			</td>
 		case "client":
-			<td class="px-3 py-2.5 whitespace-nowrap font-semibold text-ink-soft">{ item.ClientName }</td>
+			<td class="px-3 py-2.5 whitespace-nowrap font-normal text-ink-soft">{ item.ClientName }</td>
 		case "size":
-			<td class="px-3 py-2.5 whitespace-nowrap font-semibold tabular-nums text-muted">{ item.SizeLabel }</td>
+			<td class="px-3 py-2.5 whitespace-nowrap font-normal tabular-nums text-muted">{ item.SizeLabel }</td>
 		case "progress":
 			<td class="w-56 px-3 py-2.5">
 				if item.State == "downloading" || item.State == "importing" || item.State == "verifying" || item.ProgressPct > 0 {
@@ -399,7 +399,7 @@ templ queueColumnCell(key string, item view.QueueRowView) {
 						</span>
 					</div>
 				} else {
-					<span class="font-semibold text-muted">{ queueStateLabel(item.State) }</span>
+					<span class="font-normal text-muted">{ queueStateLabel(item.State) }</span>
 				}
 			</td>
 	}
