@@ -63,6 +63,7 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 				<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#history"></use></svg>
 				<span>History</span>
 			</button>
+			<span class="mx-1.5 hidden h-7 w-0.5 bg-line sm:block" aria-hidden="true"></span>
 			<button
 				type="button"
 				popovertarget="monitoring-dialog"
@@ -79,7 +80,6 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 				<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#wrench"></use></svg>
 				<span>Edit</span>
 			</button>
-			<span class="mx-1.5 hidden h-7 w-0.5 bg-line sm:block" aria-hidden="true"></span>
 			<button
 				type="button"
 				popovertarget="delete-series-dialog"
@@ -1031,7 +1031,7 @@ templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view
 			hx-swap="innerHTML"
 			hx-disinherit="hx-target hx-swap"
 		}
-		class="volume-group-card surface overflow-hidden rounded-2xl border-2 border-ink bg-paper-soft"
+		class="volume-group-card surface rounded-2xl border-2 border-ink bg-paper-soft"
 	>
 		<summary class="section-header-bar grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-ink bg-butter-soft px-4 py-2.5 select-none">
 			<span class="flex min-w-0 items-center gap-2 font-display text-base font-black text-ink">
@@ -1082,9 +1082,7 @@ templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view
 					</span>
 				}
 				if grp.TotalCount > 0 {
-					<span class="rounded-full border border-ink bg-paper-soft px-2.5 py-0.5 text-xs font-black tabular-nums text-ink">
-						{ fmt.Sprintf("%d / %d", grp.OwnedCount, grp.TotalCount) }
-					</span>
+					@sectionCountPillWithInfo(sectionInfoTitle(grp), grp.TotalCount, grp.MonitoredCount, grp.OwnedCount, grp.SizeLabel)
 				} else if len(grp.VolumeFiles) == 0 {
 					<span class="rounded-full border border-ink bg-paper-soft px-2.5 py-0.5 text-xs font-black text-muted">
 						Missing
@@ -1109,7 +1107,7 @@ templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view
 			@volumePackFilesPanel(seriesID, grp.VolumeFiles, grp.TotalCount > 0)
 		}
 		if grp.LazyChapters {
-			<div id={ volumeChaptersBodyID(grp.VolumeID) }>
+			<div id={ volumeChaptersBodyID(grp.VolumeID) } class="overflow-hidden rounded-b-[14px]">
 				<div class="flex items-center justify-center gap-2.5 px-4 py-6 text-xs font-bold text-muted">
 					<span class="inline-block size-4 animate-spin rounded-full border-2 border-ink border-t-transparent" aria-hidden="true"></span>
 					<span>Loading chapters…</span>
@@ -1122,11 +1120,11 @@ templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view
 				</div>
 			</div>
 		} else if len(grp.Chapters) > 0 || grp.ChapterQuery != "" {
-			<div id={ volumeChaptersBodyID(grp.VolumeID) }>
+			<div id={ volumeChaptersBodyID(grp.VolumeID) } class="overflow-hidden rounded-b-[14px]">
 				@VolumeChaptersTableBody(seriesID, grp, tablePrefs)
 			</div>
 		} else if len(grp.VolumeFiles) == 0 {
-			<div class="px-4 py-3 text-xs font-semibold text-muted">
+			<div class="rounded-b-[14px] px-4 py-3 text-xs font-semibold text-muted">
 				No volume archive on disk yet — search above for a volume pack or map a file in Manage Files.
 			</div>
 		}
@@ -1272,14 +1270,12 @@ templ ConsolidatedVolumesCard(seriesID string, volumes []view.VolumeGroupView, v
 	<details
 		id="volumes-table-card"
 		open?={ defaultOpen }
-		class="volume-group-card surface overflow-hidden rounded-2xl border-2 border-ink bg-paper-soft"
+		class="volume-group-card surface rounded-2xl border-2 border-ink bg-paper-soft"
 	>
 		<summary class="section-header-bar grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-ink bg-butter-soft px-4 py-2.5 select-none">
 			<span class="flex min-w-0 items-center gap-2 font-display text-base font-black text-ink">
 				<span>Volumes</span>
-				<span class="rounded-full border border-ink bg-paper-soft px-2.5 py-0.5 text-xs font-black tabular-nums text-ink">
-					{ fmt.Sprintf("%d / %d", countOwnedVolumeGroups(volumes), len(volumes)) }
-				</span>
+				@sectionCountPillWithInfo("Volume Information", len(volumes), countMonitoredVolumeGroups(volumes), countOwnedVolumeGroups(volumes), totalVolumesSizeLabel(volumes))
 				if sizeLbl := totalVolumesSizeLabel(volumes); sizeLbl != "" {
 					<span class="hidden text-xs font-semibold tabular-nums text-muted sm:inline">{ sizeLbl }</span>
 				}
@@ -1295,7 +1291,7 @@ templ ConsolidatedVolumesCard(seriesID string, volumes []view.VolumeGroupView, v
 				@sectionHeaderActions(seriesID, "Volumes", "volumes", "")
 			</div>
 		</summary>
-		<div class="overflow-x-auto bg-paper">
+		<div class="overflow-x-auto rounded-b-[14px] bg-paper">
 			<table class="w-full border-collapse text-left text-xs">
 				<thead>
 					<tr class="border-b-2 border-line bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
@@ -1481,6 +1477,34 @@ templ VolumeRowSwapResponse(seriesID string, grp view.VolumeGroupView, cols []vi
 	if oob.ToastMsg != "" {
 		@components.ToastOOB(oob.ToastMsg)
 	}
+}
+
+// sectionCountPillWithInfo renders the owned/total counter pill with a pure-CSS Sonarr-style
+// upward hover card showing Total, Monitored, With Files, and Size on disk.
+templ sectionCountPillWithInfo(infoTitle string, total, monitored, withFiles int, sizeLabel string) {
+	<span class="section-header-interactive hover-card-wrap">
+		<span class="inline-flex cursor-default items-center rounded-full border border-ink bg-paper-soft px-2.5 py-0.5 text-xs font-black tabular-nums text-ink">
+			{ fmt.Sprintf("%d / %d", withFiles, total) }
+		</span>
+		<div
+			class="hover-card hover-card--top surface w-56 rounded-xl border-2 border-ink bg-paper-soft text-xs font-normal shadow-key-lg"
+			role="tooltip"
+		>
+			<div class="rounded-t-[10px] border-b border-line bg-paper-deep px-3.5 py-2 text-center font-sans text-xs font-semibold text-ink">
+				{ infoTitle }
+			</div>
+			<dl class="m-0 grid grid-cols-[1fr_auto] items-baseline gap-x-3 gap-y-1 px-4 py-2.5 font-sans text-xs font-normal">
+				<dt class="text-right text-ink-soft">Total</dt>
+				<dd class="m-0 tabular-nums text-ink">{ fmt.Sprintf("%d", total) }</dd>
+				<dt class="text-right text-ink-soft">Monitored</dt>
+				<dd class="m-0 tabular-nums text-ink">{ fmt.Sprintf("%d", monitored) }</dd>
+				<dt class="text-right text-ink-soft">With Files</dt>
+				<dd class="m-0 tabular-nums text-ink">{ fmt.Sprintf("%d", withFiles) }</dd>
+				<dt class="text-right text-ink-soft">Size on disk</dt>
+				<dd class="m-0 whitespace-nowrap tabular-nums text-ink">{ sectionInfoSizeLabel(sizeLabel) }</dd>
+			</dl>
+		</div>
+	</span>
 }
 
 // sectionHeaderActions renders the 4 Sonarr-style section controls: Automatic Search, Interactive Search,
@@ -2805,6 +2829,30 @@ func sectionScopeForGroup(grp view.VolumeGroupView) string {
 		return "chapters"
 	}
 	return ""
+}
+
+func sectionInfoTitle(grp view.VolumeGroupView) string {
+	if grp.VolumeID == "" {
+		return "Chapter Information"
+	}
+	return grp.Heading + " Information"
+}
+
+func sectionInfoSizeLabel(sizeLabel string) string {
+	if strings.TrimSpace(sizeLabel) == "" {
+		return "0 B"
+	}
+	return sizeLabel
+}
+
+func countMonitoredVolumeGroups(volumes []view.VolumeGroupView) int {
+	n := 0
+	for _, v := range volumes {
+		if v.Monitored {
+			n++
+		}
+	}
+	return n
 }
 
 func sectionActionURL(base, scope, volumeID string) string {

@@ -401,6 +401,7 @@ type VolumeGroupView struct {
 	FilteredCount     int
 	ChapterQuery      string
 	OwnedCount        int
+	MonitoredCount    int
 	TotalCount        int
 	SizeBytes         int64
 	SizeLabel         string

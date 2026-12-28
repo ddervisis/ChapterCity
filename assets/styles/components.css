@@ -887,6 +887,38 @@
     transform: translateY(0);
   }
 
+  /* Upward-opening centered hover card (Sonarr-style section info tooltip) */
+  .hover-card--top {
+    left: 50%;
+    top: auto;
+    bottom: calc(100% + 0.55rem);
+    transform: translate(-50%, 4px);
+  }
+
+  .hover-card--top::before {
+    top: auto;
+    bottom: -0.65rem;
+    height: 0.65rem;
+  }
+
+  .hover-card--top::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: -6px;
+    width: 10px;
+    height: 10px;
+    background: var(--color-paper-soft);
+    border-right: 2px solid var(--color-border);
+    border-bottom: 2px solid var(--color-border);
+    transform: translateX(-50%) rotate(45deg);
+  }
+
+  .hover-card-wrap:hover .hover-card--top,
+  .hover-card-wrap:focus-within .hover-card--top {
+    transform: translate(-50%, 0);
+  }
+
   /* Collapsible icon-rail app shell (.app-shell) */
   .app-shell {
     display: grid;
@@ -1331,9 +1363,13 @@
   }
 
   /* Collapsible Volume group cards (.volume-group-card) */
-  .volume-group-card:not([open]) {
-    content-visibility: auto;
-    contain-intrinsic-size: auto 56px;
+  .volume-group-card > summary {
+    border-top-left-radius: 14px;
+    border-top-right-radius: 14px;
+  }
+
+  .volume-group-card:not([open]) > summary {
+    border-radius: 14px;
   }
 
   .volume-group-card > summary::-webkit-details-marker {

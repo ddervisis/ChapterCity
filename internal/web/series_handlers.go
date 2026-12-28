@@ -904,10 +904,7 @@ func mapVolumeGroupsWithActivity(d *library.SeriesDetail) []view.VolumeGroupView
 			}
 			vg.Chapters = append(vg.Chapters, row)
 		}
-		vg.SizeBytes = sumVolumeGroupSizeBytes(g)
-		if vg.SizeBytes > 0 {
-			vg.SizeLabel = formatByteSize(vg.SizeBytes)
-		}
+		vg.SizeBytes, vg.SizeLabel, vg.MonitoredCount = sumVolumeGroupStats(g)
 		vg.TotalCount = len(vg.Chapters)
 		vg.VolumeFiles = mapVolumePackFilesToView(g.VolumeFiles)
 		out = append(out, vg)
@@ -916,24 +913,29 @@ func mapVolumeGroupsWithActivity(d *library.SeriesDetail) []view.VolumeGroupView
 	return out
 }
 
-func sumVolumeGroupSizeBytes(g library.VolumeGroup) int64 {
+func sumVolumeGroupStats(g library.VolumeGroup) (sizeBytes int64, sizeLabel string, monitored int) {
 	seen := make(map[uuid.UUID]struct{})
-	var total int64
 	for _, ch := range g.Chapters {
+		if ch.Monitored {
+			monitored++
+		}
 		if ch.Edges.MediaFile != nil {
 			if _, dup := seen[ch.Edges.MediaFile.ID]; !dup {
 				seen[ch.Edges.MediaFile.ID] = struct{}{}
-				total += ch.Edges.MediaFile.SizeBytes
+				sizeBytes += ch.Edges.MediaFile.SizeBytes
 			}
 		}
 	}
 	for _, vf := range g.VolumeFiles {
 		if _, dup := seen[vf.ID]; !dup {
 			seen[vf.ID] = struct{}{}
-			total += vf.SizeBytes
+			sizeBytes += vf.SizeBytes
 		}
 	}
-	return total
+	if sizeBytes > 0 {
+		sizeLabel = formatByteSize(sizeBytes)
+	}
+	return sizeBytes, sizeLabel, monitored
 }
 
 func mapVolumePackFilesToView(files []*ent.MediaFile) []view.VolumePackFileView {
