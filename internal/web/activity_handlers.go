@@ -277,28 +277,49 @@ func handleSeriesHistoryDialog(libSvc LibraryService, acq AcquisitionService) ec
 
 		scope := normalizeSearchScope(c.QueryParam("scope"))
 		volID := parseOptionalUUID(c.QueryParam("volume_id"))
-		heading, emptyMsg := seriesHistoryDialogCopy(c.Request().Context(), libSvc, id, scope, volID)
-
-		now := time.Now()
-		var items []view.HistoryRowView
-		if acq != nil {
-			rows, hErr := acq.ListSeriesHistory(c.Request().Context(), id, scope, volID, 100)
-			if hErr != nil {
-				return hErr
-			}
-			items = make([]view.HistoryRowView, 0, len(rows))
-			for _, r := range rows {
-				items = append(items, mapHistoryRowView(now, r))
-			}
+		v, err := buildSeriesHistoryDialogView(c.Request().Context(), libSvc, acq, id, scope, volID)
+		if err != nil {
+			return err
 		}
-
-		return Render(c, http.StatusOK, pages.SeriesHistoryDialogBody(view.SeriesHistoryDialogView{
-			SeriesID:     id.String(),
-			Heading:      heading,
-			EmptyMessage: emptyMsg,
-			Items:        items,
-		}))
+		return Render(c, http.StatusOK, pages.SeriesHistoryDialogBody(v))
 	}
+}
+
+func buildSeriesHistoryDialogView(
+	ctx context.Context,
+	libSvc LibraryService,
+	acq AcquisitionService,
+	seriesID uuid.UUID,
+	scope string,
+	volID *uuid.UUID,
+) (view.SeriesHistoryDialogView, error) {
+	heading, emptyMsg := seriesHistoryDialogCopy(ctx, libSvc, seriesID, scope, volID)
+
+	now := time.Now()
+	var items []view.HistoryRowView
+	if acq != nil {
+		rows, hErr := acq.ListSeriesHistory(ctx, seriesID, scope, volID, 100)
+		if hErr != nil {
+			return view.SeriesHistoryDialogView{}, hErr
+		}
+		items = make([]view.HistoryRowView, 0, len(rows))
+		for _, r := range rows {
+			items = append(items, mapHistoryRowView(now, r))
+		}
+	}
+
+	volStr := ""
+	if volID != nil {
+		volStr = volID.String()
+	}
+	return view.SeriesHistoryDialogView{
+		SeriesID:     seriesID.String(),
+		Scope:        scope,
+		VolumeID:     volStr,
+		Heading:      heading,
+		EmptyMessage: emptyMsg,
+		Items:        items,
+	}, nil
 }
 
 func seriesHistoryDialogCopy(ctx context.Context, libSvc LibraryService, seriesID uuid.UUID, scope string, volID *uuid.UUID) (heading, emptyMsg string) {
@@ -346,11 +367,14 @@ func handleActivityHistoryDetailsGet(acq AcquisitionService) echo.HandlerFunc {
 			return err
 		}
 		row := mapHistoryRowView(time.Now(), *item)
+		row.ReturnSeriesID = strings.TrimSpace(c.QueryParam("series_id"))
+		row.ReturnScope = normalizeSearchScope(c.QueryParam("scope"))
+		row.ReturnVolumeID = strings.TrimSpace(c.QueryParam("volume_id"))
 		return Render(c, http.StatusOK, pages.HistoryDetailsFragment(row))
 	}
 }
 
-func handleActivityHistoryMarkFailedPost(acq AcquisitionService) echo.HandlerFunc {
+func handleActivityHistoryMarkFailedPost(libSvc LibraryService, acq AcquisitionService) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		SetVaryHTMX(c)
 		if acq == nil {
@@ -363,15 +387,29 @@ func handleActivityHistoryMarkFailedPost(acq AcquisitionService) echo.HandlerFun
 		if err := acq.MarkHistoryFailed(c.Request().Context(), id); err != nil {
 			return redirectWithError(c, "/activity/history", err.Error())
 		}
+		const msg = "Marked release as failed and added to Blocklist."
 		if IsHTMXPartial(c.Request()) {
-			data, bErr := buildHistoryPageView(c, acq)
-			if bErr != nil {
-				return bErr
-			}
-			return Render(c, http.StatusOK, pages.HistoryMutationResponse(data, "Marked release as failed and added to Blocklist."))
+			return renderMarkFailedHTMX(c, libSvc, acq, msg)
 		}
-		return redirectWithNotice(c, "/activity/history", "Marked release as failed and added to Blocklist.")
+		return redirectWithNotice(c, "/activity/history", msg)
 	}
+}
+
+func renderMarkFailedHTMX(c echo.Context, libSvc LibraryService, acq AcquisitionService, msg string) error {
+	if seriesID := parseOptionalUUID(c.FormValue("series_id")); seriesID != nil {
+		scope := normalizeSearchScope(c.FormValue("scope"))
+		volID := parseOptionalUUID(c.FormValue("volume_id"))
+		dlg, err := buildSeriesHistoryDialogView(c.Request().Context(), libSvc, acq, *seriesID, scope, volID)
+		if err != nil {
+			return err
+		}
+		return Render(c, http.StatusOK, pages.SeriesHistoryMutationResponse(dlg, msg))
+	}
+	data, err := buildHistoryPageView(c, acq)
+	if err != nil {
+		return err
+	}
+	return Render(c, http.StatusOK, pages.HistoryMutationResponse(data, msg))
 }
 
 func buildHistoryPageView(c echo.Context, acq AcquisitionService) (view.HistoryPageView, error) {

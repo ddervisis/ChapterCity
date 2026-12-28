@@ -219,9 +219,99 @@ func TestSeriesLargeChapterListOOBUpdatesRowBeyondPage50(t *testing.T) {
 		}
 	}
 	if volID != "" {
-		togRec := postHTMXForm(t, srv, "/volumes/"+volID+"/monitor", url.Values{"series_id": {seriesID}, "row_mode": {"1"}})
-		if togRec.Code != http.StatusOK || !strings.Contains(togRec.Body.String(), `id="volume-row-`+volID+`"`) {
-			t.Fatalf("POST /volumes/%s/monitor row_mode=1 = %d, unexpected body", volID, togRec.Code)
+		assertVolumeRowMonitorOOB(t, srv, seriesID, volID)
+	}
+
+	assertSeriesPollAndMonitorOOB(t, srv, seriesID, ch60ID, volID)
+	assertSeriesHistoryModalMarkFailed(t, srv, seriesID)
+}
+
+const testFormSeriesID = "series_id"
+
+func assertVolumeRowMonitorOOB(t *testing.T, srv *web.Server, seriesID, volID string) {
+	t.Helper()
+
+	togRec := postHTMXForm(t, srv, "/volumes/"+volID+"/monitor", url.Values{testFormSeriesID: {seriesID}, "row_mode": {"1"}})
+	togBody := togRec.Body.String()
+	for _, needle := range []string{
+		`id="volume-row-` + volID + `"`,
+		`id="section-stats-volumes" hx-swap-oob="outerHTML"`,
+		`id="series-search-monitored" hx-swap-oob="outerHTML"`,
+	} {
+		if togRec.Code != http.StatusOK || !strings.Contains(togBody, needle) {
+			t.Fatalf("POST /volumes/%s/monitor row_mode=1 = %d, missing %q", volID, togRec.Code, needle)
 		}
+	}
+}
+
+func assertSeriesPollAndMonitorOOB(t *testing.T, srv *web.Server, seriesID, chID, volID string) {
+	t.Helper()
+
+	// 2s chapters-poll OOB-syncs section header stats, hero disk size, Manage Files button, and watched volume rows.
+	pollRec := httptest.NewRecorder()
+	pollReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/series/"+seriesID+"/chapters-poll?watch="+chID+"&watch_vol="+volID, nil)
+	pollReq.Header.Set("HX-Request", "true")
+	srv.Handler().ServeHTTP(pollRec, pollReq)
+	pollBody := pollRec.Body.String()
+	for _, needle := range []string{
+		`id="section-stats-chapters" hx-swap-oob="outerHTML"`,
+		`id="section-stats-volumes" hx-swap-oob="outerHTML"`,
+		`id="series-disk-size" hx-swap-oob="outerHTML"`,
+		`id="series-manage-files-btn"`,
+		`hx-swap-oob="outerHTML"`,
+		`id="volume-row-` + volID + `" hx-swap-oob="outerHTML"`,
+	} {
+		if pollRec.Code != http.StatusOK || !strings.Contains(pollBody, needle) {
+			t.Fatalf("chapters-poll missing OOB target %q (code=%d)", needle, pollRec.Code)
+		}
+	}
+
+	// Chapter monitor toggle OOB-syncs parent section hover stats + top-bar Search Monitored.
+	chMonRec := postHTMXForm(t, srv, "/chapters/"+chID+"/monitor", url.Values{testFormSeriesID: {seriesID}})
+	if chMonRec.Code != http.StatusOK || !strings.Contains(chMonRec.Body.String(), `id="section-stats-chapters" hx-swap-oob="outerHTML"`) {
+		t.Fatalf("chapter monitor toggle missing OOB section stats (code=%d)", chMonRec.Code)
+	}
+
+	// Series hero bookmark toggle OOB-syncs #edit-series-dialog and #series-expand-toggle.
+	serMonRec := postHTMXForm(t, srv, "/series/"+seriesID+"/monitor", nil)
+	serMonBody := serMonRec.Body.String()
+	if serMonRec.Code != http.StatusOK ||
+		!strings.Contains(serMonBody, `id="edit-series-dialog" popover="auto" hx-swap-oob="outerHTML"`) ||
+		!strings.Contains(serMonBody, `id="series-expand-toggle" hx-swap-oob="outerHTML"`) {
+		t.Fatalf("series monitor toggle missing OOB edit dialog / expand toggle sync (code=%d)", serMonRec.Code)
+	}
+}
+
+func assertSeriesHistoryModalMarkFailed(t *testing.T, srv *web.Server, seriesID string) {
+	t.Helper()
+
+	histDlgRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(histDlgRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/series/"+seriesID+"/history-dialog", nil))
+	const prefix = `hx-get="/activity/history/`
+	_, rest, ok := strings.Cut(histDlgRec.Body.String(), prefix)
+	if !ok {
+		t.Fatalf("expected history event details trigger in series history dialog (code=%d)", histDlgRec.Code)
+	}
+	evPath, _, ok := strings.Cut(rest, `"`)
+	if !ok {
+		t.Fatalf("malformed history details URL in dialog")
+	}
+	evURL := "/activity/history/" + evPath
+	if !strings.Contains(evURL, "series_id="+seriesID) {
+		t.Fatalf("series history details trigger %q missing series_id context", evURL)
+	}
+
+	detRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(detRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, evURL, nil))
+	if detRec.Code != http.StatusOK || !strings.Contains(detRec.Body.String(), `hx-target="#section-history-body"`) {
+		t.Fatalf("history details from series modal must target #section-history-body (code=%d)", detRec.Code)
+	}
+
+	evID, _, _ := strings.Cut(evPath, "?")
+	failRec := postHTMXForm(t, srv, "/activity/history/"+evID+"/failed", url.Values{testFormSeriesID: {seriesID}})
+	if failRec.Code != http.StatusOK ||
+		!strings.Contains(failRec.Body.String(), `History —`) ||
+		!strings.Contains(failRec.Body.String(), `Marked release as failed and added to Blocklist.`) {
+		t.Fatalf("mark failed from series history modal failed: code=%d", failRec.Code)
 	}
 }

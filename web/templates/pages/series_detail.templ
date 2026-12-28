@@ -30,18 +30,7 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 			</form>
 			@SeriesSearchMonitoredButton(data.ID, data.HasMonitoredTargets, false)
 			<span class="mx-1.5 hidden h-7 w-0.5 bg-line sm:block" aria-hidden="true"></span>
-			<button
-				type="button"
-				popovertarget="manage-files-dialog"
-				hx-get={ "/series/" + data.ID + "/files-dialog" }
-				hx-target="#manage-files-dialog-body"
-				hx-indicator="#manage-files-dialog"
-				class={ toolbarFilesLinkClass(data.UnmatchedFiles) }
-				title={ manageFilesToolbarTitle(data.TotalMediaFiles, data.UnmatchedFiles) }
-			>
-				<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#file"></use></svg>
-				<span>Manage<br/>Files</span>
-			</button>
+			@SeriesManageFilesButton(data.ID, data.TotalMediaFiles, data.UnmatchedFiles, false)
 			<button
 				type="button"
 				popovertarget="section-history-dialog"
@@ -153,7 +142,7 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 							<svg class="size-3.5 shrink-0" width="14" height="14" aria-hidden="true"><use href="/static/icons.svg#folder"></use></svg>
 							<span class="break-all">{ data.DiskPath }</span>
 						</span>
-						<span class="inline-flex items-center rounded-lg border border-ink bg-paper-soft px-2.5 py-1 font-display font-extrabold tabular-nums text-ink" title="Disk Usage">
+						<span id="series-disk-size" class="inline-flex items-center rounded-lg border border-ink bg-paper-soft px-2.5 py-1 font-display font-extrabold tabular-nums text-ink" title="Disk Usage">
 							{ data.DiskSizeLabel }
 						</span>
 						<span class="inline-flex items-center rounded-lg border border-ink bg-paper-soft px-2.5 py-1 font-display font-extrabold text-ink uppercase" title={ heroProfilesTooltip(data) }>
@@ -224,7 +213,7 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 				</div>
 			}
 		</div>
-		@SeriesEditDialog(data)
+		@SeriesEditDialog(data, false)
 		@SeriesMonitoringDialog(data, false)
 		@SeriesManageFilesDialog(data, false)
 		@SeriesHistoryDialog()
@@ -259,6 +248,26 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 			</form>
 		</div>
 	}
+}
+
+// SeriesManageFilesButton renders the top-bar Manage Files button (supports live OOB updates for file count tooltip & unmatched tint).
+templ SeriesManageFilesButton(seriesID string, totalMediaFiles, unmatchedFiles int, oob bool) {
+	<button
+		id="series-manage-files-btn"
+		type="button"
+		popovertarget="manage-files-dialog"
+		hx-get={ "/series/" + seriesID + "/files-dialog" }
+		hx-target="#manage-files-dialog-body"
+		hx-indicator="#manage-files-dialog"
+		if oob {
+			hx-swap-oob="outerHTML"
+		}
+		class={ toolbarFilesLinkClass(unmatchedFiles) }
+		title={ manageFilesToolbarTitle(totalMediaFiles, unmatchedFiles) }
+	>
+		<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#file"></use></svg>
+		<span>Manage<br/>Files</span>
+	</button>
 }
 
 // SeriesSearchMonitoredButton renders the top-bar Search Monitored action, disabled & dimmed when
@@ -355,7 +364,7 @@ templ SeriesTabPanel(data view.SeriesDetailView, oob bool) {
 
 // SeriesChaptersPollSentinel drives live 2s polling via targeted OOB row swaps without replacing #series-chapters
 // or collapsing open <details> volume/chapter groups.
-templ SeriesChaptersPollSentinel(seriesID string, active bool, watchIDs []string, oob bool) {
+templ SeriesChaptersPollSentinel(seriesID string, active bool, watchChIDs, watchVolIDs []string, oob bool) {
 	<div
 		id="series-chapters-poll"
 		hidden
@@ -363,7 +372,7 @@ templ SeriesChaptersPollSentinel(seriesID string, active bool, watchIDs []string
 			hx-swap-oob="outerHTML"
 		}
 		if active {
-			hx-get={ seriesChaptersPollURL(seriesID, watchIDs) }
+			hx-get={ seriesChaptersPollURL(seriesID, watchChIDs, watchVolIDs) }
 			hx-trigger="every 2s"
 			hx-swap="none"
 		}
@@ -379,7 +388,7 @@ templ SeriesChaptersBlock(data view.SeriesDetailView, oob bool) {
 		}
 		class="flex flex-col gap-4"
 	>
-		@SeriesChaptersPollSentinel(data.ID, data.HasActiveDownloads, activeChapterIDsFromDetail(data), false)
+		@SeriesChaptersPollSentinel(data.ID, data.HasActiveDownloads, activeChapterIDsFromDetail(data), activeVolumeIDsFromDetail(data), false)
 		if len(data.VolumeGroups) == 0 {
 			<div class="surface rounded-2xl border-2 border-dashed border-line bg-paper-soft p-8 text-center">
 				<p class="font-display text-lg font-black text-ink">No chapters listed yet</p>
@@ -398,34 +407,55 @@ templ SeriesChaptersBlock(data view.SeriesDetailView, oob bool) {
 	</div>
 }
 
-// SeriesChaptersPollResponse refreshes only active/watched chapter rows plus hero/sidebar counters
+// SeriesChaptersPollResponse refreshes only active/watched chapter & volume rows plus section/hero/sidebar counters
 // so open <details> groups and scroll position are never disturbed.
-templ SeriesChaptersPollResponse(data view.SeriesDetailView, watchRows []view.ChapterRowView, nextWatchIDs []string, wantedCount, queueCount int) {
-	@SeriesChaptersPollSentinel(data.ID, data.HasActiveDownloads, nextWatchIDs, true)
-	if len(watchRows) > 0 {
+templ SeriesChaptersPollResponse(data view.SeriesDetailView, upd view.SeriesPollUpdate, wantedCount, queueCount int) {
+	@SeriesChaptersPollSentinel(data.ID, data.HasActiveDownloads, upd.NextWatchChapters, upd.NextWatchVolumes, true)
+	if len(upd.WatchChapters) > 0 || len(upd.WatchVolumes) > 0 {
 		<table hidden>
 			<tbody>
-				for _, ch := range watchRows {
+				for _, ch := range upd.WatchChapters {
 					@ChapterRowOOB(data.ID, ch, data.ChapterTablePrefs.Columns)
+				}
+				for _, vol := range upd.WatchVolumes {
+					@VolumeRowOOB(data.ID, vol, data.VolumeTablePrefs.Columns)
 				}
 			</tbody>
 		</table>
 	}
+	@SeriesSectionHeadersStatsOOB(data)
 	@SeriesOwnedSummaryOOB(data.OwnedVolumes, data.TotalVolumes, data.OwnedChapters, data.TotalChapters)
+	@SeriesDiskSizeOOB(data.DiskSizeLabel)
+	@SeriesManageFilesButton(data.ID, data.TotalMediaFiles, data.UnmatchedFiles, true)
 	@components.NavBadgeWantedOOB(wantedCount)
 	@components.NavBadgeQueueOOB(queueCount)
 }
 
+// SeriesSectionHeadersStatsOOB OOB-updates every section header's counter pill, hover info card, and disk size.
+templ SeriesSectionHeadersStatsOOB(data view.SeriesDetailView) {
+	for _, grp := range chapterBearingGroups(data.VolumeGroups) {
+		if grp.TotalCount > 0 {
+			@sectionHeaderStats(sectionStatsID(grp.VolumeID), sectionInfoTitle(grp), grp.TotalCount, grp.MonitoredCount, grp.OwnedCount, grp.SizeLabel, true)
+		}
+	}
+	if standalone := standaloneVolumeGroups(data.VolumeGroups); len(standalone) > 0 {
+		@sectionHeaderStats("section-stats-volumes", "Volume Information", len(standalone), countMonitoredVolumeGroups(standalone), countOwnedVolumeGroups(standalone), totalVolumesSizeLabel(standalone), true)
+	}
+}
+
 // SeriesGrabSwapResponse keeps open <details> groups and #interactive-search-dialog intact while
-// arming the 2s poll sentinel and OOB-updating affected chapter rows, sidebar badge, and toast.
-templ SeriesGrabSwapResponse(data *view.SeriesDetailView, watchRows []view.ChapterRowView, nextWatchIDs []string, queueCount int, toastMsg string) {
+// arming the 2s poll sentinel and OOB-updating affected chapter/volume rows, sidebar badge, and toast.
+templ SeriesGrabSwapResponse(data *view.SeriesDetailView, upd view.SeriesPollUpdate, queueCount int, toastMsg string) {
 	if data != nil {
-		@SeriesChaptersPollSentinel(data.ID, data.HasActiveDownloads, nextWatchIDs, true)
-		if len(watchRows) > 0 {
+		@SeriesChaptersPollSentinel(data.ID, data.HasActiveDownloads, upd.NextWatchChapters, upd.NextWatchVolumes, true)
+		if len(upd.WatchChapters) > 0 || len(upd.WatchVolumes) > 0 {
 			<table hidden>
 				<tbody>
-					for _, ch := range watchRows {
+					for _, ch := range upd.WatchChapters {
 						@ChapterRowOOB(data.ID, ch, data.ChapterTablePrefs.Columns)
+					}
+					for _, vol := range upd.WatchVolumes {
+						@VolumeRowOOB(data.ID, vol, data.VolumeTablePrefs.Columns)
 					}
 				</tbody>
 			</table>
@@ -999,16 +1029,31 @@ templ ManageFilesBulkSwapResponse(s view.ManageFilesBulkSwapView) {
 				@ManageFilesBulkGroupDialog(s.SeriesID, s.InDialog, true)
 		}
 	}
+	if len(s.UpdatedChapters) > 0 || len(s.UpdatedVolumes) > 0 {
+		<table hidden>
+			<tbody>
+				for _, ch := range s.UpdatedChapters {
+					@ChapterRowOOB(s.SeriesID, ch, s.ChapterCols)
+				}
+				for _, vol := range s.UpdatedVolumes {
+					@VolumeRowOOB(s.SeriesID, vol, s.VolumeCols)
+				}
+			</tbody>
+		</table>
+	}
 	if s.ToastMsg != "" {
 		@components.ToastOOB(s.ToastMsg)
 	}
 }
 
-// SeriesMonitorSwapResponse swaps the hero Series monitor bookmark and syncs #series-chapters + #nav-badge-wanted OOB.
+// SeriesMonitorSwapResponse swaps the hero Series monitor bookmark and syncs #series-chapters,
+// #edit-series-dialog, #series-expand-toggle, and #nav-badge-wanted OOB.
 templ SeriesMonitorSwapResponse(data *view.SeriesDetailView, seriesID string, monitored bool, wantedCount int) {
 	@SeriesMonitorForm(seriesID, monitored)
 	if data != nil {
 		@SeriesChaptersBlock(*data, true)
+		@SeriesEditDialog(*data, true)
+		@SeriesExpandToggleButton(*data, true)
 	}
 	@components.NavBadgeWantedOOB(wantedCount)
 }
@@ -1109,13 +1154,12 @@ templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view
 					</span>
 				}
 				if grp.TotalCount > 0 {
-					@sectionCountPillWithInfo(sectionInfoTitle(grp), grp.TotalCount, grp.MonitoredCount, grp.OwnedCount, grp.SizeLabel)
+					@sectionHeaderStats(sectionStatsID(grp.VolumeID), sectionInfoTitle(grp), grp.TotalCount, grp.MonitoredCount, grp.OwnedCount, grp.SizeLabel, false)
 				} else if len(grp.VolumeFiles) == 0 {
 					<span class="rounded-lg border border-ink bg-paper-soft px-2.5 py-0.5 text-[13px] font-semibold text-muted">
 						Missing
 					</span>
-				}
-				if grp.SizeLabel != "" {
+				} else if grp.SizeLabel != "" {
 					<span class="hidden font-sans text-sm font-normal tabular-nums text-muted sm:inline">{ grp.SizeLabel }</span>
 				}
 			</span>
@@ -1310,10 +1354,7 @@ templ ConsolidatedVolumesCard(seriesID string, volumes []view.VolumeGroupView, v
 		<summary class="section-header-bar grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-ink bg-butter-soft px-5 py-3.5 select-none">
 			<span class="flex min-w-0 items-center gap-2.5 font-display text-xl font-bold tracking-tight text-ink">
 				<span>Volumes</span>
-				@sectionCountPillWithInfo("Volume Information", len(volumes), countMonitoredVolumeGroups(volumes), countOwnedVolumeGroups(volumes), totalVolumesSizeLabel(volumes))
-				if sizeLbl := totalVolumesSizeLabel(volumes); sizeLbl != "" {
-					<span class="hidden font-sans text-sm font-normal tabular-nums text-muted sm:inline">{ sizeLbl }</span>
-				}
+				@sectionHeaderStats("section-stats-volumes", "Volume Information", len(volumes), countMonitoredVolumeGroups(volumes), countOwnedVolumeGroups(volumes), totalVolumesSizeLabel(volumes), false)
 			</span>
 			<span
 				class="section-header-interactive inline-flex cursor-pointer items-center justify-center rounded-full p-1 text-ink-soft transition-colors hover:text-[var(--color-accent)]"
@@ -1369,7 +1410,22 @@ templ ConsolidatedVolumesCard(seriesID string, volumes []view.VolumeGroupView, v
 
 // VolumeTableRow renders one volume entry inside ConsolidatedVolumesCard (swapped in place on monitor toggle).
 templ VolumeTableRow(seriesID string, grp view.VolumeGroupView, cols []view.TableColumnView) {
-	<tr id={ "volume-row-" + grp.VolumeID } class="text-sm hover:bg-paper-soft/60">
+	@volumeTableRowInner(seriesID, grp, cols, false)
+}
+
+// VolumeRowOOB renders one volume row for out-of-band HTMX replacement (2s poll, grab, bulk file edit).
+templ VolumeRowOOB(seriesID string, grp view.VolumeGroupView, cols []view.TableColumnView) {
+	@volumeTableRowInner(seriesID, grp, cols, true)
+}
+
+templ volumeTableRowInner(seriesID string, grp view.VolumeGroupView, cols []view.TableColumnView, oob bool) {
+	<tr
+		id={ "volume-row-" + grp.VolumeID }
+		if oob {
+			hx-swap-oob="outerHTML"
+		}
+		class="text-sm hover:bg-paper-soft/60"
+	>
 		<td class="w-10 px-3 py-1.5 text-center whitespace-nowrap">
 			if !grp.SeriesMonitored {
 				@disabledBookmarkButton()
@@ -1490,7 +1546,9 @@ templ volumeColumnCell(key string, grp view.VolumeGroupView) {
 			</td>
 		case "status":
 			<td class="px-3 py-2 whitespace-nowrap">
-				if len(grp.VolumeFiles) > 0 {
+				if grp.DownloadState != "" {
+					@chapterDownloadBadge(grp.DownloadState, grp.DownloadLabel, grp.DownloadError, grp.DownloadProgress)
+				} else if len(grp.VolumeFiles) > 0 {
 					<div class="inline-flex flex-wrap items-center gap-1.5">
 						<span
 							class="rounded-full border border-ink bg-leaf-soft px-2 py-0.5 font-display text-[11px] font-extrabold text-ink"
@@ -1521,6 +1579,22 @@ templ VolumeRowSwapResponse(seriesID string, grp view.VolumeGroupView, cols []vi
 	if oob.ToastMsg != "" {
 		@components.ToastOOB(oob.ToastMsg)
 	}
+}
+
+// sectionHeaderStats wraps the section counter pill + hover info card + disk size with a stable ID for live OOB swaps.
+templ sectionHeaderStats(statsID, infoTitle string, total, monitored, withFiles int, sizeLabel string, oob bool) {
+	<span
+		id={ statsID }
+		if oob {
+			hx-swap-oob="outerHTML"
+		}
+		class="inline-flex items-center gap-2.5"
+	>
+		@sectionCountPillWithInfo(infoTitle, total, monitored, withFiles, sizeLabel)
+		if sizeLabel != "" {
+			<span class="hidden font-sans text-sm font-normal tabular-nums text-muted sm:inline">{ sizeLabel }</span>
+		}
+	</span>
 }
 
 // sectionCountPillWithInfo renders the owned/total counter pill with a pure-CSS Sonarr-style
@@ -1712,7 +1786,7 @@ templ SeriesHistoryDialogBody(v view.SeriesHistoryDialogView) {
 								<button
 									type="button"
 									popovertarget="history-details-dialog"
-									hx-get={ "/activity/history/" + ev.ID }
+									hx-get={ historyDetailsURL(ev.ID, v.SeriesID, v.Scope, v.VolumeID) }
 									hx-target="#history-details-body"
 									hx-swap="innerHTML"
 									class="icon-action"
@@ -1733,6 +1807,14 @@ templ SeriesHistoryDialogBody(v view.SeriesHistoryDialogView) {
 			Close
 		</button>
 	</div>
+}
+
+// SeriesHistoryMutationResponse refreshes #section-history-body and emits an OOB toast after Mark as Failed.
+templ SeriesHistoryMutationResponse(v view.SeriesHistoryDialogView, toastMsg string) {
+	@SeriesHistoryDialogBody(v)
+	if toastMsg != "" {
+		@components.ToastOOB(toastMsg)
+	}
 }
 
 // disabledBookmarkButton renders the locked Sonarr-style bookmark when the parent Series is unmonitored.
@@ -1949,6 +2031,29 @@ templ SeriesOwnedSummaryOOB(ownedVols, totalVols, ownedCh, totalCh int) {
 	</span>
 }
 
+// SeriesDiskSizeOOB updates the hero #series-disk-size chip out-of-band after imports or rescans.
+templ SeriesDiskSizeOOB(diskSizeLabel string) {
+	<span id="series-disk-size" hx-swap-oob="outerHTML" class="inline-flex items-center rounded-lg border border-ink bg-paper-soft px-2.5 py-1 font-display font-extrabold tabular-nums text-ink" title="Disk Usage">
+		{ diskSizeLabel }
+	</span>
+}
+
+templ chapterDownloadBadge(state, label, errMsg string, pct int) {
+	<div class="inline-flex flex-col gap-1">
+		<span class={ chapterDownloadBadgeClass(state) } title={ errMsg }>
+			if state != "failed" {
+				<span class="size-1.5 animate-pulse rounded-full bg-ink" aria-hidden="true"></span>
+			}
+			<span>{ label }</span>
+		</span>
+		if state == "downloading" {
+			<div class="h-1.5 w-24 overflow-hidden rounded-full border border-ink bg-paper-deep">
+				<div class="h-full bg-leaf" style={ fmt.Sprintf("width:%d%%", pct) }></div>
+			</div>
+		}
+	</div>
+}
+
 templ seriesSearchStateOOB(seriesID string, oob view.ChapterSwapOOB) {
 	if oob.UpdateSearchState {
 		@SeriesSearchMonitoredButton(seriesID, oob.HasMonitoredTargets, true)
@@ -1962,6 +2067,17 @@ templ seriesSearchStateOOB(seriesID string, oob view.ChapterSwapOOB) {
 			oob.SectionSearch.VolumeID,
 			oob.SectionSearch.Disabled,
 			oob.SectionSearch.Title,
+			true,
+		)
+	}
+	if oob.SectionStats != nil {
+		@sectionHeaderStats(
+			oob.SectionStats.ID,
+			oob.SectionStats.InfoTitle,
+			oob.SectionStats.Total,
+			oob.SectionStats.Monitored,
+			oob.SectionStats.WithFiles,
+			oob.SectionStats.SizeLabel,
 			true,
 		)
 	}
@@ -1994,10 +2110,13 @@ templ VolumeGroupSwapResponse(seriesID string, grp view.VolumeGroupView, tablePr
 }
 
 // SeriesEditDialog renders the native popover modal for editing Series profiles, library, and monitoring.
-templ SeriesEditDialog(data view.SeriesDetailView) {
+templ SeriesEditDialog(data view.SeriesDetailView, oob bool) {
 	<div
 		id="edit-series-dialog"
 		popover="auto"
+		if oob {
+			hx-swap-oob="outerHTML"
+		}
 		class="site-dialog surface w-full max-w-md rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg"
 		role="dialog"
 		aria-label="Edit series settings"
@@ -2625,10 +2744,12 @@ templ InteractiveSearchResults(v view.InteractiveSearchView) {
 	</div>
 }
 
-// SeriesRefreshSwapResponse renders the refreshed tab panel plus OOB hero owned count, Wanted badge, reset dialogs, and toast.
+// SeriesRefreshSwapResponse renders the refreshed tab panel plus OOB hero stats, Manage Files button, Wanted badge, reset dialogs, and toast.
 templ SeriesRefreshSwapResponse(data view.SeriesDetailView, wantedCount int, toastMsg string) {
 	@SeriesTabPanel(data, true)
 	@SeriesOwnedSummaryOOB(data.OwnedVolumes, data.TotalVolumes, data.OwnedChapters, data.TotalChapters)
+	@SeriesDiskSizeOOB(data.DiskSizeLabel)
+	@SeriesManageFilesButton(data.ID, data.TotalMediaFiles, data.UnmatchedFiles, true)
 	@components.NavBadgeWantedOOB(wantedCount)
 	@SeriesMonitoringDialog(data, true)
 	@SeriesManageFilesDialog(data, true)
@@ -2958,6 +3079,21 @@ func countMonitoredVolumeGroups(volumes []view.VolumeGroupView) int {
 	return n
 }
 
+func sectionStatsID(volumeID string) string {
+	if volumeID == "" {
+		return "section-stats-chapters"
+	}
+	return "section-stats-vol-" + volumeID
+}
+
+func historyDetailsURL(eventID, seriesID, scope, volumeID string) string {
+	return view.QueryURL("/activity/history/"+eventID, [][2]string{
+		{"series_id", seriesID},
+		{"scope", scope},
+		{"volume_id", volumeID},
+	})
+}
+
 func sectionAutoSearchID(volumeID string) string {
 	if volumeID == "" {
 		return "section-auto-search-chapters"
@@ -3099,12 +3235,11 @@ func manageFilesBulkLangDialogID(inDialog bool) string {
 	return manageFilesScope(inDialog) + "-bulk-lang-dialog"
 }
 
-func seriesChaptersPollURL(seriesID string, watchIDs []string) string {
-	base := "/series/" + seriesID + "/chapters-poll"
-	if len(watchIDs) == 0 {
-		return base
-	}
-	return base + "?watch=" + url.QueryEscape(strings.Join(watchIDs, ","))
+func seriesChaptersPollURL(seriesID string, watchChIDs, watchVolIDs []string) string {
+	return view.QueryURL("/series/"+seriesID+"/chapters-poll", [][2]string{
+		{"watch", strings.Join(watchChIDs, ",")},
+		{"watch_vol", strings.Join(watchVolIDs, ",")},
+	})
 }
 
 func activeChapterIDsFromDetail(data view.SeriesDetailView) []string {
@@ -3116,6 +3251,22 @@ func activeChapterIDsFromDetail(data view.SeriesDetailView) []string {
 				if len(ids) >= 64 {
 					return ids
 				}
+			}
+		}
+	}
+	return ids
+}
+
+func activeVolumeIDsFromDetail(data view.SeriesDetailView) []string {
+	var ids []string
+	for _, grp := range data.VolumeGroups {
+		if grp.VolumeID == "" || grp.TotalCount > 0 || len(grp.Chapters) > 0 {
+			continue
+		}
+		if grp.DownloadState != "" {
+			ids = append(ids, grp.VolumeID)
+			if len(ids) >= 64 {
+				return ids
 			}
 		}
 	}

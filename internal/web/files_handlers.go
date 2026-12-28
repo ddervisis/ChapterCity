@@ -205,8 +205,7 @@ func handleSeriesFilesBulkUpdate(libSvc LibraryService) echo.HandlerFunc {
 			for _, u := range ids {
 				idStrs = append(idStrs, u.String())
 			}
-			c.Response().Header().Set("HX-Reswap", "none")
-			return Render(c, http.StatusOK, pages.ManageFilesBulkSwapResponse(view.ManageFilesBulkSwapView{
+			swap := view.ManageFilesBulkSwapView{
 				SeriesID:           id.String(),
 				InDialog:           inDialog,
 				SingleFileID:       singleFileID,
@@ -217,11 +216,68 @@ func handleSeriesFilesBulkUpdate(libSvc LibraryService) echo.HandlerFunc {
 				LanguageOptions:    toLanguageOptions(),
 				QualityTierOptions: toQualityTierOptions(),
 				ToastMsg:           msg,
-			}))
+			}
+			populateAffectedRowsForBulkFiles(c, libSvc, id, ids, &swap)
+			c.Response().Header().Set("HX-Reswap", "none")
+			return Render(c, http.StatusOK, pages.ManageFilesBulkSwapResponse(swap))
 		}
 
 		return redirectWithNotice(c, returnURL, msg)
 	}
+}
+
+func populateAffectedRowsForBulkFiles(c echo.Context, libSvc LibraryService, seriesID uuid.UUID, fileIDs []uuid.UUID, swap *view.ManageFilesBulkSwapView) {
+	detail, err := libSvc.GetSeriesDetail(c.Request().Context(), seriesID)
+	if err != nil {
+		return
+	}
+	affected := make(map[uuid.UUID]struct{}, len(fileIDs))
+	for _, u := range fileIDs {
+		affected[u] = struct{}{}
+	}
+	chPrefs := ReadTablePrefs(c.Request(), tableKeyChapters, chaptersTableDialogID, "/series/"+seriesID.String())
+	volPrefs := ReadTablePrefs(c.Request(), tableKeyVolumes, volumesTableDialogID, "/series/"+seriesID.String())
+	vd := mapSeriesDetailToView(detail, "chapters", chPrefs)
+	swap.ChapterCols = chPrefs.Columns
+	swap.VolumeCols = volPrefs.Columns
+
+	chIDs, volIDs := collectAffectedChapterAndVolumeIDs(detail, affected)
+	for _, grp := range vd.VolumeGroups {
+		if grp.VolumeID != "" && grp.TotalCount == 0 && len(grp.Chapters) == 0 {
+			if _, ok := volIDs[grp.VolumeID]; ok {
+				swap.UpdatedVolumes = append(swap.UpdatedVolumes, grp)
+			}
+			continue
+		}
+		for _, ch := range grp.Chapters {
+			if _, ok := chIDs[ch.ID]; ok {
+				swap.UpdatedChapters = append(swap.UpdatedChapters, ch)
+			}
+		}
+	}
+}
+
+func collectAffectedChapterAndVolumeIDs(detail *library.SeriesDetail, affected map[uuid.UUID]struct{}) (chIDs, volIDs map[string]struct{}) {
+	chIDs = make(map[string]struct{})
+	volIDs = make(map[string]struct{})
+	for _, g := range detail.VolumeGroups {
+		for _, ch := range g.Chapters {
+			if ch.MediaFileID != nil {
+				if _, ok := affected[*ch.MediaFileID]; ok {
+					chIDs[ch.ID.String()] = struct{}{}
+				}
+			}
+		}
+		if g.Volume != nil && len(g.Chapters) == 0 {
+			for _, vf := range g.VolumeFiles {
+				if _, ok := affected[vf.ID]; ok {
+					volIDs[g.Volume.ID.String()] = struct{}{}
+					break
+				}
+			}
+		}
+	}
+	return chIDs, volIDs
 }
 
 func respondBulkFileError(c echo.Context, returnURL, msg string) error {

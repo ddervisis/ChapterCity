@@ -39,6 +39,7 @@ func handleSeriesToggleMonitor(libSvc LibraryService) echo.HandlerFunc {
 				mapped := mapSeriesDetailToView(detail, "chapters", tablePrefs)
 				mapped.VolumeTablePrefs = volTablePrefs
 				applySeriesDetailSort(c, &mapped)
+				populateSeriesEditOptions(ctx, libSvc, &mapped)
 				vd = &mapped
 			}
 			return Render(c, http.StatusOK, pages.SeriesMonitorSwapResponse(vd, id.String(), monitored, wanted))
@@ -109,6 +110,7 @@ func handleVolumeToggleMonitor(libSvc LibraryService) echo.HandlerFunc {
 		}
 		if c.FormValue("row_mode") == "1" {
 			oob.SectionSearch = buildVolumesSectionSearchOOB(groups)
+			oob.SectionStats = buildVolumesSectionStatsOOB(groups)
 			volPrefs := ReadTablePrefs(c.Request(), tableKeyVolumes, volumesTableDialogID, seriesReturnPath(c.FormValue("series_id")))
 			return true, Render(c, http.StatusOK, pages.VolumeRowSwapResponse(detail.Series.ID.String(), grp, volPrefs.Columns, oob))
 		}
@@ -134,9 +136,59 @@ func handleChapterToggleMonitor(libSvc LibraryService) echo.HandlerFunc {
 			UpdateSearchState:   true,
 			HasMonitoredTargets: hasAnyMonitoredTargets(groups),
 			SectionSearch:       buildGroupSectionSearchOOB(parentGrp),
+			SectionStats:        buildGroupSectionStatsOOB(parentGrp),
 		}
 		return true, Render(c, http.StatusOK, pages.ChapterRowSwapResponse(detail.Series.ID.String(), row, tablePrefs.Columns, oob))
 	})
+}
+
+func buildVolumesSectionStatsOOB(groups []view.VolumeGroupView) *view.SectionStatsOOB {
+	total, monitored, owned := 0, 0, 0
+	var sizeBytes int64
+	for _, g := range groups {
+		if g.VolumeID != "" && g.TotalCount == 0 && len(g.Chapters) == 0 {
+			total++
+			if g.Monitored {
+				monitored++
+			}
+			if len(g.VolumeFiles) > 0 {
+				owned++
+			}
+			sizeBytes += g.SizeBytes
+		}
+	}
+	sizeLabel := ""
+	if sizeBytes > 0 {
+		sizeLabel = formatByteSize(sizeBytes)
+	}
+	return &view.SectionStatsOOB{
+		ID:        "section-stats-volumes",
+		InfoTitle: "Volume Information",
+		Total:     total,
+		Monitored: monitored,
+		WithFiles: owned,
+		SizeLabel: sizeLabel,
+	}
+}
+
+func buildGroupSectionStatsOOB(grp view.VolumeGroupView) *view.SectionStatsOOB {
+	if grp.TotalCount == 0 {
+		return nil
+	}
+	id := "section-stats-chapters"
+	infoTitle := "Chapter Information"
+	if grp.VolumeID != "" {
+		id = "section-stats-vol-" + grp.VolumeID
+		infoTitle = grp.Heading + " Information"
+	}
+	return &view.SectionStatsOOB{
+		ID:        id,
+		InfoTitle: infoTitle,
+		Total:     grp.TotalCount,
+		Monitored: grp.MonitoredCount,
+		WithFiles: grp.OwnedCount,
+		SizeLabel: grp.SizeLabel,
+	}
 }
 
 func buildVolumesSectionSearchOOB(groups []view.VolumeGroupView) *view.SectionSearchOOB {

@@ -1285,7 +1285,7 @@ func assertManageFilesManualMapping(t *testing.T, srv *web.Server, libSvc *libra
 		"single_file_id": {unmatchedMFID},
 		"file_ids":       {unmatchedMFID},
 		"language_code":  {"ja"},
-	}, `id="dlg-lang-pill-`+unmatchedMFID+`"`, "Japanese", `id="dlg-lang-dialog-`+unmatchedMFID+`"`)
+	}, `id="dlg-lang-pill-`+unmatchedMFID+`"`, "Japanese", `id="dlg-lang-dialog-`+unmatchedMFID+`"`, `id="chapter-row-`+ch2ID+`" hx-swap-oob="outerHTML"`)
 
 	// Bulk Select Group via checked delete_ids OOB-updates input and resets bulk menu.
 	assertBulkFileHTMX(t, srv, seriesPath, url.Values{
