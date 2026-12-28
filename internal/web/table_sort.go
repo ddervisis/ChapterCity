@@ -29,6 +29,9 @@ const (
 	colKeyReleased = "released"
 	colKeyLibrary  = "library"
 	colKeyProtocol = "protocol"
+	colKeyIndexer  = "indexer"
+	colKeyDate     = "date"
+	colKeyReason   = "reason"
 	colKeyScore    = "score"
 )
 
@@ -218,7 +221,7 @@ func sortQueueRows(rows []view.QueueRowView, col, dir string) {
 			order = cmpFold(a.ReleaseTitle, b.ReleaseTitle)
 		case colKeyProtocol:
 			order = cmpFold(a.Protocol, b.Protocol)
-		case "indexer":
+		case colKeyIndexer:
 			order = cmpFold(a.IndexerName, b.IndexerName)
 		case colKeySize:
 			order = cmp.Compare(a.SizeBytes, b.SizeBytes)
@@ -251,12 +254,11 @@ func sortBlocklistRows(rows []view.BlocklistItemView, col, dir string) {
 			order = cmpFold(a.ReleaseTitle, b.ReleaseTitle)
 		case colKeyProtocol:
 			order = cmpFold(a.Protocol, b.Protocol)
-			if order == 0 {
-				order = cmpFold(a.IndexerName, b.IndexerName)
-			}
-		case "reason":
+		case colKeyIndexer:
+			order = cmpFold(a.IndexerName, b.IndexerName)
+		case colKeyReason:
 			order = cmpFold(a.Reason, b.Reason)
-		default: // "blocked"
+		default: // "date" / "blocked"
 			order = cmp.Compare(a.BlockedAt.Unix, b.BlockedAt.Unix)
 		}
 		return applySortDir(order, dir)

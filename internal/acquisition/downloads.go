@@ -665,6 +665,25 @@ func (s *Service) ListBlocklist(ctx context.Context) ([]BlocklistRow, error) {
 	return out, nil
 }
 
+// GetBlocklistItem loads one BlocklistItem with its Series name for the Activity -> Blocklist details modal.
+func (s *Service) GetBlocklistItem(ctx context.Context, id uuid.UUID) (*BlocklistRow, error) {
+	r, err := s.store.ReadClient().BlocklistItem.Query().
+		Where(blocklistitem.IDEQ(id)).
+		WithSeries().
+		Only(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return nil, fmt.Errorf("%w: blocklist item not found", domain.ErrNotFound)
+		}
+		return nil, fmt.Errorf("get blocklist item: %w", err)
+	}
+	sName := ""
+	if r.Edges.Series != nil {
+		sName = r.Edges.Series.TitleCanonical
+	}
+	return &BlocklistRow{Entity: r, SeriesName: sName}, nil
+}
+
 // RemoveBlocklistItem deletes one BlocklistItem so future searches may grab it again.
 func (s *Service) RemoveBlocklistItem(ctx context.Context, id uuid.UUID) error {
 	if err := s.store.WriteClient().BlocklistItem.DeleteOneID(id).Exec(ctx); err != nil {
@@ -675,6 +694,29 @@ func (s *Service) RemoveBlocklistItem(ctx context.Context, id uuid.UUID) error {
 	}
 
 	return nil
+}
+
+// RemoveBlocklistItems deletes multiple BlocklistItem rows in a single statement.
+func (s *Service) RemoveBlocklistItems(ctx context.Context, ids []uuid.UUID) (int, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	n, err := s.store.WriteClient().BlocklistItem.Delete().
+		Where(blocklistitem.IDIn(ids...)).
+		Exec(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("delete blocklist items: %w", err)
+	}
+	return n, nil
+}
+
+// ClearBlocklist removes every BlocklistItem row.
+func (s *Service) ClearBlocklist(ctx context.Context) (int, error) {
+	n, err := s.store.WriteClient().BlocklistItem.Delete().Exec(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("clear blocklist: %w", err)
+	}
+	return n, nil
 }
 
 func (s *Service) enqueueGrabToClient(ctx context.Context, in GrabInput) (*ent.TrackedDownload, error) {

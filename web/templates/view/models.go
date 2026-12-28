@@ -794,15 +794,21 @@ type BlocklistItemView struct {
 	ReleaseTitle string
 	IndexerName  string
 	Protocol     string
+	SourceURL    string
 	Reason       string
 	BlockedAt    TimestampView
 }
 
 // BlocklistPageView backs Activity -> Blocklist (/activity/blocklist).
 type BlocklistPageView struct {
-	SortCol string
-	SortDir string
-	Items   []BlocklistItemView
+	SortCol    string
+	SortDir    string
+	Page       int
+	TotalPages int
+	TotalCount int
+	PageSize   int
+	TablePrefs TablePrefsView
+	Items      []BlocklistItemView
 }
 
 // WantedRowView represents one missing or cutoff-unmet chapter row on Wanted.

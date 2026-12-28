@@ -14,17 +14,19 @@ import (
 )
 
 const (
-	tableKeyChapters      = "chapters"
-	tableKeyQueue         = "queue"
-	tableKeyHistory       = "history"
-	tableKeyWanted        = "wanted"
-	tableCookiePrefix     = "chaptercity_table_"
-	tableCookieMaxAge     = 365 * 24 * 60 * 60
-	chaptersTableDialogID = "table-options-chapters"
-	queueTableDialogID    = "table-options-queue"
-	historyTableDialogID  = "table-options-history"
-	wantedTableDialogID   = "table-options-wanted"
-	defaultQueuePageSize  = 20
+	tableKeyChapters       = "chapters"
+	tableKeyQueue          = "queue"
+	tableKeyHistory        = "history"
+	tableKeyBlocklist      = "blocklist"
+	tableKeyWanted         = "wanted"
+	tableCookiePrefix      = "chaptercity_table_"
+	tableCookieMaxAge      = 365 * 24 * 60 * 60
+	chaptersTableDialogID  = "table-options-chapters"
+	queueTableDialogID     = "table-options-queue"
+	historyTableDialogID   = "table-options-history"
+	blocklistTableDialogID = "table-options-blocklist"
+	wantedTableDialogID    = "table-options-wanted"
+	defaultQueuePageSize   = 20
 )
 
 type tableColumnDef struct {
@@ -50,7 +52,7 @@ var tableDefinitions = map[string][]tableColumnDef{
 		{key: colKeyRelease, label: "Release / Chapter", defaultVisible: true},
 		{key: colKeyQuality, label: "Quality", defaultVisible: true},
 		{key: colKeyProtocol, label: "Protocol", defaultVisible: false},
-		{key: "indexer", label: "Indexer", defaultVisible: false},
+		{key: colKeyIndexer, label: "Indexer", defaultVisible: false},
 		{key: "client", label: "Download Client", defaultVisible: false},
 		{key: colKeySize, label: "Size", defaultVisible: false},
 		{key: "progress", label: "Progress", defaultVisible: true},
@@ -69,25 +71,35 @@ var tableDefinitions = map[string][]tableColumnDef{
 		{key: colKeyRelease, label: "Source Title", defaultVisible: false},
 		{key: colKeyQuality, label: "Quality", defaultVisible: true},
 		{key: colKeyLanguage, label: "Language", defaultVisible: true},
-		{key: "date", label: "Date", defaultVisible: true},
-		{key: "indexer", label: "Indexer", defaultVisible: false},
+		{key: colKeyDate, label: "Date", defaultVisible: true},
+		{key: colKeyIndexer, label: "Indexer", defaultVisible: false},
 		{key: colKeyGroup, label: "Release Group", defaultVisible: false},
 		{key: colKeyProtocol, label: "Protocol", defaultVisible: false},
 		{key: "verified", label: "Verification", defaultVisible: false},
 	},
+	tableKeyBlocklist: {
+		{key: colKeySeries, label: "Series Name", defaultVisible: true},
+		{key: colKeyRelease, label: "Source Title", defaultVisible: true},
+		{key: colKeyProtocol, label: "Protocol", defaultVisible: true},
+		{key: colKeyDate, label: "Date", defaultVisible: true},
+		{key: colKeyIndexer, label: "Indexer", defaultVisible: false},
+		{key: colKeyReason, label: "Reason", defaultVisible: false},
+	},
 }
 
 var tablePageSizeOptions = map[string][]int{
-	tableKeyQueue:   {20, 50, 100},
-	tableKeyHistory: {20, 50, 100},
-	tableKeyWanted:  {20, 50, 100},
+	tableKeyQueue:     {20, 50, 100},
+	tableKeyHistory:   {20, 50, 100},
+	tableKeyBlocklist: {20, 50, 100},
+	tableKeyWanted:    {20, 50, 100},
 }
 
 var tablePinnedFirstLabels = map[string]string{
-	tableKeyChapters: "Monitored",
-	tableKeyQueue:    "Status",
-	tableKeyHistory:  "Event Type",
-	tableKeyWanted:   "Select",
+	tableKeyChapters:  "Monitored",
+	tableKeyQueue:     "Status",
+	tableKeyHistory:   "Event Type",
+	tableKeyBlocklist: "Select",
+	tableKeyWanted:    "Select",
 }
 
 // ReadTablePrefs parses and normalizes a per-table column preference cookie against defaults.

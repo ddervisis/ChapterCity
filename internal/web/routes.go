@@ -265,6 +265,10 @@ func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibrarySer
 	g.GET("/activity/history/:id", handleActivityHistoryDetailsGet(acq))
 	g.POST("/activity/history/:id/failed", handleActivityHistoryMarkFailedPost(acq))
 	g.GET("/activity/blocklist", handleActivityBlocklistGet(authSvc, libSvc, acq))
+	g.GET("/activity/blocklist/:id", handleActivityBlocklistDetailsGet(acq))
+	g.POST("/activity/blocklist/selection", handleActivityBlocklistSelection())
+	g.POST("/activity/blocklist/remove-bulk", handleActivityBlocklistBulkDelete(acq))
+	g.POST("/activity/blocklist/clear", handleActivityBlocklistClear(acq))
 	g.POST("/activity/blocklist/:id/delete", handleActivityBlocklistDelete(acq))
 
 	g.GET("/calendar", handleCalendarGet(authSvc, libSvc))

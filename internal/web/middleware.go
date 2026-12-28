@@ -182,7 +182,10 @@ type AcquisitionService interface {
 	GetHistoryEvent(ctx context.Context, id uuid.UUID) (*acquisition.HistoryItem, error)
 	MarkHistoryFailed(ctx context.Context, id uuid.UUID) error
 	ListBlocklist(ctx context.Context) ([]acquisition.BlocklistRow, error)
+	GetBlocklistItem(ctx context.Context, id uuid.UUID) (*acquisition.BlocklistRow, error)
 	RemoveBlocklistItem(ctx context.Context, id uuid.UUID) error
+	RemoveBlocklistItems(ctx context.Context, ids []uuid.UUID) (int, error)
+	ClearBlocklist(ctx context.Context) (int, error)
 }
 
 // RedactAttr strips or masks secret keys and sensitive query parameters from slog output.

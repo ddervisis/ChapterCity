@@ -1942,7 +1942,46 @@ func assertM3SearchAndGrab(t *testing.T, srv *web.Server, libSvc *library.Servic
 	assertGETContains(t, srv, "/activity/queue", "Download Queue", "Starlight Almanac Ch.1 [Test Direct]")
 	assertGETContains(t, srv, "/activity/history", "History", "Starlight Almanac Ch.1 [Test Direct]", "grabbed", "Total records:")
 	assertHistoryDetailsAndMarkFailed(t, srv)
-	assertGETContains(t, srv, "/activity/blocklist", "Blocklist", "Starlight Almanac Ch.1 [Test Direct]")
+	assertGETContains(t, srv, "/activity/blocklist",
+		"Blocklist",
+		"Starlight Almanac Ch.1 [Test Direct]",
+		`id="table-options-blocklist"`,
+		`id="blocklist-details-dialog"`,
+		`id="blocklist-clear-dialog"`,
+		"Total records:",
+	)
+	assertBlocklistDetailsSelectionAndClear(t, srv)
+}
+
+func assertBlocklistDetailsSelectionAndClear(t *testing.T, srv *web.Server) {
+	t.Helper()
+
+	blkRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(blkRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/activity/blocklist", nil))
+	if blkRec.Code != http.StatusOK {
+		t.Fatalf("GET /activity/blocklist = %d, want 200", blkRec.Code)
+	}
+	const prefix = `hx-get="/activity/blocklist/`
+	_, after, ok := strings.Cut(blkRec.Body.String(), prefix)
+	if !ok {
+		t.Fatal("GET /activity/blocklist missing details button hx-get")
+	}
+	blkID, _, ok := strings.Cut(after, `"`)
+	if !ok || blkID == "" {
+		t.Fatal("GET /activity/blocklist failed to parse blocklist ID")
+	}
+
+	assertGETContains(t, srv, "/activity/blocklist/"+blkID, "Details", "Starlight Almanac Ch.1 [Test Direct]", "Marked as failed from Activity History")
+
+	selRec := postHTMXForm(t, srv, "/activity/blocklist/selection", url.Values{"blocklist_ids": {blkID}})
+	if selRec.Code != http.StatusOK || !strings.Contains(selRec.Body.String(), "Remove (1)") {
+		t.Fatalf("POST /activity/blocklist/selection = %d, unexpected body", selRec.Code)
+	}
+
+	clearRec := postHTMXForm(t, srv, "/activity/blocklist/clear", url.Values{})
+	if clearRec.Code != http.StatusOK || !strings.Contains(clearRec.Body.String(), "Cleared 1 release(s) from blocklist.") {
+		t.Fatalf("POST /activity/blocklist/clear = %d, unexpected body", clearRec.Code)
+	}
 }
 
 func assertHistoryDetailsAndMarkFailed(t *testing.T, srv *web.Server) {

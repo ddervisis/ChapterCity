@@ -294,7 +294,7 @@ func buildHistoryPageView(c echo.Context, acq AcquisitionService) (view.HistoryP
 	}
 
 	filter := strings.ToLower(strings.TrimSpace(c.QueryParam("event")))
-	sortCol, sortDir := parseTableSort(c, "date", sortDirDesc, "date", "event", colKeySeries, colKeyChapter, colKeyRelease, colKeyQuality, colKeyLanguage, "indexer")
+	sortCol, sortDir := parseTableSort(c, colKeyDate, sortDirDesc, colKeyDate, "event", colKeySeries, colKeyChapter, colKeyRelease, colKeyQuality, colKeyLanguage, colKeyIndexer)
 
 	now := time.Now()
 	var (
@@ -408,6 +408,92 @@ func handleActivityBlocklistGet(authSvc AuthService, libSvc LibraryService, acq 
 	}
 }
 
+func handleActivityBlocklistDetailsGet(acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		if acq == nil {
+			return echo.NewHTTPError(http.StatusServiceUnavailable, "acquisition service unavailable")
+		}
+		id, err := uuid.Parse(strings.TrimSpace(c.Param("id")))
+		if err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, "invalid blocklist id")
+		}
+		row, err := acq.GetBlocklistItem(c.Request().Context(), id)
+		if err != nil {
+			return err
+		}
+		return Render(c, http.StatusOK, pages.BlocklistDetailsFragment(mapBlocklistItemView(time.Now(), *row)))
+	}
+}
+
+func handleActivityBlocklistSelection() echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		params, err := c.FormParams()
+		if err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, "invalid selection form")
+		}
+		return Render(c, http.StatusOK, pages.BlocklistRemoveSelectedButton(len(params["blocklist_ids"]), true))
+	}
+}
+
+func handleActivityBlocklistBulkDelete(acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		if acq == nil {
+			return redirectWithError(c, "/activity/blocklist", "Acquisition service unavailable.")
+		}
+		params, err := c.FormParams()
+		if err != nil {
+			return redirectWithError(c, "/activity/blocklist", "Invalid selection.")
+		}
+		ids := make([]uuid.UUID, 0, len(params["blocklist_ids"]))
+		for _, raw := range params["blocklist_ids"] {
+			if id, pErr := uuid.Parse(strings.TrimSpace(raw)); pErr == nil {
+				ids = append(ids, id)
+			}
+		}
+		removed, err := acq.RemoveBlocklistItems(c.Request().Context(), ids)
+		if err != nil {
+			return redirectWithError(c, "/activity/blocklist", err.Error())
+		}
+		msg := fmt.Sprintf("Removed %d release(s) from blocklist.", removed)
+		if removed == 0 {
+			msg = "Select at least one release to remove."
+		}
+		if IsHTMXPartial(c.Request()) {
+			data, bErr := buildBlocklistPageView(c, acq)
+			if bErr != nil {
+				return bErr
+			}
+			return Render(c, http.StatusOK, pages.BlocklistSwapResponse(data, msg))
+		}
+		return redirectWithNotice(c, "/activity/blocklist", msg)
+	}
+}
+
+func handleActivityBlocklistClear(acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		if acq == nil {
+			return redirectWithError(c, "/activity/blocklist", "Acquisition service unavailable.")
+		}
+		removed, err := acq.ClearBlocklist(c.Request().Context())
+		if err != nil {
+			return redirectWithError(c, "/activity/blocklist", err.Error())
+		}
+		msg := fmt.Sprintf("Cleared %d release(s) from blocklist.", removed)
+		if IsHTMXPartial(c.Request()) {
+			data, bErr := buildBlocklistPageView(c, acq)
+			if bErr != nil {
+				return bErr
+			}
+			return Render(c, http.StatusOK, pages.BlocklistSwapResponse(data, msg))
+		}
+		return redirectWithNotice(c, "/activity/blocklist", msg)
+	}
+}
+
 func handleActivityBlocklistDelete(acq AcquisitionService) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		SetVaryHTMX(c)
@@ -436,6 +522,23 @@ func handleActivityBlocklistDelete(acq AcquisitionService) echo.HandlerFunc {
 }
 
 func buildBlocklistPageView(c echo.Context, acq AcquisitionService) (view.BlocklistPageView, error) {
+	returnTo := c.Request().URL.RequestURI()
+	if c.Request().Method != http.MethodGet || !strings.HasPrefix(returnTo, "/activity/blocklist") {
+		returnTo = "/activity/blocklist"
+	}
+	tablePrefs := ReadTablePrefs(c.Request(), tableKeyBlocklist, blocklistTableDialogID, returnTo)
+	pageSize := tablePrefs.PageSize
+	if pageSize <= 0 {
+		pageSize = defaultQueuePageSize
+	}
+
+	page := 1
+	if raw := strings.TrimSpace(c.QueryParam("page")); raw != "" {
+		if p, err := strconv.Atoi(raw); err == nil && p > 0 {
+			page = p
+		}
+	}
+
 	now := time.Now()
 	var items []view.BlocklistItemView
 	if acq != nil {
@@ -443,30 +546,53 @@ func buildBlocklistPageView(c echo.Context, acq AcquisitionService) (view.Blockl
 		if err != nil {
 			return view.BlocklistPageView{}, err
 		}
+		items = make([]view.BlocklistItemView, 0, len(rows))
 		for _, r := range rows {
-			e := r.Entity
-			blk := e.BlockedAt
-			items = append(items, view.BlocklistItemView{
-				ID:           e.ID.String(),
-				SeriesID:     e.SeriesID.String(),
-				SeriesTitle:  r.SeriesName,
-				ReleaseTitle: e.ReleaseTitle,
-				IndexerName:  e.IndexerName,
-				Protocol:     string(e.Protocol),
-				Reason:       e.Reason,
-				BlockedAt:    toTimestampView(now, &blk, "—"),
-			})
+			items = append(items, mapBlocklistItemView(now, r))
 		}
 	}
 
-	sortCol, sortDir := parseTableSort(c, "blocked", sortDirDesc, "blocked", "series", "release", "protocol", "reason")
+	sortCol, sortDir := parseTableSort(c, colKeyDate, sortDirDesc, colKeyDate, "blocked", colKeySeries, colKeyRelease, colKeyProtocol, colKeyIndexer, colKeyReason)
 	sortBlocklistRows(items, sortCol, sortDir)
 
+	totalCount := len(items)
+	totalPages := max(1, (totalCount+pageSize-1)/pageSize)
+	if page > totalPages {
+		page = totalPages
+	}
+	start := (page - 1) * pageSize
+	end := min(start+pageSize, totalCount)
+	paged := items
+	if totalCount > 0 {
+		paged = items[start:end]
+	}
+
 	return view.BlocklistPageView{
-		SortCol: sortCol,
-		SortDir: sortDir,
-		Items:   items,
+		SortCol:    sortCol,
+		SortDir:    sortDir,
+		Page:       page,
+		TotalPages: totalPages,
+		TotalCount: totalCount,
+		PageSize:   pageSize,
+		TablePrefs: tablePrefs,
+		Items:      paged,
 	}, nil
+}
+
+func mapBlocklistItemView(now time.Time, r acquisition.BlocklistRow) view.BlocklistItemView {
+	e := r.Entity
+	blk := e.BlockedAt
+	return view.BlocklistItemView{
+		ID:           e.ID.String(),
+		SeriesID:     e.SeriesID.String(),
+		SeriesTitle:  r.SeriesName,
+		ReleaseTitle: e.ReleaseTitle,
+		IndexerName:  e.IndexerName,
+		Protocol:     string(e.Protocol),
+		SourceURL:    e.SourceURL,
+		Reason:       e.Reason,
+		BlockedAt:    toTimestampView(now, &blk, "—"),
+	}
 }
 
 func buildQueuePageView(c echo.Context, libSvc LibraryService, acq AcquisitionService) (view.QueuePageView, error) {
@@ -501,7 +627,7 @@ func buildQueuePageView(c echo.Context, libSvc LibraryService, acq AcquisitionSe
 		items = append(items, mapQueueRow(ctx, r, libSvc))
 	}
 
-	sortCol, sortDir := parseTableSort(c, "grabbed", sortDirDesc, "grabbed", "series", "release", "protocol", "indexer", "client", "quality", "size", "progress", "state")
+	sortCol, sortDir := parseTableSort(c, "grabbed", sortDirDesc, "grabbed", colKeySeries, colKeyRelease, colKeyProtocol, colKeyIndexer, "client", colKeyQuality, colKeySize, "progress", "state")
 	sortQueueRows(items, sortCol, sortDir)
 
 	totalCount := len(items)
