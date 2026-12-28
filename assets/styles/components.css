@@ -1640,6 +1640,15 @@
     display: none;
   }
 
+  /* Transparent full-viewport click-outside backdrop so clicking anywhere outside closes the menu with zero JS */
+  .toolbar-dropdown[open] > summary::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    cursor: default;
+  }
+
   .toolbar-dropdown[open] > summary > svg,
   .toolbar-dropdown[open] > summary .toolbar-dropdown-caret,
   .toolbar-dropdown--active > summary > svg,
