@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/google/uuid"
 
@@ -17,7 +18,10 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/metadata"
 )
 
-const maxUnmappedScanFolders = 50
+const (
+	maxUnmappedScanFolders     = 50
+	maxUnmappedScanConcurrency = 3
+)
 
 // UnmappedFolder represents an existing directory inside a Library root not yet tracked by Chapter City.
 type UnmappedFolder struct {
@@ -112,8 +116,7 @@ func (s *Service) ScanUnmappedFolders(ctx context.Context, libraryID uuid.UUID) 
 	}
 
 	nsfwEnabled, _ := s.GetNSFWEnabled(ctx)
-	var out []UnmappedFolder
-
+	var candidateNames []string
 	for _, entry := range entries {
 		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
 			continue
@@ -121,16 +124,27 @@ func (s *Service) ScanUnmappedFolders(ctx context.Context, libraryID uuid.UUID) 
 		if _, exists := mapped[strings.ToLower(entry.Name())]; exists {
 			continue
 		}
-
-		out = append(out, s.buildUnmappedFolder(ctx, libRoot, entry.Name(), nsfwEnabled))
-		if len(out) >= maxUnmappedScanFolders {
+		candidateNames = append(candidateNames, entry.Name())
+		if len(candidateNames) >= maxUnmappedScanFolders {
 			break
 		}
 	}
 
-	slices.SortFunc(out, func(a, b UnmappedFolder) int {
-		return strings.Compare(strings.ToLower(a.FolderName), strings.ToLower(b.FolderName))
+	slices.SortFunc(candidateNames, func(a, b string) int {
+		return strings.Compare(strings.ToLower(a), strings.ToLower(b))
 	})
+
+	out := make([]UnmappedFolder, len(candidateNames))
+	sem := make(chan struct{}, maxUnmappedScanConcurrency)
+	var wg sync.WaitGroup
+	for i, name := range candidateNames {
+		wg.Go(func() {
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			out[i] = s.buildUnmappedFolder(ctx, libRoot, name, nsfwEnabled)
+		})
+	}
+	wg.Wait()
 
 	return out, nil
 }

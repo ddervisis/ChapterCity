@@ -56,7 +56,8 @@ func handleImportExistingGet(authSvc AuthService, libSvc LibraryService) echo.Ha
 		if selectedID == "" {
 			data.RootFolders = buildImportRootFolderRows(c, libSvc, libs)
 		} else {
-			populateSelectedLibraryImport(ctx, libSvc, libs, qps, &data)
+			applySelectedLibraryDefaults(libs, qps, &data)
+			data.Scanning = true
 		}
 
 		meta := buildPageMeta(c, authSvc, libSvc, "Library Import", "add", "import")
@@ -64,7 +65,38 @@ func handleImportExistingGet(authSvc AuthService, libSvc LibraryService) echo.Ha
 	}
 }
 
-func populateSelectedLibraryImport(ctx context.Context, libSvc LibraryService, libs []library.Summary, qps []*ent.QualityProfile, data *view.ImportExistingPageView) {
+func handleImportScanGet(libSvc LibraryService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		ctx := c.Request().Context()
+
+		selectedID := strings.TrimSpace(c.QueryParam("library_id"))
+		libs, err := libSvc.ListLibraries(ctx)
+		if err != nil {
+			return err
+		}
+		qps, err := libSvc.ListQualityProfiles(ctx)
+		if err != nil {
+			return err
+		}
+		rps, err := libSvc.ListReleaseProfiles(ctx)
+		if err != nil {
+			return err
+		}
+
+		data := view.ImportExistingPageView{
+			SelectedLibraryID: selectedID,
+			DefaultMonitor:    string(domain.MonitoringNone),
+			Libraries:         toLibraryOptions(libs),
+			QualityProfiles:   toQPOptions(qps),
+			ReleaseProfiles:   toRPOptions(rps),
+		}
+		populateSelectedLibraryImport(ctx, libSvc, libs, qps, &data)
+		return Render(c, http.StatusOK, pages.ImportBatchShell(data))
+	}
+}
+
+func applySelectedLibraryDefaults(libs []library.Summary, qps []*ent.QualityProfile, data *view.ImportExistingPageView) {
 	if selectedLib := findLibraryByID(libs, data.SelectedLibraryID); selectedLib != nil && selectedLib.Entity != nil {
 		data.SelectedLibraryName = selectedLib.Entity.Name
 		data.SelectedLibraryPath = selectedLib.Entity.RootPath
@@ -78,6 +110,10 @@ func populateSelectedLibraryImport(ctx context.Context, libSvc LibraryService, l
 	if data.DefaultQualityID == "" && len(qps) > 0 {
 		data.DefaultQualityID = qps[0].ID.String()
 	}
+}
+
+func populateSelectedLibraryImport(ctx context.Context, libSvc LibraryService, libs []library.Summary, qps []*ent.QualityProfile, data *view.ImportExistingPageView) {
+	applySelectedLibraryDefaults(libs, qps, data)
 
 	libUUID, err := uuid.Parse(data.SelectedLibraryID)
 	if err != nil {

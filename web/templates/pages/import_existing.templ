@@ -17,7 +17,7 @@ templ ImportExistingPage(meta view.PageMeta, data view.ImportExistingPageView) {
 		if data.SelectedLibraryID == "" {
 			@importRootFoldersLanding(data)
 		} else {
-			@importBatchView(data)
+			@ImportBatchShell(data)
 		}
 	}
 }
@@ -88,19 +88,28 @@ templ importRootFoldersLanding(data view.ImportExistingPageView) {
 	</section>
 }
 
-templ importBatchView(data view.ImportExistingPageView) {
-	<div class="flex w-full flex-1 flex-col">
+// ImportBatchShell renders the sticky toolbar, lazy-loaded or populated batch table, and sticky bottom bar.
+templ ImportBatchShell(data view.ImportExistingPageView) {
+	<div id="import-batch-shell" class="flex w-full flex-1 flex-col">
 		<div class="surface sticky top-16 z-30 flex flex-wrap items-center gap-1 border-b-2 border-ink bg-paper-soft px-4 py-1 md:px-6" role="toolbar" aria-label="Library Import actions">
 			<div class="flex items-center gap-1">
 				<a href="/add/import?picker=1" class="toolbar-action" title="Choose a different Root Folder">
 					<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#chevron-left"></use></svg>
 					<span>Root Folders</span>
 				</a>
-				<a href={ templ.SafeURL("/add/import?library_id=" + data.SelectedLibraryID) } class="toolbar-action" title="Rescan unmapped folders">
+				<button
+					type="button"
+					hx-get={ "/add/import/scan?library_id=" + data.SelectedLibraryID }
+					hx-target="#import-batch-shell"
+					hx-swap="outerHTML"
+					disabled?={ data.Scanning }
+					class="toolbar-action"
+					title="Rescan unmapped folders"
+				>
 					<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#refresh"></use></svg>
 					<span>Rescan</span>
-				</a>
-				if len(data.UnmappedFolders) > 0 {
+				</button>
+				if !data.Scanning && len(data.UnmappedFolders) > 0 {
 					<span class="mx-1 h-8 w-0.5 bg-line" aria-hidden="true"></span>
 					<button
 						type="button"
@@ -133,40 +142,61 @@ templ importBatchView(data view.ImportExistingPageView) {
 					<span class="hidden font-semibold text-ink sm:inline">{ data.SelectedLibraryName }</span>
 					<span class="hidden font-mono text-muted md:inline">{ data.SelectedLibraryPath }</span>
 				}
-				<span class="chip tabular-nums">{ fmt.Sprintf("%d unmapped", len(data.UnmappedFolders)) }</span>
+				if data.Scanning {
+					<span class="chip">Scanning…</span>
+				} else {
+					<span class="chip tabular-nums">{ fmt.Sprintf("%d unmapped", len(data.UnmappedFolders)) }</span>
+				}
 			</div>
 		</div>
 		<section class="flex w-full flex-1 flex-col gap-4 p-4 pb-24 md:p-6 md:pb-24">
-			if data.ScanError != "" {
+			if data.Scanning {
+				<div
+					id="import-scan-loader"
+					hx-get={ "/add/import/scan?library_id=" + data.SelectedLibraryID }
+					hx-trigger="load"
+					hx-target="#import-batch-shell"
+					hx-swap="outerHTML"
+					class="surface flex flex-col items-center justify-center gap-3 rounded-[22px] border-2 border-ink bg-paper-soft p-12 text-center shadow-key-sm"
+					role="status"
+				>
+					<span class="spinner inline-block size-6 rounded-full border-2 border-ink border-t-transparent" aria-hidden="true"></span>
+					<p class="font-display text-base font-black text-ink">Scanning unmapped folders &amp; matching series…</p>
+					<p class="max-w-md text-xs font-normal text-muted">
+						Reading subdirectories inside <code class="font-mono text-ink-soft">{ data.SelectedLibraryPath }</code> and looking up metadata matches on AniList, MangaDex, and MangaUpdates.
+					</p>
+				</div>
+			}
+			if !data.Scanning && data.ScanError != "" {
 				<div class="surface rounded-2xl border-2 border-ink bg-candy-soft px-4 py-3 text-sm font-bold text-danger shadow-key-sm" role="alert">
 					{ data.ScanError }
 				</div>
 			}
-			if len(data.UnmappedFolders) == 0 && data.ScanError == "" {
+			if !data.Scanning && len(data.UnmappedFolders) == 0 && data.ScanError == "" {
 				<div class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-10 text-center shadow-key-sm">
 					<p class="font-display text-lg font-black text-ink">All folders in this root folder are mapped</p>
 					<p class="mt-1 text-xs font-semibold text-muted">No unmapped subdirectories were found inside { data.SelectedLibraryPath }.</p>
 				</div>
 			}
-			if len(data.UnmappedFolders) > 0 {
+			if !data.Scanning && len(data.UnmappedFolders) > 0 {
 				<form id="import-batch-form" method="post" action="/add/import/batch" hidden></form>
 				<input type="hidden" form="import-batch-form" name="library_id" value={ data.SelectedLibraryID }/>
 				<div class="surface rounded-[22px] border-2 border-ink bg-paper-soft shadow-key-sm">
-					<div class="overflow-x-auto">
+					<div class="overflow-x-auto rounded-[20px] md:overflow-visible">
 						<table class="w-full border-collapse text-left text-sm">
 							<thead>
-								<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
-									<th class="w-10 px-3 py-2.5 text-center" aria-label="Select"></th>
+								<tr class="border-b-2 border-ink font-display text-[11px] font-black text-ink uppercase [&>th]:bg-paper-deep">
+									<th class="w-10 rounded-tl-[20px] px-3 py-2.5 text-center" aria-label="Select"></th>
 									<th class="px-3 py-2.5">Folder</th>
 									<th class="w-40 px-3 py-2.5">Monitor</th>
-									<th class="w-52 px-3 py-2.5">Quality Profile</th>
+									<th class="w-56 px-3 py-2.5">Quality Profile</th>
 									<th class="w-48 px-3 py-2.5">Release Profile</th>
-									<th class="min-w-72 px-3 py-2.5">Series</th>
+									<th class="min-w-72 rounded-tr-[20px] px-3 py-2.5">Series</th>
 								</tr>
 							</thead>
-							<tbody class="divide-y divide-line bg-paper">
+							<tbody class="divide-y divide-line [&>tr:last-child>td:first-child]:rounded-bl-[20px] [&>tr:last-child>td:last-child]:rounded-br-[20px]">
 								for _, folder := range data.UnmappedFolders {
-									<tr id={ fmt.Sprintf("import-row-%d", folder.Index) } class="hover:bg-paper-soft/60">
+									<tr id={ fmt.Sprintf("import-row-%d", folder.Index) } class="bg-paper hover:bg-paper-soft/60">
 										<td class="w-10 px-3 py-2.5 text-center align-middle">
 											<input type="hidden" form="import-batch-form" name="row_index" value={ fmt.Sprintf("%d", folder.Index) }/>
 											<input type="hidden" form="import-batch-form" name={ fmt.Sprintf("folder_%d_name", folder.Index) } value={ folder.FolderName }/>
@@ -191,7 +221,7 @@ templ importBatchView(data view.ImportExistingPageView) {
 										<td class="w-40 px-3 py-2 align-middle">
 											@ImportRowMonitorSelect(folder.Index, folder.MonitoringMode, false)
 										</td>
-										<td class="w-52 px-3 py-2 align-middle">
+										<td class="w-56 px-3 py-2 align-middle">
 											@ImportRowQualitySelect(folder.Index, folder.QualityProfileID, data.QualityProfiles, false)
 										</td>
 										<td class="w-48 px-3 py-2 align-middle">
@@ -208,7 +238,7 @@ templ importBatchView(data view.ImportExistingPageView) {
 				</div>
 			}
 		</section>
-		if len(data.UnmappedFolders) > 0 {
+		if !data.Scanning && len(data.UnmappedFolders) > 0 {
 			<div class="surface sticky bottom-0 z-30 border-t-2 border-ink bg-paper-soft px-4 py-3 md:px-6" role="region" aria-label="Batch import options">
 				<div class="flex flex-wrap items-end gap-4">
 					<div class="flex flex-col gap-1">

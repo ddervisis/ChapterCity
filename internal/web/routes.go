@@ -226,6 +226,7 @@ func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibrarySer
 	g.GET("/add/cover/:token", handleAddCoverProxy(coverProxy))
 	g.POST("/add", handleAddSeriesPost(libSvc))
 	g.GET("/add/import", handleImportExistingGet(authSvc, libSvc))
+	g.GET("/add/import/scan", handleImportScanGet(libSvc))
 	g.GET("/add/import/search", handleImportExistingSearch(libSvc))
 	g.POST("/add/import/select-match", handleImportSelectMatch())
 	g.POST("/add/import/selection", handleImportSelection())

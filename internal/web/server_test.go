@@ -1069,7 +1069,8 @@ func assertBatchLibraryImportEndpoints(t *testing.T, srv *web.Server, libID, qpI
 	t.Helper()
 
 	assertGETContains(t, srv, "/add/import?picker=1", "Import series you already have", "Root Folders", "Unmapped Folders")
-	assertGETContains(t, srv, "/add/import?library_id="+libID, "Starlight Almanac", "1 comic archive(s) detected", "ComicInfo: Starlight Almanac", "Import 1 Series")
+	assertGETContains(t, srv, "/add/import?library_id="+libID, `id="import-scan-loader"`, `hx-get="/add/import/scan?library_id=`+libID+`"`, `hx-trigger="load"`)
+	assertGETContains(t, srv, "/add/import/scan?library_id="+libID, "Starlight Almanac", "1 comic archive(s) detected", "ComicInfo: Starlight Almanac", "Import 1 Series")
 	assertGETContains(t, srv, "/add/import/search?library_id="+libID+"&folder_name=Starlight+Almanac&index=0&q=Starlight", "import-candidates-0", testSeriesStarlight)
 
 	selRec := postHTMXForm(t, srv, "/add/import/selection", url.Values{

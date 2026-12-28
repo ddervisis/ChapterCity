@@ -337,6 +337,7 @@ type ImportExistingPageView struct {
 	DefaultReleaseID    string
 	DefaultMonitor      string
 	SelectedCount       int
+	Scanning            bool
 	RootFolders         []ImportRootFolderRowView
 	Libraries           []SelectOption
 	QualityProfiles     []SelectOption
