@@ -1929,7 +1929,7 @@ func assertM3SearchAndGrab(t *testing.T, srv *web.Server, libSvc *library.Servic
 	grabReq.Header.Set("Sec-Fetch-Site", "same-origin")
 	grabRec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(grabRec, grabReq)
-	if grabRec.Code != http.StatusOK || !strings.Contains(grabRec.Body.String(), "Grabbed") || !strings.Contains(grabRec.Body.String(), `id="nav-badge-queue" hx-swap-oob="outerHTML"`) || !strings.Contains(grabRec.Body.String(), `id="series-chapters" hx-swap-oob="outerHTML"`) {
+	if grabRec.Code != http.StatusOK || !strings.Contains(grabRec.Body.String(), "Grabbed") || !strings.Contains(grabRec.Body.String(), `id="nav-badge-queue" hx-swap-oob="outerHTML"`) || !strings.Contains(grabRec.Body.String(), `id="series-chapters-poll" hidden hx-swap-oob="outerHTML"`) {
 		t.Fatalf("POST /grab = %d, body=%s", grabRec.Code, grabRec.Body.String())
 	}
 

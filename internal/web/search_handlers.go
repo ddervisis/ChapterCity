@@ -383,10 +383,12 @@ func handleSeriesAutoSearch(libSvc LibraryService, tasks TaskQueueService) echo.
 		dedup := "search:series:" + seriesID.String()
 		label := colKeySeries
 
-		if chID := parseOptionalUUID(c.FormValue("chapter_id")); chID != nil {
+		var chID *uuid.UUID
+		if parsedCh := parseOptionalUUID(c.FormValue("chapter_id")); parsedCh != nil {
+			chID = parsedCh
 			cmdName = command.NameChapterSearch
-			body["chapter_id"] = chID.String()
-			dedup = "search:chapter:" + chID.String()
+			body["chapter_id"] = parsedCh.String()
+			dedup = "search:chapter:" + parsedCh.String()
 			label = colKeyChapter
 		} else if volID := parseOptionalUUID(c.FormValue("volume_id")); volID != nil {
 			cmdName = command.NameVolumeSearch
@@ -410,19 +412,23 @@ func handleSeriesAutoSearch(libSvc LibraryService, tasks TaskQueueService) echo.
 		}
 
 		if IsHTMXPartial(c.Request()) {
-			return renderSeriesActivityOOB(c, libSvc, seriesID, msg)
+			return renderSeriesActivityOOB(c, libSvc, seriesID, chID, msg)
 		}
 
 		return redirectWithNotice(c, "/series/"+seriesID.String(), msg)
 	}
 }
 
-func renderSeriesActivityOOB(c echo.Context, libSvc LibraryService, seriesID uuid.UUID, msg string) error {
+func renderSeriesActivityOOB(c echo.Context, libSvc LibraryService, seriesID uuid.UUID, targetChapterID *uuid.UUID, msg string) error {
 	ctx := c.Request().Context()
 	c.Response().Header().Set("HX-Reswap", "none")
 
 	queueCount := 0
-	var viewData *view.SeriesDetailView
+	var (
+		viewData     *view.SeriesDetailView
+		watchRows    []view.ChapterRowView
+		nextWatchIDs []string
+	)
 	if libSvc != nil {
 		queueCount, _ = libSvc.CountActiveDownloads(ctx)
 		if detail, dErr := libSvc.GetSeriesDetail(ctx, seriesID); dErr == nil {
@@ -430,10 +436,15 @@ func renderSeriesActivityOOB(c echo.Context, libSvc LibraryService, seriesID uui
 			vd := mapSeriesDetailToView(detail, "chapters", tablePrefs)
 			applySeriesDetailSort(c, &vd)
 			viewData = &vd
+			var seed []string
+			if targetChapterID != nil {
+				seed = []string{targetChapterID.String()}
+			}
+			watchRows, nextWatchIDs = collectSeriesPollRows(vd, seed)
 		}
 	}
 
-	return Render(c, http.StatusOK, pages.SeriesGrabSwapResponse(viewData, queueCount, msg))
+	return Render(c, http.StatusOK, pages.SeriesGrabSwapResponse(viewData, watchRows, nextWatchIDs, queueCount, msg))
 }
 
 func handleSeriesChaptersPoll(libSvc LibraryService) echo.HandlerFunc {
@@ -456,8 +467,44 @@ func handleSeriesChaptersPoll(libSvc LibraryService) echo.HandlerFunc {
 		wanted, _ := libSvc.CountMissingMonitored(ctx)
 		queueCount, _ := libSvc.CountActiveDownloads(ctx)
 
-		return Render(c, http.StatusOK, pages.SeriesChaptersPollResponse(viewData, wanted, queueCount))
+		var prevWatch []string
+		if raw := strings.TrimSpace(c.QueryParam("watch")); raw != "" {
+			for part := range strings.SplitSeq(raw, ",") {
+				if p := strings.TrimSpace(part); p != "" {
+					prevWatch = append(prevWatch, p)
+				}
+			}
+		}
+		watchRows, nextWatchIDs := collectSeriesPollRows(viewData, prevWatch)
+
+		return Render(c, http.StatusOK, pages.SeriesChaptersPollResponse(viewData, watchRows, nextWatchIDs, wanted, queueCount))
 	}
+}
+
+func collectSeriesPollRows(vd view.SeriesDetailView, extraWatchIDs []string) (rows []view.ChapterRowView, nextWatchIDs []string) {
+	want := make(map[string]struct{}, len(extraWatchIDs))
+	for _, id := range extraWatchIDs {
+		want[id] = struct{}{}
+	}
+	seen := make(map[string]struct{})
+	for _, grp := range vd.VolumeGroups {
+		for _, ch := range grp.Chapters {
+			isActive := ch.DownloadState != ""
+			_, isWatched := want[ch.ID]
+			if !isActive && !isWatched {
+				continue
+			}
+			if _, dup := seen[ch.ID]; dup {
+				continue
+			}
+			seen[ch.ID] = struct{}{}
+			rows = append(rows, ch)
+			if isActive && len(nextWatchIDs) < 64 {
+				nextWatchIDs = append(nextWatchIDs, ch.ID)
+			}
+		}
+	}
+	return rows, nextWatchIDs
 }
 
 func handleSeriesGrab(libSvc LibraryService, acq AcquisitionService) echo.HandlerFunc {
@@ -473,10 +520,11 @@ func handleSeriesGrab(libSvc LibraryService, acq AcquisitionService) echo.Handle
 			return domain.ErrNotFound
 		}
 
+		chID := parseOptionalUUID(c.FormValue("chapter_id"))
 		title := strings.TrimSpace(c.FormValue("release_title"))
 		err = acq.GrabRelease(ctx, acquisition.GrabInput{
 			SeriesID:       seriesID,
-			ChapterID:      parseOptionalUUID(c.FormValue("chapter_id")),
+			ChapterID:      chID,
 			VolumeID:       parseOptionalUUID(c.FormValue("volume_id")),
 			IndexerID:      parseOptionalUUID(c.FormValue("indexer_id")),
 			ReleaseTitle:   title,
@@ -497,7 +545,7 @@ func handleSeriesGrab(libSvc LibraryService, acq AcquisitionService) echo.Handle
 
 		msg := fmt.Sprintf("Grabbed %q — downloading in Activity Queue.", title)
 		if IsHTMXPartial(c.Request()) {
-			return renderSeriesActivityOOB(c, libSvc, seriesID, msg)
+			return renderSeriesActivityOOB(c, libSvc, seriesID, chID, msg)
 		}
 
 		return redirectWithNotice(c, "/series/"+seriesID.String(), msg)

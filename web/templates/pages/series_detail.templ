@@ -272,20 +272,33 @@ templ SeriesTabPanel(data view.SeriesDetailView, _ bool) {
 	@SeriesChaptersBlock(data, false)
 }
 
-// SeriesChaptersBlock renders the chapters/volumes list with automatic 2s HTMX polling while downloads are active.
+// SeriesChaptersPollSentinel drives live 2s polling via targeted OOB row swaps without replacing #series-chapters
+// or collapsing open <details> volume/chapter groups.
+templ SeriesChaptersPollSentinel(seriesID string, active bool, watchIDs []string, oob bool) {
+	<div
+		id="series-chapters-poll"
+		hidden
+		if oob {
+			hx-swap-oob="outerHTML"
+		}
+		if active {
+			hx-get={ seriesChaptersPollURL(seriesID, watchIDs) }
+			hx-trigger="every 2s"
+			hx-swap="none"
+		}
+	></div>
+}
+
+// SeriesChaptersBlock renders the chapters/volumes list alongside the non-destructive poll sentinel.
 templ SeriesChaptersBlock(data view.SeriesDetailView, oob bool) {
 	<div
 		id="series-chapters"
 		if oob {
 			hx-swap-oob="outerHTML"
 		}
-		if data.HasActiveDownloads {
-			hx-get={ view.QueryURL("/series/"+data.ID+"/chapters-poll", [][2]string{{"sort", data.ChapterSort}, {"dir", data.ChapterSortDir}}) }
-			hx-trigger="every 2s"
-			hx-swap="outerHTML"
-		}
 		class="flex flex-col gap-4"
 	>
+		@SeriesChaptersPollSentinel(data.ID, data.HasActiveDownloads, activeChapterIDsFromDetail(data), false)
 		if len(data.VolumeGroups) == 0 {
 			<div class="surface rounded-2xl border-2 border-dashed border-line bg-paper-soft p-8 text-center">
 				<p class="font-display text-lg font-black text-ink">No chapters listed yet</p>
@@ -301,18 +314,38 @@ templ SeriesChaptersBlock(data view.SeriesDetailView, oob bool) {
 	</div>
 }
 
-// SeriesChaptersPollResponse refreshes #series-chapters during active downloads and syncs hero/sidebar counters.
-templ SeriesChaptersPollResponse(data view.SeriesDetailView, wantedCount, queueCount int) {
-	@SeriesChaptersBlock(data, false)
+// SeriesChaptersPollResponse refreshes only active/watched chapter rows plus hero/sidebar counters
+// so open <details> groups and scroll position are never disturbed.
+templ SeriesChaptersPollResponse(data view.SeriesDetailView, watchRows []view.ChapterRowView, nextWatchIDs []string, wantedCount, queueCount int) {
+	@SeriesChaptersPollSentinel(data.ID, data.HasActiveDownloads, nextWatchIDs, true)
+	if len(watchRows) > 0 {
+		<table hidden>
+			<tbody>
+				for _, ch := range watchRows {
+					@ChapterRowOOB(data.ID, ch, data.ChapterTablePrefs.Columns)
+				}
+			</tbody>
+		</table>
+	}
 	@SeriesOwnedSummaryOOB(data.OwnedVolumes, data.TotalVolumes, data.OwnedChapters, data.TotalChapters)
 	@components.NavBadgeWantedOOB(wantedCount)
 	@components.NavBadgeQueueOOB(queueCount)
 }
 
-// SeriesGrabSwapResponse keeps #interactive-search-dialog open while OOB-updating chapter status, sidebar badge, and toast.
-templ SeriesGrabSwapResponse(data *view.SeriesDetailView, queueCount int, toastMsg string) {
+// SeriesGrabSwapResponse keeps open <details> groups and #interactive-search-dialog intact while
+// arming the 2s poll sentinel and OOB-updating affected chapter rows, sidebar badge, and toast.
+templ SeriesGrabSwapResponse(data *view.SeriesDetailView, watchRows []view.ChapterRowView, nextWatchIDs []string, queueCount int, toastMsg string) {
 	if data != nil {
-		@SeriesChaptersBlock(*data, true)
+		@SeriesChaptersPollSentinel(data.ID, data.HasActiveDownloads, nextWatchIDs, true)
+		if len(watchRows) > 0 {
+			<table hidden>
+				<tbody>
+					for _, ch := range watchRows {
+						@ChapterRowOOB(data.ID, ch, data.ChapterTablePrefs.Columns)
+					}
+				</tbody>
+			</table>
+		}
 	}
 	@components.NavBadgeQueueOOB(queueCount)
 	if toastMsg != "" {
@@ -1152,7 +1185,22 @@ templ disabledBookmarkButton() {
 
 // ChapterRow renders one dense chapter table row driven by active Table Options columns.
 templ ChapterRow(seriesID string, ch view.ChapterRowView, cols []view.TableColumnView) {
-	<tr id={ "chapter-row-" + ch.ID } class="text-sm">
+	@chapterRowItem(seriesID, ch, cols, false)
+}
+
+// ChapterRowOOB renders a single chapter row with hx-swap-oob="outerHTML" for targeted live updates.
+templ ChapterRowOOB(seriesID string, ch view.ChapterRowView, cols []view.TableColumnView) {
+	@chapterRowItem(seriesID, ch, cols, true)
+}
+
+templ chapterRowItem(seriesID string, ch view.ChapterRowView, cols []view.TableColumnView, oob bool) {
+	<tr
+		id={ "chapter-row-" + ch.ID }
+		if oob {
+			hx-swap-oob="outerHTML"
+		}
+		class="text-sm"
+	>
 		<td class="w-10 px-3 py-1.5 text-center whitespace-nowrap">
 			if !ch.SeriesMonitored {
 				@disabledBookmarkButton()
@@ -2303,6 +2351,29 @@ func manageFileLangDialogID(inDialog bool, id string) string {
 
 func manageFilesBulkLangDialogID(inDialog bool) string {
 	return manageFilesScope(inDialog) + "-bulk-lang-dialog"
+}
+
+func seriesChaptersPollURL(seriesID string, watchIDs []string) string {
+	base := "/series/" + seriesID + "/chapters-poll"
+	if len(watchIDs) == 0 {
+		return base
+	}
+	return base + "?watch=" + url.QueryEscape(strings.Join(watchIDs, ","))
+}
+
+func activeChapterIDsFromDetail(data view.SeriesDetailView) []string {
+	var ids []string
+	for _, grp := range data.VolumeGroups {
+		for _, ch := range grp.Chapters {
+			if ch.DownloadState != "" {
+				ids = append(ids, ch.ID)
+				if len(ids) >= 64 {
+					return ids
+				}
+			}
+		}
+	}
+	return ids
 }
 
 func manageFilesBulkQualityDialogID(inDialog bool) string {
