@@ -34,17 +34,6 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 					<span>Search Monitored</span>
 				</button>
 			</form>
-			<button
-				type="button"
-				popovertarget="interactive-search-dialog"
-				hx-get={ "/series/" + data.ID + "/search" }
-				hx-target="#interactive-search-body"
-				hx-indicator="#interactive-search-dialog"
-				class="toolbar-action"
-			>
-				<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#user"></use></svg>
-				<span>Interactive Search</span>
-			</button>
 			<span class="mx-1.5 hidden h-7 w-0.5 bg-line sm:block" aria-hidden="true"></span>
 			<button
 				type="button"

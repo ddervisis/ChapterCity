@@ -849,6 +849,13 @@ func assertScopedSeriesDialogs(t *testing.T, srv *web.Server, seriesID string) {
 	assertGETContains(t, srv, "/series/"+seriesID+"/history-dialog?scope=chapters", "History — Chapters", "No history events recorded for this section yet.")
 
 	assertSeriesExpandToggle(t, srv, seriesID)
+
+	// Top toolbar omits series-level Interactive Search (section & row interactive search buttons handle it).
+	pageRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(pageRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/series/"+seriesID, nil))
+	if pageRec.Code != http.StatusOK || strings.Contains(pageRec.Body.String(), `<span>Interactive Search</span>`) {
+		t.Fatalf("series detail top toolbar should not render Interactive Search button (code=%d)", pageRec.Code)
+	}
 }
 
 func assertSeriesExpandToggle(t *testing.T, srv *web.Server, seriesID string) {
