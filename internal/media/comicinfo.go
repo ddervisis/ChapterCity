@@ -36,7 +36,49 @@ type ComicInfo struct {
 	PageCount       int      `xml:"PageCount,omitempty"`
 	Web             string   `xml:"Web,omitempty"`
 	ScanInformation string   `xml:"ScanInformation,omitempty"`
+	Notes           string   `xml:"Notes,omitempty"`
 	Manga           string   `xml:"Manga,omitempty"` // "YesAndRightToLeft", "Yes", or "No"
+}
+
+const comicInfoQualityPrefix = "ChapterCity-Quality:"
+
+// SetQualityTier embeds a ChapterCity quality marker inside ComicInfo.Notes (and sets Format when empty)
+// so official digital chapters/volumes retain their exact quality tier across rescans and library re-imports.
+func (ci *ComicInfo) SetQualityTier(tier domain.QualityTier) {
+	if ci == nil || tier == "" {
+		return
+	}
+	marker := comicInfoQualityPrefix + " " + string(tier)
+	if ci.Notes == "" {
+		ci.Notes = marker
+	} else if !strings.Contains(ci.Notes, comicInfoQualityPrefix) {
+		ci.Notes = strings.TrimSpace(ci.Notes) + "\n" + marker
+	}
+	if ci.Format == "" {
+		switch tier {
+		case domain.QualityTierOfficialDigitalVolume:
+			ci.Format = "Digital Volume"
+		case domain.QualityTierOfficialDigitalChapter:
+			ci.Format = "Official Digital"
+		case domain.QualityTierScanlatorVolume, domain.QualityTierDirectWebChapter, domain.QualityTierRawVolume, domain.QualityTierRawChapter:
+		}
+	}
+}
+
+// QualityTierHint extracts an embedded ChapterCity quality tier from ComicInfo.Notes if present.
+func (ci *ComicInfo) QualityTierHint() (domain.QualityTier, bool) {
+	if ci == nil || ci.Notes == "" {
+		return "", false
+	}
+	for line := range strings.SplitSeq(ci.Notes, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if after, ok := strings.CutPrefix(trimmed, comicInfoQualityPrefix); ok {
+			if qt, err := domain.ParseQualityTier(strings.TrimSpace(after)); err == nil && qt != "" {
+				return qt, true
+			}
+		}
+	}
+	return "", false
 }
 
 // IsVolumeFormat reports whether ComicInfo.Format denotes a collected volume/tankobon/TPB edition.
@@ -61,7 +103,7 @@ func (ci *ComicInfo) HasOfficialPublisher() bool {
 	if ci == nil {
 		return false
 	}
-	for _, field := range []string{ci.Publisher, ci.Imprint, ci.Web, ci.ScanInformation} {
+	for _, field := range []string{ci.Publisher, ci.Imprint, ci.Web, ci.ScanInformation, ci.Format, ci.Notes} {
 		if field != "" && domain.HasOfficialReleaseMarker(field) {
 			return true
 		}

@@ -88,7 +88,7 @@ A named top-level Root Folder mapped to a directory on disk (e.g., `Manga -> /da
 - **`BlocklistItem`**:
   - `series_id`, `release_title`, `indexer_name`, `protocol`, `source_url`, `reason`, `blocked_at`.
 - **`Command` & `ScheduledTask`**:
-  - `Command`: `name` (`RssSync | RefreshSeries | DiskScan | SeriesSearch | ChapterSearch | VolumeSearch | BackupDatabase | CheckHealth | Housekeeping | SyncDefinitions`), `lane` (`metadata | indexer | library`), `dedup_key`, `body_json`, `status` (`queued | started | completed | failed | aborted`), `message`, `started_at`, `ended_at`.
+  - `Command`: `name` (`RssSync | RefreshSeries | DiskScan | LibraryImport | SeriesSearch | ChapterSearch | VolumeSearch | BackupDatabase | CheckHealth | Housekeeping | SyncDefinitions`), `lane` (`metadata | indexer | library`), `dedup_key`, `body_json`, `status` (`queued | started | completed | failed | aborted`), `message`, `started_at`, `ended_at`.
   - `ScheduledTask`: `name` (unique), `interval_minutes`, `last_execution_at`, `last_duration_ms`, `next_execution_at`.
 - **`Connection`**:
   - `name`, `kind` (`komga | kavita | discord | ntfy | webhook`), `enabled` (`bool`), `on_grab`, `on_import`, `on_upgrade`, `on_health_issue`, `config_json` (non-secret URLs/library IDs), `secrets_enc` (AES-256-GCM encrypted API keys/webhook tokens/auth headers).

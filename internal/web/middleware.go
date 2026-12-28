@@ -96,6 +96,7 @@ type LibraryService interface {
 	UpdateMediaFilesBulk(ctx context.Context, seriesID uuid.UUID, fileIDs []uuid.UUID, upd library.BulkFileUpdate) (int, error)
 	DeleteMediaFiles(ctx context.Context, seriesID uuid.UUID, fileIDs []uuid.UUID) (int, error)
 	RefreshSeries(ctx context.Context, seriesID uuid.UUID) (*library.RefreshResult, error)
+	CountUnmappedFolders(ctx context.Context, libraryID uuid.UUID) (int, error)
 	ScanUnmappedFolders(ctx context.Context, libraryID uuid.UUID) ([]library.UnmappedFolder, error)
 	ImportExistingFolder(ctx context.Context, in library.ImportExistingInput) (*ent.Series, *library.ScanResult, error)
 	CountMissingMonitored(ctx context.Context) (int, error)

@@ -498,3 +498,42 @@ func TestInteractiveSearchCacheSortImmutability(t *testing.T) {
 		t.Fatalf("expected sliding TTL to refresh createdAt (%v <= %v)", refreshedAt, staleAt)
 	}
 }
+
+func TestFilterNoisyAccessLogs(t *testing.T) {
+	t.Parallel()
+
+	e := echo.New()
+	cases := []struct {
+		name   string
+		method string
+		path   string
+		htmx   bool
+		status int
+		want   bool
+	}{
+		{name: "nav badges suppressed on 200", method: http.MethodGet, path: "/partials/nav-badges", htmx: true, status: http.StatusOK, want: false},
+		{name: "nav badges logged on 500", method: http.MethodGet, path: "/partials/nav-badges", htmx: true, status: http.StatusInternalServerError, want: true},
+		{name: "htmx history poll suppressed", method: http.MethodGet, path: "/activity/history", htmx: true, status: http.StatusOK, want: false},
+		{name: "full history page logged", method: http.MethodGet, path: "/activity/history", htmx: false, status: http.StatusOK, want: true},
+		{name: "htmx wanted poll suppressed", method: http.MethodGet, path: "/wanted/missing", htmx: true, status: http.StatusOK, want: false},
+		{name: "htmx status poll suppressed", method: http.MethodGet, path: "/system/status", htmx: true, status: http.StatusOK, want: false},
+		{name: "htmx search poll suppressed", method: http.MethodGet, path: "/series/1/search/poll/abc", htmx: true, status: http.StatusOK, want: false},
+		{name: "post always logged", method: http.MethodPost, path: "/activity/queue/selection", htmx: true, status: http.StatusOK, want: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			req := httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, nil)
+			if tc.htmx {
+				req.Header.Set("HX-Request", "true")
+			}
+			rec := httptest.NewRecorder()
+			c := e.NewContext(req, rec)
+			c.Response().Status = tc.status
+			if got := filterNoisyAccessLogs(c); got != tc.want {
+				t.Fatalf("filterNoisyAccessLogs(%s %s htmx=%v status=%d) = %v, want %v", tc.method, tc.path, tc.htmx, tc.status, got, tc.want)
+			}
+		})
+	}
+}

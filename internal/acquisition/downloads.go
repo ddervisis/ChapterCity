@@ -1296,6 +1296,7 @@ func buildDownloadComicInfo(td *ent.TrackedDownload, pageCount int) *media.Comic
 		PageCount:       pageCount,
 		ScanInformation: td.ScanlatorGroup,
 	}
+	ci.SetQualityTier(domain.QualityTier(td.QualityTier))
 	if td.Edges.Series != nil {
 		ser := td.Edges.Series
 		ci.Series = ser.TitleCanonical

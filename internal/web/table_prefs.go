@@ -15,6 +15,7 @@ import (
 
 const (
 	tableKeyChapters       = "chapters"
+	tableKeyVolumes        = "volumes"
 	tableKeyQueue          = "queue"
 	tableKeyHistory        = "history"
 	tableKeyBlocklist      = "blocklist"
@@ -22,6 +23,7 @@ const (
 	tableCookiePrefix      = "chaptercity_table_"
 	tableCookieMaxAge      = 365 * 24 * 60 * 60
 	chaptersTableDialogID  = "table-options-chapters"
+	volumesTableDialogID   = "table-options-volumes"
 	queueTableDialogID     = "table-options-queue"
 	historyTableDialogID   = "table-options-history"
 	blocklistTableDialogID = "table-options-blocklist"
@@ -45,6 +47,15 @@ var tableDefinitions = map[string][]tableColumnDef{
 		{key: colKeyLanguage, label: "Language", defaultVisible: false},
 		{key: colKeyGroup, label: "Group", defaultVisible: false},
 		{key: colKeyScore, label: "Score", defaultVisible: false},
+		{key: jsonKeyStatus, label: "Status", defaultVisible: true},
+	},
+	tableKeyVolumes: {
+		{key: "volume", label: "Volume", defaultVisible: true},
+		{key: "file", label: "File", defaultVisible: true},
+		{key: "pages", label: "Pages", defaultVisible: true},
+		{key: colKeySize, label: "File Size", defaultVisible: true},
+		{key: colKeyLanguage, label: "Language", defaultVisible: true},
+		{key: colKeyGroup, label: "Group", defaultVisible: false},
 		{key: jsonKeyStatus, label: "Status", defaultVisible: true},
 	},
 	tableKeyQueue: {
@@ -96,6 +107,7 @@ var tablePageSizeOptions = map[string][]int{
 
 var tablePinnedFirstLabels = map[string]string{
 	tableKeyChapters:  "Monitored",
+	tableKeyVolumes:   "Monitored",
 	tableKeyQueue:     "Status",
 	tableKeyHistory:   "Event Type",
 	tableKeyBlocklist: "Select",

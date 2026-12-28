@@ -1,14 +1,19 @@
 package web_test
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/ddervisis/ChapterCity/internal/domain"
 	"github.com/ddervisis/ChapterCity/internal/library"
+	"github.com/ddervisis/ChapterCity/internal/metadata"
 	"github.com/ddervisis/ChapterCity/internal/web"
 )
 
@@ -139,14 +144,84 @@ func assertWantedServarrToolbarAndUnmonitor(t *testing.T, srv *web.Server, serie
 		`Total records:`,
 	)
 
-	selRec := postHTMXForm(t, srv, "/wanted/selection", url.Values{testFormTab: {"missing"}, "chapter_targets": {seriesID + ":" + chID}})
+	selRec := postHTMXForm(t, srv, "/wanted/selection", url.Values{testFormTab: {testValMissing}, "chapter_targets": {seriesID + ":" + chID}})
 	selBody := selRec.Body.String()
 	if selRec.Code != http.StatusOK || !strings.Contains(selBody, "Search (1)") || !strings.Contains(selBody, "Unmonitor (1)") || strings.Contains(selBody, "hx-trigger=") {
 		t.Fatalf("POST /wanted/selection = %d, unexpected body", selRec.Code)
 	}
 
-	unmonRec := postHTMXForm(t, srv, "/wanted/unmonitor", url.Values{testFormTab: {"missing"}, "chapter_targets": {seriesID + ":" + chID}})
+	unmonRec := postHTMXForm(t, srv, "/wanted/unmonitor", url.Values{testFormTab: {testValMissing}, "chapter_targets": {seriesID + ":" + chID}})
 	if unmonRec.Code != http.StatusOK || !strings.Contains(unmonRec.Body.String(), "Unmonitored 1 chapter(s).") {
 		t.Fatalf("POST /wanted/unmonitor = %d, unexpected body", unmonRec.Code)
+	}
+}
+
+// TestSeriesLargeChapterListOOBUpdatesRowBeyondPage50 guards against a regression where
+// prepareVolumeGroupsForInitialRender cleared VolumeGroup.Chapters for series with >50 chapters,
+// causing Grab / Auto-Search / 2s /chapters-poll to emit zero #chapter-row-<id> OOB swaps.
+func TestSeriesLargeChapterListOOBUpdatesRowBeyondPage50(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	metaStub := newSampleStubMeta()
+	chapters := make([]metadata.CanonicalChapter, 0, 60)
+	for i := 1; i <= 60; i++ {
+		chapters = append(chapters, metadata.CanonicalChapter{
+			Kind:          domain.ChapterKindMain,
+			NumberNumeric: float64(i),
+			NumberDisplay: strconv.Itoa(i),
+			Title:         fmt.Sprintf("Large Ch %d", i),
+			Source:        domain.MetadataSourceMangaUpdates,
+		})
+	}
+	metaStub.resolved.Chapters = chapters
+
+	srv, _, _, libSvc := newTestServerWithMeta(t, domain.AuthNone, nil, metaStub)
+	seriesID, _ := seedLivePollingSeries(t, libSvc)
+
+	detail, err := libSvc.GetSeriesDetail(ctx, uuid.MustParse(seriesID))
+	if err != nil || len(detail.VolumeGroups) == 0 || len(detail.VolumeGroups[0].Chapters) != 60 {
+		t.Fatalf("expected 60 chapters, err=%v", err)
+	}
+	ch60ID := detail.VolumeGroups[0].Chapters[59].ID.String()
+
+	// Series-level Interactive Search grab (empty chapter_id) auto-resolves Ch. 60 and emits its OOB row.
+	grabRec := postHTMXForm(t, srv, "/series/"+seriesID+"/grab", url.Values{
+		"release_title": {"Starlight Almanac Ch.60 [SampleGroup]"},
+		"indexer_name":  {"Sample Direct"},
+		"protocol":      {"direct"},
+		"download_url":  {"https://example.invalid/ch60"},
+		"quality_tier":  {"direct_web_chapter"},
+		"language_code": {"en"},
+	})
+	if grabRec.Code != http.StatusOK {
+		t.Fatalf("POST /series/%s/grab = %d (%q)", seriesID, grabRec.Code, grabRec.Body.String())
+	}
+	assertTargetedChapterOOB(t, grabRec.Body.String(), ch60ID, false)
+
+	// 2s /chapters-poll also emits the OOB update for Ch. 60 even though the series has >50 chapters.
+	pollRec := httptest.NewRecorder()
+	pollReq := httptest.NewRequestWithContext(ctx, http.MethodGet, "/series/"+seriesID+"/chapters-poll?watch="+ch60ID, nil)
+	pollReq.Header.Set("HX-Request", "true")
+	srv.Handler().ServeHTTP(pollRec, pollReq)
+	if pollRec.Code != http.StatusOK {
+		t.Fatalf("GET /chapters-poll = %d, want 200", pollRec.Code)
+	}
+	assertTargetedChapterOOB(t, pollRec.Body.String(), ch60ID, false)
+
+	// Chapterless volumes render in a single consolidated #volumes-table-card with per-row HTMX monitor toggle.
+	assertGETContains(t, srv, "/series/"+seriesID, `id="volumes-table-card"`, `Volumes`, `Volume 1`)
+	var volID string
+	for _, g := range detail.VolumeGroups {
+		if g.Volume != nil {
+			volID = g.Volume.ID.String()
+			break
+		}
+	}
+	if volID != "" {
+		togRec := postHTMXForm(t, srv, "/volumes/"+volID+"/monitor", url.Values{"series_id": {seriesID}, "row_mode": {"1"}})
+		if togRec.Code != http.StatusOK || !strings.Contains(togRec.Body.String(), `id="volume-row-`+volID+`"`) {
+			t.Fatalf("POST /volumes/%s/monitor row_mode=1 = %d, unexpected body", volID, togRec.Code)
+		}
 	}
 }

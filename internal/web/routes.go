@@ -226,7 +226,12 @@ func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibrarySer
 	g.GET("/add/cover/:token", handleAddCoverProxy(coverProxy))
 	g.POST("/add", handleAddSeriesPost(libSvc))
 	g.GET("/add/import", handleImportExistingGet(authSvc, libSvc))
+	g.GET("/add/import/scan", handleImportScanGet(libSvc))
 	g.GET("/add/import/search", handleImportExistingSearch(libSvc))
+	g.POST("/add/import/select-match", handleImportSelectMatch())
+	g.POST("/add/import/selection", handleImportSelection())
+	g.POST("/add/import/apply-defaults", handleImportApplyDefaults(libSvc))
+	g.POST("/add/import/batch", handleImportBatchPost(libSvc, tasks))
 	g.POST("/add/import", handleImportExistingPost(libSvc))
 	g.GET("/series/:id", handleSeriesDetail(authSvc, libSvc))
 	g.GET("/series/:id/chapters-page", handleSeriesChaptersPage(libSvc))
@@ -402,23 +407,36 @@ func buildPageMeta(c echo.Context, authSvc AuthService, libSvc LibraryService, t
 }
 
 func filterNoisyAccessLogs(c echo.Context) bool {
-	// Always log 4xx/5xx responses regardless of route.
-	if c.Response().Status >= http.StatusBadRequest {
-		return true
-	}
-	if c.Request().Method != http.MethodGet {
+	// Always log 4xx/5xx responses and non-GET requests regardless of route.
+	if c.Response().Status >= http.StatusBadRequest || c.Request().Method != http.MethodGet {
 		return true
 	}
 	p := c.Request().URL.Path
-	switch {
-	case p == "/healthz", p == "/readyz", p == "/system/logs", strings.HasSuffix(p, "/chapters-poll"):
+	if isAlwaysQuietPollPath(p) {
 		return false
-	case IsHTMXPartial(c.Request()) && strings.HasPrefix(p, "/settings/indexers/definitions/") && strings.Contains(p, "/test/"):
-		return false
-	case IsHTMXPartial(c.Request()) && (p == "/activity/queue" || p == "/system/tasks"):
-		return false
-	default:
+	}
+	if !IsHTMXPartial(c.Request()) {
 		return true
+	}
+	return !isQuietHTMXPollPath(p)
+}
+
+func isAlwaysQuietPollPath(p string) bool {
+	switch p {
+	case "/healthz", "/readyz", "/system/logs", "/partials/nav-badges":
+		return true
+	default:
+		return strings.HasSuffix(p, "/chapters-poll")
+	}
+}
+
+func isQuietHTMXPollPath(p string) bool {
+	switch p {
+	case "/activity/queue", "/activity/history", "/wanted/missing", "/wanted/cutoff", "/system/tasks", "/system/status":
+		return true
+	default:
+		return strings.Contains(p, "/search/poll/") ||
+			(strings.HasPrefix(p, "/settings/indexers/definitions/") && strings.Contains(p, "/test/"))
 	}
 }
 

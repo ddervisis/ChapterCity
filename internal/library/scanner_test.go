@@ -554,3 +554,99 @@ func simulateStaleChapterLinkOnVol3(t *testing.T, store *db.Store, detail *libra
 		t.Fatalf("attach stale Ch. 3 link: %v", err)
 	}
 }
+
+// TestDiskScannerPreservesOfficialChapterQualityAndReadsComicInfoQualityHint verifies that:
+// 1. A .cbz with embedded ChapterCity-Quality: official_digital_chapter in ComicInfo.xml imports as Official Digital Chapter.
+// 2. RescanSeriesDisk never downgrades an existing Official Digital Chapter MediaFile back to Direct Web Chapter when filename lacks "Digital".
+func TestDiskScannerPreservesOfficialChapterQualityAndReadsComicInfoQualityHint(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	libSvc, tmpDir, alID := newTestLibraryService(t)
+	qps, err := libSvc.ListQualityProfiles(ctx)
+	if err != nil || len(qps) == 0 {
+		t.Fatalf("ListQualityProfiles: err=%v len=%d", err, len(qps))
+	}
+
+	rootDir := filepath.Join(tmpDir, "official-manga")
+	libRoot := openTestRoot(t, rootDir)
+	lib, err := libSvc.CreateLibrary(ctx, library.CreateInput{
+		Name:                  "Manga",
+		RootPath:              rootDir,
+		DefaultQualityProfile: qps[0].ID,
+	})
+	if err != nil {
+		t.Fatalf("CreateLibrary: %v", err)
+	}
+	ser, err := libSvc.AddSeries(ctx, library.AddSeriesInput{
+		LibraryID:        lib.ID,
+		QualityProfileID: qps[0].ID,
+		AniListID:        &alID,
+		MonitoringMode:   domain.MonitoringAll,
+	})
+	if err != nil {
+		t.Fatalf("AddSeries: %v", err)
+	}
+
+	pages := []media.PageInput{{Extension: testExtPNG, Data: samplePNG(t)}}
+	ch1CI := media.ComicInfo{Series: ser.TitleCanonical, Number: "1", ScanInformation: "SampleSource"}
+	ch1CI.SetQualityTier(domain.QualityTierOfficialDigitalChapter)
+	if err := media.PackageCBZ(libRoot, ser.FolderName+"/Ch.001 - [SampleSource].cbz", pages, media.PackageOptions{ComicInfo: &ch1CI}); err != nil {
+		t.Fatalf("PackageCBZ ch1: %v", err)
+	}
+	// Ch. 2 has NO ComicInfo quality hint, then gets promoted via Manage Files; rescan must preserve it.
+	if err := media.PackageCBZ(libRoot, ser.FolderName+"/Ch.002 - [SampleSource].cbz", pages, media.PackageOptions{
+		ComicInfo: &media.ComicInfo{Series: ser.TitleCanonical, Number: "2", ScanInformation: "SampleSource"},
+	}); err != nil {
+		t.Fatalf("PackageCBZ ch2: %v", err)
+	}
+
+	if _, err := libSvc.RescanSeriesDisk(ctx, ser.ID); err != nil {
+		t.Fatalf("first RescanSeriesDisk: %v", err)
+	}
+	detail, err := libSvc.GetSeriesDetail(ctx, ser.ID)
+	if err != nil {
+		t.Fatalf("GetSeriesDetail: %v", err)
+	}
+	assertChapterFileQuality(t, detail, 1, domain.QualityTierOfficialDigitalChapter)
+	ch2MFID := findChapterMediaFileID(t, detail, 2)
+
+	offTier := domain.QualityTierOfficialDigitalChapter
+	if _, err := libSvc.UpdateMediaFilesBulk(ctx, ser.ID, []uuid.UUID{ch2MFID}, library.BulkFileUpdate{
+		QualityTier: &offTier,
+	}); err != nil {
+		t.Fatalf("UpdateMediaFilesBulk promote Ch. 2: %v", err)
+	}
+	if _, err := libSvc.RescanSeriesDisk(ctx, ser.ID); err != nil {
+		t.Fatalf("second RescanSeriesDisk: %v", err)
+	}
+	after, err := libSvc.GetSeriesDetail(ctx, ser.ID)
+	if err != nil {
+		t.Fatalf("reload SeriesDetail: %v", err)
+	}
+	assertChapterFileQuality(t, after, 2, domain.QualityTierOfficialDigitalChapter)
+}
+
+func assertChapterFileQuality(t *testing.T, detail *library.SeriesDetail, chNum float64, want domain.QualityTier) {
+	t.Helper()
+	for _, mf := range detail.MediaFiles {
+		if mf.ChapterStart != nil && *mf.ChapterStart == chNum {
+			if domain.QualityTier(mf.QualityTier) != want {
+				t.Fatalf("Ch. %v QualityTier = %q, want %q", chNum, mf.QualityTier, want)
+			}
+			return
+		}
+	}
+	t.Fatalf("Ch. %v MediaFile not found", chNum)
+}
+
+func findChapterMediaFileID(t *testing.T, detail *library.SeriesDetail, chNum float64) uuid.UUID {
+	t.Helper()
+	for _, mf := range detail.MediaFiles {
+		if mf.ChapterStart != nil && *mf.ChapterStart == chNum {
+			return mf.ID
+		}
+	}
+	t.Fatalf("Ch. %v MediaFile not found", chNum)
+	return uuid.Nil
+}

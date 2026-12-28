@@ -93,7 +93,7 @@ Mirroring Sonarr/Radarr/Readarr, Chapter City intentionally separates **backgrou
 - Bounded in-process worker lanes prevent slow scrapes or disk scans from starving interactive operations:
   - `metadata` lane (concurrency 2): `RefreshSeries`.
   - `indexer` lane (concurrency 2): `RssSync`, `SyncDefinitions`, `SeriesSearch`, `ChapterSearch`, `VolumeSearch`.
-  - `library` lane (concurrency 2): `DiskScan`, `BackupDatabase`, `CheckHealth`, `Housekeeping`.
+  - `library` lane (concurrency 2): `DiskScan`, `LibraryImport`, `BackupDatabase`, `CheckHealth`, `Housekeeping`.
 - Built-in periodic scheduler enqueues commands on configurable intervals (`RSS Sync` 30m, `Refresh Series` 12h, `Disk Scan` 24h, `Sync Definitions` 24h, `Check Health` 6h, `Housekeeping` 24h, `Backup` weekly) — every task also has a 1-click **Run Now** button in `System -> Tasks`.
 
 ### 3.2 Tracked Downloads & Completed Download Import (`internal/acquisition` + `internal/download` + `internal/importer`)

@@ -1,8 +1,9 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
 @import "./tokens.css";
 @import "./base.css";
 @import "./forms.css";
 @import "./components.css";
 
 @source "../../web/templates";
+@source "../../internal/web/fs_browser.go";
 @custom-variant dark (&:where(:root:has(#theme-state[data-theme="dark"]), :root:has(#theme-state[data-theme="dark"]) *));

@@ -463,7 +463,7 @@ func laneForCommand(name command.Name) command.Lane {
 		return command.LaneMetadata
 	case command.NameRssSync, command.NameSeriesSearch, command.NameChapterSearch, command.NameVolumeSearch, command.NameSyncDefinitions:
 		return command.LaneIndexer
-	case command.NameDiskScan, command.NameBackupDatabase, command.NameCheckHealth, command.NameHousekeeping:
+	case command.NameDiskScan, command.NameLibraryImport, command.NameBackupDatabase, command.NameCheckHealth, command.NameHousekeeping:
 		return command.LaneLibrary
 	default:
 		return command.LaneLibrary

@@ -288,7 +288,9 @@ func handleSeriesDetail(authSvc AuthService, libSvc LibraryService) echo.Handler
 
 		activeTab := normalizeSeriesTab(c.QueryParam("tab"))
 		tablePrefs := ReadTablePrefs(c.Request(), tableKeyChapters, chaptersTableDialogID, c.Request().URL.RequestURI())
+		volTablePrefs := ReadTablePrefs(c.Request(), tableKeyVolumes, volumesTableDialogID, c.Request().URL.RequestURI())
 		viewData := mapSeriesDetailToView(detail, activeTab, tablePrefs)
+		viewData.VolumeTablePrefs = volTablePrefs
 		applySeriesDetailSort(c, &viewData)
 		if IsHTMXPartial(c.Request()) {
 			return Render(c, http.StatusOK, pages.SeriesTabPanel(viewData, true))
@@ -424,7 +426,9 @@ func renderSeriesHTMXRefresh(c echo.Context, libSvc LibraryService, id uuid.UUID
 	activeTab := normalizeSeriesTab(c.FormValue("tab"))
 	wanted, _ := libSvc.CountMissingMonitored(ctx)
 	tablePrefs := ReadTablePrefs(c.Request(), tableKeyChapters, chaptersTableDialogID, "/series/"+id.String()+"?tab="+activeTab)
+	volTablePrefs := ReadTablePrefs(c.Request(), tableKeyVolumes, volumesTableDialogID, "/series/"+id.String()+"?tab="+activeTab)
 	viewData := mapSeriesDetailToView(detail, activeTab, tablePrefs)
+	viewData.VolumeTablePrefs = volTablePrefs
 	applySeriesDetailSort(c, &viewData)
 	return Render(c, http.StatusOK, pages.SeriesRefreshSwapResponse(viewData, wanted, toastMsg))
 }
@@ -906,10 +910,12 @@ func mapVolumePackFilesToView(files []*ent.MediaFile) []view.VolumePackFileView 
 	}
 	out := make([]view.VolumePackFileView, 0, len(files))
 	for _, mf := range files {
+		qt := domain.QualityTier(mf.QualityTier)
 		out = append(out, view.VolumePackFileView{
 			Filename:       path.Base(mf.RelativePath),
 			Format:         strings.ToUpper(string(mf.FileFormat)),
-			QualityLabel:   domain.QualityTier(mf.QualityTier).Label(),
+			QualityLabel:   qt.Label(),
+			IsOfficial:     qt.IsOfficial(),
 			LanguageLabel:  domain.LanguageLabel(mf.LanguageCode),
 			ScanlatorGroup: mf.ScanlatorGroup,
 			PageCount:      mf.PageCount,
@@ -1058,6 +1064,7 @@ func mapChapterRowToView(ch *ent.Chapter, qp domain.QualityProfileSpec, rp *doma
 
 	statusLabel := "Missing"
 	viaVolume := ""
+	isOfficial := false
 	var (
 		pageCount       int
 		sizeBytes       int64
@@ -1074,7 +1081,9 @@ func mapChapterRowToView(ch *ent.Chapter, qp domain.QualityProfileSpec, rp *doma
 		statusLabel = "Owned"
 		if ch.Edges.MediaFile != nil {
 			mf := ch.Edges.MediaFile
-			statusLabel = strings.ToUpper(string(mf.FileFormat)) + " · " + domain.QualityTier(mf.QualityTier).Label()
+			qt := domain.QualityTier(mf.QualityTier)
+			isOfficial = qt.IsOfficial()
+			statusLabel = strings.ToUpper(string(mf.FileFormat)) + " · " + qt.Label()
 			pageCount = mf.PageCount
 			sizeBytes = mf.SizeBytes
 			sizeLabel = formatByteSize(mf.SizeBytes)
@@ -1100,6 +1109,7 @@ func mapChapterRowToView(ch *ent.Chapter, qp domain.QualityProfileSpec, rp *doma
 		Title:           ch.Title,
 		Monitored:       ch.Monitored,
 		Owned:           owned,
+		IsOfficial:      isOfficial,
 		StatusLabel:     statusLabel,
 		ViaVolumeLabel:  viaVolume,
 		Source:          string(ch.MetadataSource),

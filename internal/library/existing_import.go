@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/google/uuid"
 
@@ -17,7 +18,10 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/metadata"
 )
 
-const maxUnmappedScanFolders = 50
+const (
+	maxUnmappedScanFolders     = 50
+	maxUnmappedScanConcurrency = 3
+)
 
 // UnmappedFolder represents an existing directory inside a Library root not yet tracked by Chapter City.
 type UnmappedFolder struct {
@@ -33,6 +37,50 @@ type UnmappedFolder struct {
 type ImportExistingInput struct {
 	AddSeriesInput
 	FolderName string
+}
+
+// CountUnmappedFolders counts subdirectories in Library.root_path not yet tracked in SQLite
+// without performing external metadata lookups (used by the Library Import Root Folders table).
+func (s *Service) CountUnmappedFolders(ctx context.Context, libraryID uuid.UUID) (int, error) {
+	lib, err := s.store.ReadClient().Library.Get(ctx, libraryID)
+	if err != nil {
+		return 0, mapNotFound("library", err)
+	}
+
+	existingSeries, err := s.store.ReadClient().Series.Query().
+		Where(series.LibraryIDEQ(libraryID)).
+		Select(series.FieldFolderName).
+		All(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("load tracked folders for library: %w", err)
+	}
+	mapped := make(map[string]struct{}, len(existingSeries))
+	for _, row := range existingSeries {
+		mapped[strings.ToLower(row.FolderName)] = struct{}{}
+	}
+
+	libRoot, err := os.OpenRoot(lib.RootPath)
+	if err != nil {
+		return 0, fmt.Errorf("open library root %q: %w", lib.RootPath, err)
+	}
+	defer func() { _ = libRoot.Close() }()
+
+	entries, err := fs.ReadDir(libRoot.FS(), ".")
+	if err != nil {
+		return 0, fmt.Errorf("read library root %q: %w", lib.RootPath, err)
+	}
+
+	count := 0
+	for _, entry := range entries {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		if _, exists := mapped[strings.ToLower(entry.Name())]; exists {
+			continue
+		}
+		count++
+	}
+	return count, nil
 }
 
 // ScanUnmappedFolders lists subdirectories in Library.root_path that are not yet tracked in SQLite,
@@ -68,8 +116,7 @@ func (s *Service) ScanUnmappedFolders(ctx context.Context, libraryID uuid.UUID) 
 	}
 
 	nsfwEnabled, _ := s.GetNSFWEnabled(ctx)
-	var out []UnmappedFolder
-
+	var candidateNames []string
 	for _, entry := range entries {
 		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
 			continue
@@ -77,16 +124,27 @@ func (s *Service) ScanUnmappedFolders(ctx context.Context, libraryID uuid.UUID) 
 		if _, exists := mapped[strings.ToLower(entry.Name())]; exists {
 			continue
 		}
-
-		out = append(out, s.buildUnmappedFolder(ctx, libRoot, entry.Name(), nsfwEnabled))
-		if len(out) >= maxUnmappedScanFolders {
+		candidateNames = append(candidateNames, entry.Name())
+		if len(candidateNames) >= maxUnmappedScanFolders {
 			break
 		}
 	}
 
-	slices.SortFunc(out, func(a, b UnmappedFolder) int {
-		return strings.Compare(strings.ToLower(a.FolderName), strings.ToLower(b.FolderName))
+	slices.SortFunc(candidateNames, func(a, b string) int {
+		return strings.Compare(strings.ToLower(a), strings.ToLower(b))
 	})
+
+	out := make([]UnmappedFolder, len(candidateNames))
+	sem := make(chan struct{}, maxUnmappedScanConcurrency)
+	var wg sync.WaitGroup
+	for i, name := range candidateNames {
+		wg.Go(func() {
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			out[i] = s.buildUnmappedFolder(ctx, libRoot, name, nsfwEnabled)
+		})
+	}
+	wg.Wait()
 
 	return out, nil
 }

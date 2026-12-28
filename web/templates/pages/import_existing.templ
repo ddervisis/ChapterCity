@@ -4,163 +4,572 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/ddervisis/ChapterCity/web/templates/components"
 	"github.com/ddervisis/ChapterCity/web/templates/layouts"
 	"github.com/ddervisis/ChapterCity/web/templates/view"
 )
 
-// ImportExistingPage renders Add New -> Import Existing Library (/add/import).
+// ImportExistingPage renders Series -> Library Import (/add/import):
+// either the Sonarr-style Root Folders landing picker or the dense 1-row-per-folder batch import table
+// with inline searchable Series match dropdowns and a sticky bottom bulk-defaults bar.
 templ ImportExistingPage(meta view.PageMeta, data view.ImportExistingPageView) {
 	@layouts.AppShell(meta) {
-		<section class="flex w-full flex-col gap-6 p-4 md:p-6">
-			<div class="surface rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
-				<p class="eyebrow text-ink">Series</p>
-				<h1 class="mt-1 font-display text-3xl font-black text-ink">Library Import</h1>
-				<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
-					Scan unmapped folders (inspecting ComicInfo.xml when present), confirm or search for the right AniList/MangaDex/MangaUpdates match, and index all existing .cbz/.cbr/.epub/.pdf files on disk.
-				</p>
-				if len(data.Libraries) > 0 {
-					<form method="get" action="/add/import" class="mt-4 flex flex-wrap items-center gap-3">
-						<label class="sr-only" for="import-lib-select">Select Root Folder to scan</label>
-						<select id="import-lib-select" name="library_id" class="select-chevron h-11 min-w-56 rounded-xl border-2 border-ink bg-paper-soft px-3.5 text-sm font-bold text-ink">
-							for _, opt := range data.Libraries {
-								<option value={ opt.ID } selected?={ opt.ID == data.SelectedLibraryID }>{ opt.Label }</option>
+		if data.SelectedLibraryID == "" {
+			@importRootFoldersLanding(data)
+		} else {
+			@ImportBatchShell(data)
+		}
+	}
+}
+
+templ importRootFoldersLanding(data view.ImportExistingPageView) {
+	<section class="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 p-4 md:p-8">
+		<div class="text-center">
+			<h1 class="font-display text-3xl font-black text-ink">Import series you already have</h1>
+		</div>
+		<div class="rounded-2xl border-2 border-line bg-paper-soft px-5 py-4 text-sm text-ink-soft">
+			<p class="font-semibold text-ink">Some tips to ensure the import goes smoothly:</p>
+			<ul class="mt-2 list-disc space-y-1 pl-5 text-xs font-normal text-muted">
+				<li>Make sure files include chapter/volume numbers (e.g. <code class="font-mono text-ink-soft">Ch. 001.cbz</code>, <code class="font-mono text-ink-soft">Vol. 01.cbz</code>) or embedded <code class="font-mono text-ink-soft">ComicInfo.xml</code> metadata.</li>
+				<li>Point Chapter City to the Root Folder containing all your series (e.g. <code class="font-mono text-ink-soft">/data/manga</code>), not an individual series subfolder.</li>
+				<li>Do not use Library Import for active download client folders — this is only for existing organized libraries.</li>
+			</ul>
+		</div>
+		<div>
+			<h2 class="border-b-2 border-line pb-2 font-display text-lg font-black text-ink">Root Folders</h2>
+			if len(data.RootFolders) == 0 {
+				<div class="mt-4 flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-line bg-paper-soft p-8 text-center">
+					<p class="font-display text-base font-black text-ink">No Root Folders configured yet</p>
+					<p class="max-w-md text-xs font-semibold text-muted">Add a Root Folder pointing to your existing manga directory before importing.</p>
+					<a href="/settings/media#root-folders" class="cap min-h-10 bg-leaf px-4 text-xs text-ink no-underline">Configure Root Folders</a>
+				</div>
+			} else {
+				<div class="mt-3 overflow-x-auto rounded-2xl border-2 border-ink bg-paper shadow-key-sm">
+					<table class="w-full border-collapse text-left text-sm">
+						<thead>
+							<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
+								<th class="px-4 py-2.5">Path</th>
+								<th class="w-32 px-4 py-2.5 whitespace-nowrap">Free Space</th>
+								<th class="w-40 px-4 py-2.5 text-right whitespace-nowrap">Unmapped Folders</th>
+							</tr>
+						</thead>
+						<tbody class="divide-y divide-line">
+							for _, rf := range data.RootFolders {
+								<tr class="hover:bg-paper-soft/60">
+									<td class="px-4 py-3">
+										<a href={ templ.SafeURL("/add/import?library_id=" + rf.ID) } class="font-normal text-[var(--color-accent)] no-underline hover:underline">
+											{ rf.RootPath }
+										</a>
+										<span class="ml-2 text-xs font-normal text-muted">({ rf.Name })</span>
+									</td>
+									<td class="px-4 py-3 font-normal whitespace-nowrap tabular-nums text-ink-soft">
+										{ rf.FreeSpace }
+									</td>
+									<td class="px-4 py-3 text-right font-normal whitespace-nowrap tabular-nums text-ink-soft">
+										if rf.Accessible {
+											{ fmt.Sprintf("%d", rf.UnmappedCount) }
+										} else {
+											<span class="text-danger">Path Missing</span>
+										}
+									</td>
+								</tr>
 							}
-						</select>
-						<button type="submit" class="cap min-h-11 bg-candy px-5 text-sm text-ink">Scan Unmapped Folders</button>
-					</form>
-				}
-			</div>
-			if len(data.Libraries) == 0 {
-				<div class="surface flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-ink bg-butter-soft p-4 text-sm font-bold text-ink shadow-key-sm">
-					<span>Add a Root Folder pointing to your existing manga folder first.</span>
-					<a href="/settings/media#root-folders" class="cap min-h-9 bg-paper-soft px-4 text-xs text-ink">Configure Root Folders</a>
+						</tbody>
+					</table>
+				</div>
+				<div class="mt-4">
+					<a href="/settings/media#root-folders" class="cap inline-flex min-h-10 items-center gap-2 bg-paper-soft px-4 text-xs text-ink no-underline hover:bg-powder-soft">
+						<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#folder"></use></svg>
+						<span>Manage Root Folders</span>
+					</a>
 				</div>
 			}
-			if data.ScanError != "" {
+		</div>
+	</section>
+}
+
+// ImportBatchShell renders the sticky toolbar, lazy-loaded or populated batch table, and sticky bottom bar.
+templ ImportBatchShell(data view.ImportExistingPageView) {
+	<div id="import-batch-shell" class="flex w-full flex-1 flex-col">
+		<div class="surface sticky top-16 z-30 flex flex-wrap items-center gap-1 border-b-2 border-ink bg-paper-soft px-4 py-1 md:px-6" role="toolbar" aria-label="Library Import actions">
+			<div class="flex items-center gap-1">
+				<a href="/add/import?picker=1" class="toolbar-action" title="Choose a different Root Folder">
+					<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#chevron-left"></use></svg>
+					<span>Root Folders</span>
+				</a>
+				<button
+					type="button"
+					hx-get={ "/add/import/scan?library_id=" + data.SelectedLibraryID }
+					hx-target="#import-batch-shell"
+					hx-swap="outerHTML"
+					disabled?={ data.Scanning }
+					class="toolbar-action"
+					title="Rescan unmapped folders"
+				>
+					<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#refresh"></use></svg>
+					<span>Rescan</span>
+				</button>
+				if !data.Scanning && len(data.UnmappedFolders) > 0 {
+					<span class="mx-1 h-8 w-0.5 bg-line" aria-hidden="true"></span>
+					<button
+						type="button"
+						hx-post="/add/import/selection"
+						hx-include="[form='import-batch-form']"
+						hx-vals='{"select_mode":"all"}'
+						hx-swap="none"
+						class="toolbar-action"
+						title="Select all matched folders"
+					>
+						<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#list-check"></use></svg>
+						<span>Select All</span>
+					</button>
+					<button
+						type="button"
+						hx-post="/add/import/selection"
+						hx-include="[form='import-batch-form']"
+						hx-vals='{"select_mode":"none"}'
+						hx-swap="none"
+						class="toolbar-action"
+						title="Clear selection"
+					>
+						<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+						<span>Select None</span>
+					</button>
+				}
+			</div>
+			<div class="ml-auto flex items-center gap-2 text-xs text-muted">
+				if data.SelectedLibraryName != "" {
+					<span class="hidden font-semibold text-ink sm:inline">{ data.SelectedLibraryName }</span>
+					<span class="hidden font-mono text-muted md:inline">{ data.SelectedLibraryPath }</span>
+				}
+				if data.Scanning {
+					<span class="chip">Scanning…</span>
+				} else {
+					<span class="chip tabular-nums">{ fmt.Sprintf("%d unmapped", len(data.UnmappedFolders)) }</span>
+				}
+			</div>
+		</div>
+		<section class="flex w-full flex-1 flex-col gap-4 p-4 pb-24 md:p-6 md:pb-24">
+			if data.Scanning {
+				<div
+					id="import-scan-loader"
+					hx-get={ "/add/import/scan?library_id=" + data.SelectedLibraryID }
+					hx-trigger="load"
+					hx-target="#import-batch-shell"
+					hx-swap="outerHTML"
+					class="surface flex flex-col items-center justify-center gap-3 rounded-[22px] border-2 border-ink bg-paper-soft p-12 text-center shadow-key-sm"
+					role="status"
+				>
+					<span class="spinner inline-block size-6 rounded-full border-2 border-ink border-t-transparent" aria-hidden="true"></span>
+					<p class="font-display text-base font-black text-ink">Scanning unmapped folders &amp; matching series…</p>
+					<p class="max-w-md text-xs font-normal text-muted">
+						Reading subdirectories inside <code class="font-mono text-ink-soft">{ data.SelectedLibraryPath }</code> and looking up metadata matches on AniList, MangaDex, and MangaUpdates.
+					</p>
+				</div>
+			}
+			if !data.Scanning && data.ScanError != "" {
 				<div class="surface rounded-2xl border-2 border-ink bg-candy-soft px-4 py-3 text-sm font-bold text-danger shadow-key-sm" role="alert">
 					{ data.ScanError }
 				</div>
 			}
-			if data.SelectedLibraryID != "" && len(data.UnmappedFolders) == 0 && data.ScanError == "" {
-				<div class="surface rounded-2xl border-2 border-dashed border-line bg-paper-soft p-8 text-center">
+			if !data.Scanning && len(data.UnmappedFolders) == 0 && data.ScanError == "" {
+				<div class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-10 text-center shadow-key-sm">
 					<p class="font-display text-lg font-black text-ink">All folders in this root folder are mapped</p>
-					<p class="mt-1 text-sm font-semibold text-muted">No unmapped subdirectories were found inside the selected root folder.</p>
+					<p class="mt-1 text-xs font-semibold text-muted">No unmapped subdirectories were found inside { data.SelectedLibraryPath }.</p>
 				</div>
 			}
-			if len(data.UnmappedFolders) > 0 {
-				<div class="flex flex-col gap-4">
-					for _, folder := range data.UnmappedFolders {
-						<article class="surface flex flex-col gap-4 rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
-							<div class="flex flex-wrap items-start justify-between gap-3">
-								<div>
-									<div class="flex flex-wrap items-center gap-2">
-										<h2 class="font-display text-xl font-black text-ink">{ folder.FolderName }</h2>
-										if folder.ComicInfoSeries != "" {
-											<span class="rounded-full border border-ink bg-leaf-soft px-2.5 py-0.5 font-display text-[10px] font-extrabold text-ink">
-												ComicInfo: { folder.ComicInfoSeries }
-											</span>
-										}
-									</div>
-									<p class="mt-0.5 text-xs font-bold text-muted">
-										{ fmt.Sprintf("%d comic archive(s) detected", folder.ArchiveCount) }
-										if len(folder.SampleFiles) > 0 {
-											· { strings.Join(folder.SampleFiles, ", ") }
-										}
-									</p>
-								</div>
-								<span class="chip tabular-nums">{ fmt.Sprintf("%d files", folder.ArchiveCount) }</span>
-							</div>
-							<form
-								method="get"
-								action="/add/import/search"
-								hx-get="/add/import/search"
-								hx-target={ fmt.Sprintf("#import-candidates-%d", folder.Index) }
-								hx-swap="outerHTML"
-								class="flex flex-wrap items-center gap-2"
-							>
-								<input type="hidden" name="index" value={ fmt.Sprintf("%d", folder.Index) }/>
-								<input type="hidden" name="library_id" value={ data.SelectedLibraryID }/>
-								<input type="hidden" name="folder_name" value={ folder.FolderName }/>
-								<label class="sr-only" for={ fmt.Sprintf("import-search-%d", folder.Index) }>Search metadata for { folder.FolderName }</label>
-								<input
-									id={ fmt.Sprintf("import-search-%d", folder.Index) }
-									name="q"
-									type="search"
-									value={ folder.SearchQuery }
-									placeholder="Search a different title..."
-									class="h-9 min-w-60 flex-1 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"
-								/>
-								<button type="submit" class="cap min-h-9 bg-paper px-3.5 text-xs text-ink hover:bg-powder-soft">Search Match</button>
-							</form>
-							@ImportFolderCandidates(view.ImportFolderCandidatesView{
-								Index:           folder.Index,
-								LibraryID:       data.SelectedLibraryID,
-								FolderName:      folder.FolderName,
-								SearchQuery:     folder.SearchQuery,
-								Matches:         folder.SuggestedMatches,
-								QualityProfiles: data.QualityProfiles,
-								ReleaseProfiles: data.ReleaseProfiles,
-							})
-						</article>
-					}
+			if !data.Scanning && len(data.UnmappedFolders) > 0 {
+				<form id="import-batch-form" method="post" action="/add/import/batch" hidden></form>
+				<input type="hidden" form="import-batch-form" name="library_id" value={ data.SelectedLibraryID }/>
+				<div class="surface rounded-[22px] border-2 border-ink bg-paper-soft shadow-key-sm">
+					<div class="overflow-x-auto rounded-[20px] md:overflow-visible">
+						<table class="w-full border-collapse text-left text-sm">
+							<thead>
+								<tr class="border-b-2 border-ink font-display text-[11px] font-black text-ink uppercase [&>th]:bg-paper-deep">
+									<th class="w-10 rounded-tl-[20px] px-3 py-2.5 text-center" aria-label="Select"></th>
+									<th class="px-3 py-2.5">Folder</th>
+									<th class="w-40 px-3 py-2.5">Monitor</th>
+									<th class="w-56 px-3 py-2.5">Quality Profile</th>
+									<th class="w-48 px-3 py-2.5">Release Profile</th>
+									<th class="min-w-72 rounded-tr-[20px] px-3 py-2.5">Series</th>
+								</tr>
+							</thead>
+							<tbody class="divide-y divide-line [&>tr:last-child>td:first-child]:rounded-bl-[20px] [&>tr:last-child>td:last-child]:rounded-br-[20px]">
+								for _, folder := range data.UnmappedFolders {
+									<tr id={ fmt.Sprintf("import-row-%d", folder.Index) } class="[&>td]:bg-paper hover:[&>td]:bg-paper-soft/60">
+										<td class="w-10 px-3 py-2.5 text-center align-middle">
+											<input type="hidden" form="import-batch-form" name="row_index" value={ fmt.Sprintf("%d", folder.Index) }/>
+											<input type="hidden" form="import-batch-form" name={ fmt.Sprintf("folder_%d_name", folder.Index) } value={ folder.FolderName }/>
+											@ImportRowCheckbox(view.ImportRowCheckOOB{
+												Index:      folder.Index,
+												FolderName: folder.FolderName,
+												Checked:    folder.Selected,
+												Disabled:   folder.SelectedMatch == nil,
+											}, false)
+										</td>
+										<td class="px-3 py-2.5 align-middle">
+											<div class="font-normal text-ink">{ folder.FolderName }</div>
+											<div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs font-normal text-muted">
+												<span>{ fmt.Sprintf("%d comic archive(s) detected", folder.ArchiveCount) }</span>
+												if folder.ComicInfoSeries != "" {
+													<span class="rounded-full border border-line bg-leaf-soft px-2 py-0.5 text-[10px] font-semibold text-ink">
+														ComicInfo: { folder.ComicInfoSeries }
+													</span>
+												}
+											</div>
+										</td>
+										<td class="w-40 px-3 py-2 align-middle">
+											@ImportRowMonitorSelect(folder.Index, folder.MonitoringMode, false)
+										</td>
+										<td class="w-56 px-3 py-2 align-middle">
+											@ImportRowQualitySelect(folder.Index, folder.QualityProfileID, data.QualityProfiles, false)
+										</td>
+										<td class="w-48 px-3 py-2 align-middle">
+											@ImportRowReleaseSelect(folder.Index, folder.ReleaseProfileID, data.ReleaseProfiles, false)
+										</td>
+										<td class="min-w-72 px-3 py-2 align-middle">
+											@ImportMatchPickerCell(data.SelectedLibraryID, folder, false)
+										</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
 				</div>
 			}
 		</section>
+		if !data.Scanning && len(data.UnmappedFolders) > 0 {
+			<div class="surface sticky bottom-0 z-30 border-t-2 border-ink bg-paper-soft px-4 py-3 md:px-6" role="region" aria-label="Batch import options">
+				<div class="flex flex-wrap items-end gap-4">
+					<div class="flex flex-col gap-1">
+						<label for="bulk-import-monitor" class="text-xs font-semibold text-muted">Monitor</label>
+						<select
+							id="bulk-import-monitor"
+							name="bulk_monitor"
+							hx-post="/add/import/apply-defaults"
+							hx-include="[form='import-batch-form'], #bulk-import-monitor"
+							hx-vals='{"apply_field":"monitor"}'
+							hx-swap="none"
+							class="select-chevron h-9 min-w-36 rounded-lg border-2 border-ink bg-paper px-2.5 text-xs font-normal text-ink"
+						>
+							@importMonitorOptions(data.DefaultMonitor)
+						</select>
+					</div>
+					<div class="flex flex-col gap-1">
+						<label for="bulk-import-qp" class="text-xs font-semibold text-muted">Quality Profile</label>
+						<select
+							id="bulk-import-qp"
+							name="bulk_quality"
+							hx-post="/add/import/apply-defaults"
+							hx-include="[form='import-batch-form'], #bulk-import-qp"
+							hx-vals='{"apply_field":"quality"}'
+							hx-swap="none"
+							class="select-chevron h-9 min-w-48 rounded-lg border-2 border-ink bg-paper px-2.5 text-xs font-normal text-ink"
+						>
+							for _, opt := range data.QualityProfiles {
+								<option value={ opt.ID } selected?={ opt.ID == data.DefaultQualityID }>{ opt.Label }</option>
+							}
+						</select>
+					</div>
+					<div class="flex flex-col gap-1">
+						<label for="bulk-import-rp" class="text-xs font-semibold text-muted">Release Profile</label>
+						<select
+							id="bulk-import-rp"
+							name="bulk_release"
+							hx-post="/add/import/apply-defaults"
+							hx-include="[form='import-batch-form'], #bulk-import-rp"
+							hx-vals='{"apply_field":"release"}'
+							hx-swap="none"
+							class="select-chevron h-9 min-w-44 rounded-lg border-2 border-ink bg-paper px-2.5 text-xs font-normal text-ink"
+						>
+							<option value="" selected?={ data.DefaultReleaseID == "" }>Root Folder Default</option>
+							for _, opt := range data.ReleaseProfiles {
+								<option value={ opt.ID } selected?={ opt.ID == data.DefaultReleaseID }>{ opt.Label }</option>
+							}
+						</select>
+					</div>
+					<div class="ml-auto flex items-center gap-2">
+						@ImportBatchSubmitButton(data.SelectedCount, false)
+					</div>
+				</div>
+			</div>
+		}
+	</div>
+}
+
+// ImportRowCheckbox renders the row selection checkbox (also swapped OOB on Select All/None or Match select).
+templ ImportRowCheckbox(row view.ImportRowCheckOOB, oob bool) {
+	<input
+		id={ fmt.Sprintf("import-check-%d", row.Index) }
+		type="checkbox"
+		form="import-batch-form"
+		name="selected"
+		value={ fmt.Sprintf("%d", row.Index) }
+		checked?={ row.Checked }
+		disabled?={ row.Disabled }
+		hx-post="/add/import/selection"
+		hx-include="[form='import-batch-form']"
+		hx-swap="none"
+		if oob {
+			hx-swap-oob="outerHTML"
+		}
+		aria-label={ "Select " + row.FolderName }
+	/>
+}
+
+// ImportRowMonitorSelect renders one folder row's Monitor select (OOB-swappable from the bulk bar).
+templ ImportRowMonitorSelect(idx int, selected string, oob bool) {
+	<select
+		id={ fmt.Sprintf("import-monitor-%d", idx) }
+		form="import-batch-form"
+		name={ fmt.Sprintf("folder_%d_monitoring_mode", idx) }
+		aria-label="Monitoring mode"
+		if oob {
+			hx-swap-oob="outerHTML"
+		}
+		class="select-chevron h-9 w-full rounded-lg border border-line bg-paper-soft px-2.5 text-xs font-normal text-ink"
+	>
+		@importMonitorOptions(selected)
+	</select>
+}
+
+// ImportRowQualitySelect renders one folder row's Quality Profile select (OOB-swappable from the bulk bar).
+templ ImportRowQualitySelect(idx int, selected string, options []view.SelectOption, oob bool) {
+	<select
+		id={ fmt.Sprintf("import-qp-%d", idx) }
+		form="import-batch-form"
+		name={ fmt.Sprintf("folder_%d_quality_profile_id", idx) }
+		aria-label="Quality profile"
+		if oob {
+			hx-swap-oob="outerHTML"
+		}
+		class="select-chevron h-9 w-full rounded-lg border border-line bg-paper-soft px-2.5 text-xs font-normal text-ink"
+	>
+		for _, opt := range options {
+			<option value={ opt.ID } selected?={ opt.ID == selected }>{ opt.Label }</option>
+		}
+	</select>
+}
+
+// ImportRowReleaseSelect renders one folder row's Release Profile select (OOB-swappable from the bulk bar).
+templ ImportRowReleaseSelect(idx int, selected string, options []view.SelectOption, oob bool) {
+	<select
+		id={ fmt.Sprintf("import-rp-%d", idx) }
+		form="import-batch-form"
+		name={ fmt.Sprintf("folder_%d_release_profile_id", idx) }
+		aria-label="Release profile"
+		if oob {
+			hx-swap-oob="outerHTML"
+		}
+		class="select-chevron h-9 w-full rounded-lg border border-line bg-paper-soft px-2.5 text-xs font-normal text-ink"
+	>
+		<option value="" selected?={ selected == "" }>Root Folder Default</option>
+		for _, opt := range options {
+			<option value={ opt.ID } selected?={ opt.ID == selected }>{ opt.Label }</option>
+		}
+	</select>
+}
+
+templ importMonitorOptions(selected string) {
+	<option value="none" selected?={ selected == "" || selected == "none" }>None</option>
+	<option value="all" selected?={ selected == "all" }>All Chapters</option>
+	<option value="future" selected?={ selected == "future" }>Future Only</option>
+	<option value="missing" selected?={ selected == "missing" }>Missing Only</option>
+	<option value="existing" selected?={ selected == "existing" }>Existing Only</option>
+}
+
+// ImportMatchPickerCell renders the Sonarr-style inline searchable Series dropdown for one unmapped folder.
+templ ImportMatchPickerCell(libraryID string, folder view.UnmappedFolderView, oob bool) {
+	<div
+		id={ fmt.Sprintf("import-match-cell-%d", folder.Index) }
+		if oob {
+			hx-swap-oob="outerHTML"
+		}
+	>
+		if folder.SelectedMatch != nil {
+			<input type="hidden" form="import-batch-form" name={ fmt.Sprintf("folder_%d_anilist_id", folder.Index) } value={ folder.SelectedMatch.AniListID }/>
+			<input type="hidden" form="import-batch-form" name={ fmt.Sprintf("folder_%d_mangadex_id", folder.Index) } value={ folder.SelectedMatch.MangaDexID }/>
+			<input type="hidden" form="import-batch-form" name={ fmt.Sprintf("folder_%d_mangaupdates_id", folder.Index) } value={ folder.SelectedMatch.MangaUpdatesID }/>
+			<input type="hidden" form="import-batch-form" name={ fmt.Sprintf("folder_%d_title_hint", folder.Index) } value={ folder.SelectedMatch.TitleCanonical }/>
+		} else {
+			<input type="hidden" form="import-batch-form" name={ fmt.Sprintf("folder_%d_anilist_id", folder.Index) } value=""/>
+			<input type="hidden" form="import-batch-form" name={ fmt.Sprintf("folder_%d_mangadex_id", folder.Index) } value=""/>
+			<input type="hidden" form="import-batch-form" name={ fmt.Sprintf("folder_%d_mangaupdates_id", folder.Index) } value=""/>
+			<input type="hidden" form="import-batch-form" name={ fmt.Sprintf("folder_%d_title_hint", folder.Index) } value=""/>
+		}
+		<details name="import-match-picker" class="toolbar-dropdown w-full">
+			<summary class="flex h-9 w-full cursor-pointer list-none items-center justify-between gap-2 rounded-lg border border-line bg-paper-soft px-2.5 text-xs font-normal text-ink hover:border-ink">
+				if folder.SelectedMatch != nil {
+					<span class="flex min-w-0 items-center gap-1.5 truncate">
+						<span class="truncate text-ink">{ folder.SelectedMatch.TitleCanonical }</span>
+						if folder.SelectedMatch.StartYear != "" {
+							<span class="shrink-0 text-muted">({ folder.SelectedMatch.StartYear })</span>
+						}
+						if folder.SelectedMatch.MediaType != "" {
+							<span class="chip shrink-0 uppercase">{ folder.SelectedMatch.MediaType }</span>
+						}
+					</span>
+				} else {
+					<span class="truncate text-danger">Select Series…</span>
+				}
+				<span class="shrink-0 text-[10px] text-muted" aria-hidden="true">▾</span>
+			</summary>
+			<div class="toolbar-dropdown-panel right-0 left-auto w-[min(28rem,calc(100vw-2rem))] p-2.5">
+				<div class="input-addon-group">
+					<input
+						id={ fmt.Sprintf("import-search-%d", folder.Index) }
+						name="q"
+						type="search"
+						value={ folder.SearchQuery }
+						placeholder="Search AniList / MangaDex / MangaUpdates…"
+						hx-get={ fmt.Sprintf("/add/import/search?index=%d&library_id=%s&folder_name=%s", folder.Index, libraryID, folder.FolderName) }
+						hx-trigger="keyup changed delay:300ms, search"
+						hx-target={ fmt.Sprintf("#import-candidates-%d", folder.Index) }
+						hx-swap="outerHTML"
+						class="h-9 min-w-0 flex-1 rounded-lg border-2 border-ink bg-paper px-2.5 text-xs font-normal text-ink"
+					/>
+					<button
+						type="button"
+						hx-get={ fmt.Sprintf("/add/import/search?index=%d&library_id=%s&folder_name=%s", folder.Index, libraryID, folder.FolderName) }
+						hx-include={ fmt.Sprintf("#import-search-%d", folder.Index) }
+						hx-target={ fmt.Sprintf("#import-candidates-%d", folder.Index) }
+						hx-swap="outerHTML"
+						class="input-addon-btn"
+						title="Search metadata"
+						aria-label={ "Search metadata for " + folder.FolderName }
+					>
+						<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
+					</button>
+				</div>
+				<div class="mt-2">
+					@ImportFolderCandidates(view.ImportFolderCandidatesView{
+						Index:         folder.Index,
+						LibraryID:     libraryID,
+						FolderName:    folder.FolderName,
+						SearchQuery:   folder.SearchQuery,
+						SelectedMatch: folder.SelectedMatch,
+						Matches:       folder.SuggestedMatches,
+					})
+				</div>
+			</div>
+		</details>
+	</div>
+}
+
+// ImportFolderCandidates renders clickable metadata matches inside a row's inline Series picker dropdown.
+templ ImportFolderCandidates(c view.ImportFolderCandidatesView) {
+	<div id={ fmt.Sprintf("import-candidates-%d", c.Index) } class="flex max-h-60 flex-col divide-y divide-line overflow-y-auto rounded-lg border border-line bg-paper">
+		if len(c.Matches) == 0 {
+			<p class="px-3 py-3 text-center text-xs font-normal text-muted">No matches found — try a different search term.</p>
+		} else {
+			for _, match := range c.Matches {
+				<button
+					type="button"
+					hx-post="/add/import/select-match"
+					hx-include="[form='import-batch-form']"
+					hx-vals={ fmt.Sprintf(`{"index":%q,"library_id":%q,"folder_name":%q,"anilist_id":%q,"mangadex_id":%q,"mangaupdates_id":%q,"title_canonical":%q,"start_year":%q,"media_type":%q,"sources":%q}`,
+						fmt.Sprintf("%d", c.Index), c.LibraryID, c.FolderName,
+						match.AniListID, match.MangaDexID, match.MangaUpdatesID,
+						match.TitleCanonical, match.StartYear, match.MediaType, strings.Join(match.Sources, ",")) }
+					hx-target={ fmt.Sprintf("#import-match-cell-%d", c.Index) }
+					hx-swap="outerHTML"
+					class="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors hover:bg-paper-soft"
+				>
+					<span class="min-w-0">
+						<span class="flex flex-wrap items-center gap-1.5">
+							<span class="font-normal text-ink">{ match.TitleCanonical }</span>
+							if match.StartYear != "" {
+								<span class="text-muted">({ match.StartYear })</span>
+							}
+							if match.MediaType != "" {
+								<span class="chip uppercase">{ match.MediaType }</span>
+							}
+						</span>
+						if match.TitleRomaji != "" && !strings.EqualFold(match.TitleRomaji, match.TitleCanonical) {
+							<span class="mt-0.5 block truncate text-[11px] text-muted">{ match.TitleRomaji }</span>
+						}
+					</span>
+					<span class="flex shrink-0 items-center gap-1">
+						for _, src := range match.Sources {
+							<span class="rounded border border-line bg-paper-soft px-1.5 py-0.5 text-[10px] text-muted">{ src }</span>
+						}
+					</span>
+				</button>
+			}
+		}
+	</div>
+}
+
+// ImportBatchSubmitButton renders the bottom sticky bar "Import N Series" primary button.
+templ ImportBatchSubmitButton(selectedCount int, oob bool) {
+	<button
+		id="import-batch-submit-btn"
+		type="submit"
+		form="import-batch-form"
+		hx-post="/add/import/batch"
+		hx-include="[form='import-batch-form']"
+		hx-swap="none"
+		if oob {
+			hx-swap-oob="outerHTML"
+		}
+		disabled?={ selectedCount == 0 }
+		class="cap min-h-9 bg-leaf px-4 text-xs text-ink"
+	>
+		if selectedCount == 1 {
+			Import 1 Series
+		} else {
+			Import { fmt.Sprintf("%d", selectedCount) } Series
+		}
+	</button>
+}
+
+// ImportSelectMatchSwapResponse replaces the match cell, enables/checks the row checkbox, and updates the batch count.
+templ ImportSelectMatchSwapResponse(libraryID string, folder view.UnmappedFolderView, selectedCount int) {
+	@ImportMatchPickerCell(libraryID, folder, false)
+	@ImportRowCheckbox(view.ImportRowCheckOOB{
+		Index:      folder.Index,
+		FolderName: folder.FolderName,
+		Checked:    true,
+		Disabled:   false,
+	}, true)
+	@ImportBatchSubmitButton(selectedCount, true)
+}
+
+// ImportSelectionBulkSwapResponse updates all row checkboxes and the Import N Series button count via OOB.
+templ ImportSelectionBulkSwapResponse(rows []view.ImportRowCheckOOB, selectedCount int) {
+	for _, r := range rows {
+		@ImportRowCheckbox(r, true)
+	}
+	@ImportBatchSubmitButton(selectedCount, true)
+}
+
+// ImportApplyDefaultsOOBResponse applies a bulk Monitor, Quality Profile, or Release Profile choice to every row via OOB.
+templ ImportApplyDefaultsOOBResponse(field, value string, indices []int, qps, rps []view.SelectOption) {
+	for _, idx := range indices {
+		switch field {
+			case "monitor":
+				@ImportRowMonitorSelect(idx, value, true)
+			case "quality":
+				@ImportRowQualitySelect(idx, value, qps, true)
+			case "release":
+				@ImportRowReleaseSelect(idx, value, rps, true)
+		}
 	}
 }
 
-// ImportFolderCandidates renders the selectable metadata match rows for one unmapped folder (swapped via HTMX search).
-templ ImportFolderCandidates(c view.ImportFolderCandidatesView) {
-	<div id={ fmt.Sprintf("import-candidates-%d", c.Index) } class="flex flex-col gap-2.5">
-		if len(c.Matches) > 0 {
-			for _, match := range c.Matches {
-				<form method="post" action="/add/import" class="grid gap-3 rounded-xl border-2 border-line bg-paper p-3.5 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
-					<input type="hidden" name="library_id" value={ c.LibraryID }/>
-					<input type="hidden" name="folder_name" value={ c.FolderName }/>
-					<input type="hidden" name="anilist_id" value={ match.AniListID }/>
-					<input type="hidden" name="mangadex_id" value={ match.MangaDexID }/>
-					<input type="hidden" name="mangaupdates_id" value={ match.MangaUpdatesID }/>
-					<input type="hidden" name="title_hint" value={ match.TitleCanonical }/>
-					<div>
-						<div class="flex flex-wrap items-center gap-1.5">
-							<span class="font-display text-base font-black text-ink">{ match.TitleCanonical }</span>
-							if match.StartYear != "" {
-								<span class="chip tabular-nums">{ match.StartYear }</span>
-							}
-							<span class="chip uppercase">{ match.MediaType }</span>
-							for _, src := range match.Sources {
-								<span class="rounded-full border border-ink bg-powder-soft px-2 py-0.5 font-display text-[10px] font-extrabold text-ink">{ src }</span>
-							}
-						</div>
-						if match.TitleRomaji != "" && !strings.EqualFold(match.TitleRomaji, match.TitleCanonical) {
-							<p class="mt-0.5 text-xs font-semibold text-muted">{ match.TitleRomaji }</p>
-						}
-					</div>
-					<div class="flex flex-wrap items-center gap-2">
-						<select name="quality_profile_id" aria-label="Quality profile" class="select-chevron h-9 rounded-lg border-2 border-ink bg-paper-soft px-2.5 text-xs font-bold text-ink">
-							for _, opt := range c.QualityProfiles {
-								<option value={ opt.ID }>{ opt.Label }</option>
-							}
-						</select>
-						<select name="release_profile_id" aria-label="Release profile" class="select-chevron h-9 rounded-lg border-2 border-ink bg-paper-soft px-2.5 text-xs font-bold text-ink">
-							<option value="">Release Profile: Root Folder Default</option>
-							for _, opt := range c.ReleaseProfiles {
-								<option value={ opt.ID }>{ opt.Label }</option>
-							}
-						</select>
-						<select name="monitoring_mode" aria-label="Monitoring mode" class="select-chevron h-9 rounded-lg border-2 border-ink bg-paper-soft px-2.5 text-xs font-bold text-ink">
-							<option value="all">All Chapters</option>
-							<option value="future">Future Only</option>
-							<option value="none">None</option>
-						</select>
-						<button type="submit" class="cap min-h-9 bg-leaf px-4 text-xs text-ink">Import &amp; Map</button>
-					</div>
-				</form>
-			}
-		} else {
-			<p class="rounded-xl border border-dashed border-line bg-paper p-3 text-xs font-semibold text-muted">
-				No metadata match found for "{ c.SearchQuery }". Try searching a different title above.
-			</p>
-		}
-	</div>
+// ImportBatchQueuedOOBResponse removes queued rows from the table, updates the remaining Import count, and emits a toast.
+templ ImportBatchQueuedOOBResponse(queuedIndices []int, remainingSelected int, toastMsg string) {
+	if len(queuedIndices) > 0 {
+		<table hidden>
+			<tbody>
+				for _, idx := range queuedIndices {
+					<tr id={ fmt.Sprintf("import-row-%d", idx) } hx-swap-oob="delete"></tr>
+				}
+			</tbody>
+		</table>
+	}
+	@ImportBatchSubmitButton(remainingSelected, true)
+	if toastMsg != "" {
+		@components.ToastOOB(toastMsg)
+	}
 }

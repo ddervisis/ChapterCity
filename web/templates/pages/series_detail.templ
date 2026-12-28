@@ -238,6 +238,7 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 		@SeriesManageFilesDialog(data, false)
 		@SeriesInteractiveSearchDialog(data)
 		@components.TableOptionsDialog(data.ChapterTablePrefs)
+		@components.TableOptionsDialog(data.VolumeTablePrefs)
 		<div
 			id="delete-series-dialog"
 			popover="auto"
@@ -307,8 +308,11 @@ templ SeriesChaptersBlock(data view.SeriesDetailView, oob bool) {
 				</p>
 			</div>
 		} else {
-			for _, grp := range data.VolumeGroups {
+			for _, grp := range chapterBearingGroups(data.VolumeGroups) {
 				@VolumeGroupCard(data.ID, grp, data.ChapterTablePrefs)
+			}
+			if standalone := standaloneVolumeGroups(data.VolumeGroups); len(standalone) > 0 {
+				@ConsolidatedVolumesCard(data.ID, standalone, data.VolumeTablePrefs)
 			}
 		}
 	</div>
@@ -1134,40 +1138,280 @@ templ VolumeChapterRowsChunk(seriesID string, grp view.VolumeGroupView, tablePre
 }
 
 templ volumePackFilesPanel(seriesID string, files []view.VolumePackFileView, hasChaptersBelow bool) {
-	<ul class={ volumePackListClass(hasChaptersBelow) }>
-		for _, vf := range files {
-			<li class="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-sm">
-				<div class="flex min-w-0 flex-wrap items-center gap-2">
-					<span class="rounded-full border border-ink bg-leaf-soft px-2.5 py-0.5 text-[11px] font-black text-ink">
-						{ vf.Format } · { vf.QualityLabel }
-					</span>
-					<span class="truncate font-bold text-ink" title={ vf.Filename }>{ vf.Filename }</span>
-					<span class="text-xs font-semibold text-muted tabular-nums">
-						if vf.PageCount > 0 {
-							{ fmt.Sprintf("%d pages", vf.PageCount) } ·
+	<div class={ volumePackWrapClass(hasChaptersBelow) }>
+		<table class="w-full border-collapse text-left text-xs">
+			<thead>
+				<tr class="border-b-2 border-line bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
+					<th class="px-3 py-2">Volume File</th>
+					<th class="px-3 py-2 whitespace-nowrap">Pages</th>
+					<th class="px-3 py-2 whitespace-nowrap">Size</th>
+					<th class="px-3 py-2 whitespace-nowrap">Lang</th>
+					<th class="px-3 py-2 whitespace-nowrap">Group</th>
+					<th class="px-3 py-2 whitespace-nowrap">Status</th>
+					<th class="w-12 px-3 py-2 text-right"></th>
+				</tr>
+			</thead>
+			<tbody class="divide-y divide-line bg-paper">
+				for _, vf := range files {
+					<tr class="text-sm hover:bg-paper-soft/60">
+						<td class="max-w-md truncate px-3 py-2 font-normal text-ink" title={ vf.Filename }>{ vf.Filename }</td>
+						<td class="px-3 py-2 text-xs font-bold whitespace-nowrap tabular-nums text-muted">
+							if vf.PageCount > 0 {
+								{ fmt.Sprintf("%d", vf.PageCount) }
+							} else {
+								—
+							}
+						</td>
+						<td class="px-3 py-2 text-xs font-bold whitespace-nowrap tabular-nums text-muted">{ vf.SizeLabel }</td>
+						<td class="px-3 py-2 text-xs font-bold whitespace-nowrap text-muted">
+							if vf.LanguageLabel != "" {
+								<span class="chip uppercase">{ vf.LanguageLabel }</span>
+							} else {
+								—
+							}
+						</td>
+						<td class="px-3 py-2 text-xs font-bold whitespace-nowrap text-muted">
+							if vf.ScanlatorGroup != "" {
+								{ vf.ScanlatorGroup }
+							} else {
+								—
+							}
+						</td>
+						<td class="px-3 py-2 whitespace-nowrap">
+							<div class="inline-flex flex-wrap items-center gap-1.5">
+								<span class="rounded-full border border-ink bg-leaf-soft px-2 py-0.5 font-display text-[11px] font-extrabold text-ink">
+									{ vf.Format } · { vf.QualityLabel }
+								</span>
+								if vf.IsOfficial {
+									<span class="rounded-full border border-ink bg-butter-soft px-2 py-0.5 font-display text-[10px] font-black text-ink" title="Official publisher release">✓ Official</span>
+								}
+							</div>
+						</td>
+						<td class="w-12 px-3 py-1.5 text-right whitespace-nowrap">
+							<button
+								type="button"
+								popovertarget="manage-files-dialog"
+								hx-get={ "/series/" + seriesID + "/files-dialog" }
+								hx-target="#manage-files-dialog-body"
+								hx-indicator="#manage-files-dialog"
+								class="icon-action"
+								title="Manage Files"
+								aria-label={ "Manage file " + vf.Filename }
+							>
+								<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#file"></use></svg>
+							</button>
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+}
+
+// ConsolidatedVolumesCard renders all chapterless volumes as a single collapsible table card matching Chapters.
+templ ConsolidatedVolumesCard(seriesID string, volumes []view.VolumeGroupView, volPrefs view.TablePrefsView) {
+	<details
+		id="volumes-table-card"
+		open
+		class="volume-group-card surface overflow-hidden rounded-2xl border-2 border-ink bg-paper-soft shadow-key-sm"
+	>
+		<summary class="flex cursor-pointer list-none items-center justify-between gap-3 border-b-2 border-ink bg-butter-soft px-4 py-2.5 select-none">
+			<span class="flex items-center gap-2 font-display text-base font-black text-ink">
+				<span>Volumes</span>
+				<span class="rounded-full border border-ink bg-paper-soft px-2.5 py-0.5 text-xs font-black tabular-nums text-ink">
+					{ fmt.Sprintf("%d / %d", countOwnedVolumeGroups(volumes), len(volumes)) }
+				</span>
+			</span>
+			<span class="inline-flex items-center justify-center p-1 text-ink-soft" aria-hidden="true">
+				<svg class="volume-group-chev size-4" width="16" height="16"><use href="/static/icons.svg#chevron-down"></use></svg>
+			</span>
+		</summary>
+		<div class="overflow-x-auto bg-paper">
+			<table class="w-full border-collapse text-left text-xs">
+				<thead>
+					<tr class="border-b-2 border-line bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
+						<th class="w-10 px-3 py-2 text-center" aria-label="Monitored"></th>
+						for _, col := range volPrefs.Columns {
+							if col.Visible {
+								<th class="px-3 py-2 whitespace-nowrap">{ col.Label }</th>
+							}
 						}
-						{ vf.SizeLabel }
-						if vf.LanguageLabel != "" {
-							· { vf.LanguageLabel }
-						}
-						if vf.ScanlatorGroup != "" {
-							· [{ vf.ScanlatorGroup }]
-						}
-					</span>
-				</div>
+						<th class="w-20 px-3 py-2 text-right">
+							<button
+								type="button"
+								popovertarget={ volPrefs.DialogID }
+								class="icon-action"
+								title="Table Options"
+								aria-label="Configure volumes table columns"
+							>
+								<svg class="size-3.5 shrink-0" width="14" height="14" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
+							</button>
+						</th>
+					</tr>
+				</thead>
+				<tbody class="divide-y divide-line">
+					for _, grp := range volumes {
+						@VolumeTableRow(seriesID, grp, volPrefs.Columns)
+					}
+				</tbody>
+			</table>
+		</div>
+	</details>
+}
+
+// VolumeTableRow renders one volume entry inside ConsolidatedVolumesCard (swapped in place on monitor toggle).
+templ VolumeTableRow(seriesID string, grp view.VolumeGroupView, cols []view.TableColumnView) {
+	<tr id={ "volume-row-" + grp.VolumeID } class="text-sm hover:bg-paper-soft/60">
+		<td class="w-10 px-3 py-1.5 text-center whitespace-nowrap">
+			if !grp.SeriesMonitored {
+				@disabledBookmarkButton()
+			} else {
+				<form
+					method="post"
+					action={ templ.SafeURL("/volumes/" + grp.VolumeID + "/monitor") }
+					hx-post={ "/volumes/" + grp.VolumeID + "/monitor" }
+					hx-target={ "#volume-row-" + grp.VolumeID }
+					hx-swap="outerHTML"
+					class="inline-flex"
+				>
+					<input type="hidden" name="series_id" value={ seriesID }/>
+					<input type="hidden" name="row_mode" value="1"/>
+					if grp.Monitored {
+						<button
+							type="submit"
+							class="icon-action icon-action--active"
+							title={ "Monitored (" + grp.Heading + ") — click to unmonitor" }
+							aria-label={ "Unmonitor " + grp.Heading }
+						>
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bookmark-filled"></use></svg>
+						</button>
+					} else {
+						<button
+							type="submit"
+							class="icon-action"
+							title={ "Unmonitored (" + grp.Heading + ") — click to monitor" }
+							aria-label={ "Monitor " + grp.Heading }
+						>
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bookmark"></use></svg>
+						</button>
+					}
+				</form>
+			}
+		</td>
+		for _, col := range cols {
+			if col.Visible {
+				@volumeColumnCell(col.Key, grp)
+			}
+		}
+		<td class="w-20 px-3 py-1.5 text-right whitespace-nowrap">
+			<div class="inline-flex items-center justify-end gap-0.5">
+				<form method="post" action={ templ.SafeURL("/series/" + seriesID + "/search/auto") } hx-post={ "/series/" + seriesID + "/search/auto" } hx-swap="none" class="inline-flex">
+					<input type="hidden" name="volume_id" value={ grp.VolumeID }/>
+					<button
+						type="submit"
+						class="icon-action icon-action--spin"
+						title={ "Automatic Search — " + grp.Heading }
+						aria-label={ "Automatic search for " + grp.Heading }
+					>
+						<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
+					</button>
+				</form>
 				<button
 					type="button"
-					popovertarget="manage-files-dialog"
-					hx-get={ "/series/" + seriesID + "/files-dialog" }
-					hx-target="#manage-files-dialog-body"
-					hx-indicator="#manage-files-dialog"
-					class="cap min-h-8 bg-paper px-3 text-xs text-ink hover:bg-powder-soft"
+					popovertarget="interactive-search-dialog"
+					hx-get={ "/series/" + seriesID + "/search?volume_id=" + grp.VolumeID }
+					hx-target="#interactive-search-body"
+					hx-indicator="#interactive-search-dialog"
+					class="icon-action"
+					title={ "Interactive Search — " + grp.Heading }
+					aria-label={ "Interactive search for " + grp.Heading }
 				>
-					Manage Files
+					<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#user"></use></svg>
 				</button>
-			</li>
-		}
-	</ul>
+			</div>
+		</td>
+	</tr>
+}
+
+templ volumeColumnCell(key string, grp view.VolumeGroupView) {
+	switch key {
+		case "volume":
+			<td class="px-3 py-2 font-display text-sm font-black whitespace-nowrap text-ink">{ grp.Heading }</td>
+		case "file":
+			<td class="max-w-md truncate px-3 py-2 text-xs font-normal text-ink-soft" title={ volumePrimaryFilename(grp) }>
+				if fn := volumePrimaryFilename(grp); fn != "" {
+					{ fn }
+					if len(grp.VolumeFiles) > 1 {
+						<span class="ml-1.5 chip">{ fmt.Sprintf("+%d", len(grp.VolumeFiles)-1) }</span>
+					}
+				} else {
+					<span class="text-muted">—</span>
+				}
+			</td>
+		case "pages":
+			<td class="px-3 py-2 text-xs font-bold whitespace-nowrap tabular-nums text-muted">
+				if len(grp.VolumeFiles) > 0 && grp.VolumeFiles[0].PageCount > 0 {
+					{ fmt.Sprintf("%d", grp.VolumeFiles[0].PageCount) }
+				} else {
+					—
+				}
+			</td>
+		case "size":
+			<td class="px-3 py-2 text-xs font-bold whitespace-nowrap tabular-nums text-muted">
+				if len(grp.VolumeFiles) > 0 && grp.VolumeFiles[0].SizeLabel != "" {
+					{ grp.VolumeFiles[0].SizeLabel }
+				} else {
+					—
+				}
+			</td>
+		case "language":
+			<td class="px-3 py-2 text-xs font-bold whitespace-nowrap text-muted">
+				if len(grp.VolumeFiles) > 0 && grp.VolumeFiles[0].LanguageLabel != "" {
+					<span class="chip uppercase">{ grp.VolumeFiles[0].LanguageLabel }</span>
+				} else {
+					—
+				}
+			</td>
+		case "group":
+			<td class="px-3 py-2 text-xs font-bold whitespace-nowrap text-muted">
+				if len(grp.VolumeFiles) > 0 && grp.VolumeFiles[0].ScanlatorGroup != "" {
+					{ grp.VolumeFiles[0].ScanlatorGroup }
+				} else {
+					—
+				}
+			</td>
+		case "status":
+			<td class="px-3 py-2 whitespace-nowrap">
+				if len(grp.VolumeFiles) > 0 {
+					<div class="inline-flex flex-wrap items-center gap-1.5">
+						<span
+							class="rounded-full border border-ink bg-leaf-soft px-2 py-0.5 font-display text-[11px] font-extrabold text-ink"
+							if grp.VolumeFiles[0].PageCount > 0 {
+								title={ fmt.Sprintf("Verified · %d pages", grp.VolumeFiles[0].PageCount) }
+							}
+						>
+							{ grp.VolumeFiles[0].Format } · { grp.VolumeFiles[0].QualityLabel }
+						</span>
+						if grp.VolumeFiles[0].IsOfficial {
+							<span class="rounded-full border border-ink bg-butter-soft px-2 py-0.5 font-display text-[10px] font-black text-ink" title="Official publisher release">✓ Official</span>
+						}
+					</div>
+				} else if grp.Monitored {
+					<span class="rounded-full border border-ink bg-butter-soft px-2.5 py-0.5 font-display text-[11px] font-extrabold text-ink">Missing</span>
+				} else {
+					<span class="chip">Unmonitored</span>
+				}
+			</td>
+	}
+}
+
+// VolumeRowSwapResponse swaps a single consolidated volume table row plus OOB Wanted badge and toast.
+templ VolumeRowSwapResponse(seriesID string, grp view.VolumeGroupView, cols []view.TableColumnView, oob view.ChapterSwapOOB) {
+	@VolumeTableRow(seriesID, grp, cols)
+	@components.NavBadgeWantedOOB(oob.WantedCount)
+	if oob.ToastMsg != "" {
+		@components.ToastOOB(oob.ToastMsg)
+	}
 }
 
 // disabledBookmarkButton renders the locked Sonarr-style bookmark when the parent Series is unmonitored.
@@ -1362,6 +1606,9 @@ templ chapterColumnCell(key string, ch view.ChapterRowView) {
 						>
 							{ ch.StatusLabel }
 						</span>
+						if ch.IsOfficial {
+							<span class="rounded-full border border-ink bg-butter-soft px-2 py-0.5 font-display text-[10px] font-black text-ink" title="Official publisher release">✓ Official</span>
+						}
 					} else if ch.DownloadState == "" {
 						if ch.Monitored {
 							<span class="rounded-full border border-ink bg-butter-soft px-2.5 py-0.5 font-display text-[11px] font-extrabold text-ink">Missing</span>
@@ -2059,11 +2306,48 @@ func formatSeriesOwnedSummary(ownedVols, totalVols, ownedCh, totalCh int) string
 	return fmt.Sprintf("%d / %d Owned", ownedCh, totalCh)
 }
 
-func volumePackListClass(hasChaptersBelow bool) string {
+func volumePackWrapClass(hasChaptersBelow bool) string {
 	if hasChaptersBelow {
-		return "divide-y divide-line border-b border-line"
+		return "overflow-x-auto border-b-2 border-line bg-paper"
 	}
-	return "divide-y divide-line"
+	return "overflow-x-auto bg-paper"
+}
+
+func chapterBearingGroups(groups []view.VolumeGroupView) []view.VolumeGroupView {
+	var out []view.VolumeGroupView
+	for _, g := range groups {
+		if g.VolumeID == "" || g.TotalCount > 0 {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+func standaloneVolumeGroups(groups []view.VolumeGroupView) []view.VolumeGroupView {
+	var out []view.VolumeGroupView
+	for _, g := range groups {
+		if g.VolumeID != "" && g.TotalCount == 0 {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+func countOwnedVolumeGroups(volumes []view.VolumeGroupView) int {
+	n := 0
+	for _, v := range volumes {
+		if len(v.VolumeFiles) > 0 {
+			n++
+		}
+	}
+	return n
+}
+
+func volumePrimaryFilename(grp view.VolumeGroupView) string {
+	if len(grp.VolumeFiles) == 0 {
+		return ""
+	}
+	return grp.VolumeFiles[0].Filename
 }
 
 func heroStartYear(startDate string) string {
