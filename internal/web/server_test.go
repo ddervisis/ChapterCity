@@ -1939,7 +1939,8 @@ func assertM3SearchAndGrab(t *testing.T, srv *web.Server, libSvc *library.Servic
 
 	// M4: Settings -> Download Clients & Activity triad (Queue, History, Blocklist).
 	assertGETContains(t, srv, "/settings/downloaders", "Download Clients", "Built-in CBZ Downloader")
-	assertGETContains(t, srv, "/activity/queue", "Download Queue", "Starlight Almanac Ch.1 [Test Direct]")
+	assertGETContains(t, srv, "/activity/queue", "Download Queue", "Starlight Almanac Ch.1 [Test Direct]", `id="queue-remove-dialog"`, `id="queue-manual-import-dialog"`)
+	assertQueueDialogsSurviveLivePolling(t, srv)
 	assertGETContains(t, srv, "/activity/history", "History", "Starlight Almanac Ch.1 [Test Direct]", "grabbed", "Total records:")
 	assertHistoryDetailsAndMarkFailed(t, srv)
 	assertGETContains(t, srv, "/activity/blocklist",
@@ -1982,6 +1983,43 @@ func assertBlocklistDetailsSelectionAndClear(t *testing.T, srv *web.Server) {
 	if clearRec.Code != http.StatusOK || !strings.Contains(clearRec.Body.String(), "Cleared 1 release(s) from blocklist.") {
 		t.Fatalf("POST /activity/blocklist/clear = %d, unexpected body", clearRec.Code)
 	}
+}
+
+func assertQueueDialogsSurviveLivePolling(t *testing.T, srv *web.Server) {
+	t.Helper()
+
+	pollReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/activity/queue", nil)
+	pollReq.Header.Set("HX-Request", "true")
+	pollRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(pollRec, pollReq)
+	if pollRec.Code != http.StatusOK {
+		t.Fatalf("HTMX GET /activity/queue = %d, want 200", pollRec.Code)
+	}
+	pollBody := pollRec.Body.String()
+	if strings.Contains(pollBody, `popover="auto"`) {
+		t.Fatal("HTMX poll swap for #activity-queue-panel must not contain popover dialogs (would wipe open Remove/Manual Import modal)")
+	}
+
+	const prefix = `hx-get="/activity/queue/`
+	_, after, ok := strings.Cut(pollBody, prefix)
+	if !ok {
+		t.Fatal("HTMX GET /activity/queue missing lazy remove-dialog trigger")
+	}
+	queueID, _, ok := strings.Cut(after, `/`)
+	if !ok || queueID == "" {
+		t.Fatal("HTMX GET /activity/queue failed to parse queue item ID")
+	}
+
+	assertGETContains(t, srv, "/activity/queue/"+queueID+"/remove-dialog",
+		"Remove From Queue",
+		"Starlight Almanac Ch.1 [Test Direct]",
+		`/activity/queue/`+queueID+`/cancel`,
+	)
+	assertGETContains(t, srv, "/activity/queue/"+queueID+"/manual-import-dialog",
+		"Manual Import",
+		"Starlight Almanac Ch.1 [Test Direct]",
+		`/activity/queue/`+queueID+`/manual-import`,
+	)
 }
 
 func assertHistoryDetailsAndMarkFailed(t *testing.T, srv *web.Server) {

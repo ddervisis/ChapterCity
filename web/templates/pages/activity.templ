@@ -76,6 +76,8 @@ templ QueuePage(meta view.PageMeta, data view.QueuePageView) {
 					</button>
 				</div>
 			</div>
+			@QueueRemoveDialog()
+			@QueueManualImportDialog()
 			@components.TableOptionsDialog(data.TablePrefs)
 		</section>
 	}
@@ -221,7 +223,10 @@ templ QueueContentFragment(data view.QueuePageView) {
 											if item.State == "import_pending" || item.State == "failed" {
 												<button
 													type="button"
-													popovertarget={ "manual-import-" + item.ID }
+													popovertarget="queue-manual-import-dialog"
+													hx-get={ "/activity/queue/" + item.ID + "/manual-import-dialog" }
+													hx-target="#queue-manual-import-dialog-body"
+													hx-swap="innerHTML"
 													class="icon-action"
 													title={ "Manual Import — " + item.ReleaseTitle }
 													aria-label={ "Manual Import — " + item.ReleaseTitle }
@@ -231,7 +236,10 @@ templ QueueContentFragment(data view.QueuePageView) {
 											}
 											<button
 												type="button"
-												popovertarget={ "queue-remove-" + item.ID }
+												popovertarget="queue-remove-dialog"
+												hx-get={ "/activity/queue/" + item.ID + "/remove-dialog" }
+												hx-target="#queue-remove-dialog-body"
+												hx-swap="innerHTML"
 												class="icon-action icon-action--danger"
 												title={ "Remove " + item.ReleaseTitle }
 												aria-label={ "Remove " + item.ReleaseTitle }
@@ -283,63 +291,118 @@ templ QueueContentFragment(data view.QueuePageView) {
 				</div>
 				<span class="tabular-nums">Total records: { fmt.Sprintf("%d", data.TotalCount) }</span>
 			</div>
-			for _, item := range data.Items {
-				<div id={ "queue-remove-" + item.ID } popover="auto" class="site-dialog surface w-full max-w-md rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg" role="dialog" aria-label={ "Remove — " + item.ReleaseTitle }>
-					<h3 class="border-b-2 border-line pb-3 font-display text-lg font-black text-ink">Remove From Queue</h3>
-					<p class="mt-2 font-mono text-xs font-semibold break-all text-muted">{ item.ReleaseTitle }</p>
-					<form
-						method="post"
-						action={ templ.SafeURL("/activity/queue/" + item.ID + "/cancel") }
-						hx-post={ "/activity/queue/" + item.ID + "/cancel" }
-						hx-target="#activity-queue-panel"
-						hx-swap="outerHTML"
-						class="mt-4 flex flex-col gap-4"
-					>
-						<label class="flex cursor-pointer items-center gap-2 rounded-xl border-2 border-line bg-paper p-3 text-xs font-bold text-ink">
-							<input type="checkbox" name="blocklist" value="true" class="size-4 accent-ink"/>
-							<span>Also add release to Blocklist</span>
-						</label>
-						<div class="flex items-center justify-end gap-2">
-							<button type="button" popovertarget={ "queue-remove-" + item.ID } popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
-							<button type="submit" popovertarget={ "queue-remove-" + item.ID } popovertargetaction="hide" class="cap min-h-9 bg-candy px-4 text-xs text-ink">Remove</button>
-						</div>
-					</form>
-				</div>
-				if item.State == "import_pending" || item.State == "failed" {
-					<div id={ "manual-import-" + item.ID } popover="auto" class="site-dialog surface w-full max-w-md rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg" role="dialog" aria-label="Manual Import">
-						<h3 class="border-b-2 border-line pb-3 font-display text-lg font-black text-ink">Manual Import — { item.SeriesTitle }</h3>
-						<p class="mt-2 font-mono text-xs font-semibold break-all text-muted">{ item.ReleaseTitle }</p>
-						<form method="post" action={ templ.SafeURL("/activity/queue/" + item.ID + "/manual-import") } class="mt-4 flex flex-col gap-4">
-							<div class="flex flex-col gap-1.5">
-								<label class="font-display text-xs font-extrabold text-ink uppercase">Target Chapter or Volume</label>
-								<select name="target" required class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
-									<option value="">— Select Target —</option>
-									if len(item.VolumeOptions) > 0 {
-										<optgroup label="Volume Packs">
-											for _, opt := range item.VolumeOptions {
-												<option value={ opt.ID }>{ opt.Label }</option>
-											}
-										</optgroup>
-									}
-									if len(item.ChapterOptions) > 0 {
-										<optgroup label="Chapters">
-											for _, opt := range item.ChapterOptions {
-												<option value={ opt.ID }>{ opt.Label }</option>
-											}
-										</optgroup>
-									}
-								</select>
-							</div>
-							<div class="flex items-center justify-end gap-2 border-t-2 border-line pt-4">
-								<button type="button" popovertarget={ "manual-import-" + item.ID } popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
-								<button type="submit" class="cap min-h-9 bg-leaf px-4 text-xs text-ink">Import Now</button>
-							</div>
-						</form>
-					</div>
-				}
-			}
 		}
 	</div>
+}
+
+// QueueRemoveDialog lives outside #activity-queue-panel so 2s live polling never destroys or closes an open Remove confirmation.
+templ QueueRemoveDialog() {
+	<div
+		id="queue-remove-dialog"
+		popover="auto"
+		class="site-dialog surface w-full max-w-md rounded-2xl border-2 border-ink bg-paper-soft p-0 shadow-key-lg"
+		role="dialog"
+		aria-label="Remove from Download Queue"
+	>
+		<div id="queue-remove-dialog-body">
+			<div class="flex items-center justify-between gap-2 border-b-2 border-line px-6 py-4">
+				<h3 class="font-display text-lg font-black text-ink">Remove From Queue</h3>
+				<button type="button" popovertarget="queue-remove-dialog" popovertargetaction="hide" class="icon-action" aria-label="Close">
+					<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+				</button>
+			</div>
+			<p class="px-6 py-6 text-center text-xs font-semibold text-muted">Loading queue item…</p>
+		</div>
+	</div>
+}
+
+// QueueRemoveDialogBody renders the confirmation form for a single TrackedDownload inside #queue-remove-dialog-body.
+templ QueueRemoveDialogBody(item view.QueueRowView) {
+	<div class="flex items-center justify-between gap-2 border-b-2 border-line px-6 py-4">
+		<h3 class="font-display text-lg font-black text-ink">Remove From Queue</h3>
+		<button type="button" popovertarget="queue-remove-dialog" popovertargetaction="hide" class="icon-action" aria-label="Close">
+			<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+		</button>
+	</div>
+	<form
+		method="post"
+		action={ templ.SafeURL("/activity/queue/" + item.ID + "/cancel") }
+		hx-post={ "/activity/queue/" + item.ID + "/cancel" }
+		hx-target="#activity-queue-panel"
+		hx-swap="outerHTML"
+	>
+		<div class="flex flex-col gap-4 px-6 py-5">
+			<p class="font-mono text-xs font-semibold break-all text-muted">{ item.ReleaseTitle }</p>
+			<label class="flex cursor-pointer items-center gap-2 rounded-xl border-2 border-line bg-paper p-3 text-xs font-bold text-ink">
+				<input type="checkbox" name="blocklist" value="true" class="size-4 accent-ink"/>
+				<span>Also add release to Blocklist</span>
+			</label>
+		</div>
+		<div class="flex items-center justify-end gap-2 border-t-2 border-line px-6 py-3.5">
+			<button type="button" popovertarget="queue-remove-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
+			<button type="submit" popovertarget="queue-remove-dialog" popovertargetaction="hide" class="cap min-h-9 border-danger bg-danger px-4 text-xs text-white">Remove</button>
+		</div>
+	</form>
+}
+
+// QueueManualImportDialog lives outside #activity-queue-panel so 2s live polling never destroys or closes an open Manual Import dialog.
+templ QueueManualImportDialog() {
+	<div
+		id="queue-manual-import-dialog"
+		popover="auto"
+		class="site-dialog surface w-full max-w-md rounded-2xl border-2 border-ink bg-paper-soft p-0 shadow-key-lg"
+		role="dialog"
+		aria-label="Manual Import"
+	>
+		<div id="queue-manual-import-dialog-body">
+			<div class="flex items-center justify-between gap-2 border-b-2 border-line px-6 py-4">
+				<h3 class="font-display text-lg font-black text-ink">Manual Import</h3>
+				<button type="button" popovertarget="queue-manual-import-dialog" popovertargetaction="hide" class="icon-action" aria-label="Close">
+					<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+				</button>
+			</div>
+			<p class="px-6 py-6 text-center text-xs font-semibold text-muted">Loading chapters and volumes…</p>
+		</div>
+	</div>
+}
+
+// QueueManualImportDialogBody renders the Manual Import target form for a single TrackedDownload inside #queue-manual-import-dialog-body.
+templ QueueManualImportDialogBody(item view.QueueRowView) {
+	<div class="flex items-center justify-between gap-2 border-b-2 border-line px-6 py-4">
+		<h3 class="font-display text-lg font-black text-ink">Manual Import — { item.SeriesTitle }</h3>
+		<button type="button" popovertarget="queue-manual-import-dialog" popovertargetaction="hide" class="icon-action" aria-label="Close">
+			<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+		</button>
+	</div>
+	<form method="post" action={ templ.SafeURL("/activity/queue/" + item.ID + "/manual-import") }>
+		<div class="flex flex-col gap-4 px-6 py-5">
+			<p class="font-mono text-xs font-semibold break-all text-muted">{ item.ReleaseTitle }</p>
+			<div class="flex flex-col gap-1.5">
+				<label class="font-display text-xs font-extrabold text-ink uppercase">Target Chapter or Volume</label>
+				<select name="target" required class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
+					<option value="">— Select Target —</option>
+					if len(item.VolumeOptions) > 0 {
+						<optgroup label="Volume Packs">
+							for _, opt := range item.VolumeOptions {
+								<option value={ opt.ID }>{ opt.Label }</option>
+							}
+						</optgroup>
+					}
+					if len(item.ChapterOptions) > 0 {
+						<optgroup label="Chapters">
+							for _, opt := range item.ChapterOptions {
+								<option value={ opt.ID }>{ opt.Label }</option>
+							}
+						</optgroup>
+					}
+				</select>
+			</div>
+		</div>
+		<div class="flex items-center justify-end gap-2 border-t-2 border-line px-6 py-3.5">
+			<button type="button" popovertarget="queue-manual-import-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
+			<button type="submit" class="cap min-h-9 bg-leaf px-4 text-xs text-ink">Import Now</button>
+		</div>
+	</form>
 }
 
 templ queueColumnHeader(data view.QueuePageView, key, label string) {

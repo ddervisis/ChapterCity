@@ -40,6 +40,42 @@ func handleActivityQueueGet(authSvc AuthService, libSvc LibraryService, acq Acqu
 	}
 }
 
+func handleActivityQueueRemoveDialogGet(acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		row, err := loadQueueDialogRow(c, nil, acq)
+		if err != nil {
+			return err
+		}
+		return Render(c, http.StatusOK, pages.QueueRemoveDialogBody(row))
+	}
+}
+
+func handleActivityQueueManualImportDialogGet(libSvc LibraryService, acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		row, err := loadQueueDialogRow(c, libSvc, acq)
+		if err != nil {
+			return err
+		}
+		return Render(c, http.StatusOK, pages.QueueManualImportDialogBody(row))
+	}
+}
+
+func loadQueueDialogRow(c echo.Context, libSvc LibraryService, acq AcquisitionService) (view.QueueRowView, error) {
+	SetVaryHTMX(c)
+	if acq == nil {
+		return view.QueueRowView{}, echo.NewHTTPError(http.StatusServiceUnavailable, "acquisition service unavailable")
+	}
+	id, err := uuid.Parse(strings.TrimSpace(c.Param("id")))
+	if err != nil {
+		return view.QueueRowView{}, echo.NewHTTPError(http.StatusBadRequest, "invalid queue item id")
+	}
+	item, err := acq.GetQueueItem(c.Request().Context(), id)
+	if err != nil {
+		return view.QueueRowView{}, err
+	}
+	return mapQueueRow(c.Request().Context(), *item, libSvc), nil
+}
+
 func handleActivityQueueSelection(acq AcquisitionService) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		SetVaryHTMX(c)
@@ -624,7 +660,7 @@ func buildQueuePageView(c echo.Context, libSvc LibraryService, acq AcquisitionSe
 		if isQueueStateActive(e.State) {
 			hasActive = true
 		}
-		items = append(items, mapQueueRow(ctx, r, libSvc))
+		items = append(items, mapQueueRow(ctx, r, nil))
 	}
 
 	sortCol, sortDir := parseTableSort(c, "grabbed", sortDirDesc, "grabbed", colKeySeries, colKeyRelease, colKeyProtocol, colKeyIndexer, "client", colKeyQuality, colKeySize, "progress", "state")

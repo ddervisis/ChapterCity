@@ -344,22 +344,48 @@ func (s *Service) ListQueue(ctx context.Context) ([]QueueItem, error) {
 
 	out := make([]QueueItem, 0, len(rows))
 	for _, r := range rows {
-		sName := ""
-		if r.Edges.Series != nil {
-			sName = r.Edges.Series.TitleCanonical
-		}
-		cName := ""
-		if r.Edges.DownloadClient != nil {
-			cName = r.Edges.DownloadClient.Name
-		}
-		iName := ""
-		if r.Edges.Indexer != nil {
-			iName = r.Edges.Indexer.Name
-		}
-		out = append(out, QueueItem{Entity: r, SeriesName: sName, ClientName: cName, IndexerName: iName})
+		out = append(out, mapQueueItem(r))
 	}
 
 	return out, nil
+}
+
+// GetQueueItem loads a single TrackedDownload with its resolved Series, Client, and Indexer names.
+func (s *Service) GetQueueItem(ctx context.Context, id uuid.UUID) (*QueueItem, error) {
+	r, err := s.store.ReadClient().TrackedDownload.Query().
+		Where(trackeddownload.IDEQ(id)).
+		WithSeries().
+		WithDownloadClient().
+		WithIndexer().
+		Only(ctx)
+	if err != nil {
+		return nil, wrapGetNotFound(err, "queue item")
+	}
+	item := mapQueueItem(r)
+	return &item, nil
+}
+
+func wrapGetNotFound(err error, label string) error {
+	if ent.IsNotFound(err) {
+		return fmt.Errorf("%w: %s not found", domain.ErrNotFound, label)
+	}
+	return fmt.Errorf("get %s: %w", label, err)
+}
+
+func mapQueueItem(r *ent.TrackedDownload) QueueItem {
+	sName := ""
+	if r.Edges.Series != nil {
+		sName = r.Edges.Series.TitleCanonical
+	}
+	cName := ""
+	if r.Edges.DownloadClient != nil {
+		cName = r.Edges.DownloadClient.Name
+	}
+	iName := ""
+	if r.Edges.Indexer != nil {
+		iName = r.Edges.Indexer.Name
+	}
+	return QueueItem{Entity: r, SeriesName: sName, ClientName: cName, IndexerName: iName}
 }
 
 // CountActiveQueue returns the count of active or import_pending downloads for the sidebar badge.
@@ -531,10 +557,7 @@ func (s *Service) GetHistoryEvent(ctx context.Context, id uuid.UUID) (*HistoryIt
 		WithVolume().
 		Only(ctx)
 	if err != nil {
-		if ent.IsNotFound(err) {
-			return nil, fmt.Errorf("%w: history event not found", domain.ErrNotFound)
-		}
-		return nil, fmt.Errorf("get history event: %w", err)
+		return nil, wrapGetNotFound(err, "history event")
 	}
 	item := mapHistoryItem(r)
 	return &item, nil

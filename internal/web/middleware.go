@@ -173,6 +173,7 @@ type AcquisitionService interface {
 	DeleteDownloadClient(ctx context.Context, id uuid.UUID) error
 	TestDownloadClient(ctx context.Context, id uuid.UUID) error
 	ListQueue(ctx context.Context) ([]acquisition.QueueItem, error)
+	GetQueueItem(ctx context.Context, id uuid.UUID) (*acquisition.QueueItem, error)
 	CountActiveQueue(ctx context.Context) (int, error)
 	CancelDownload(ctx context.Context, id uuid.UUID) error
 	RemoveAndBlocklist(ctx context.Context, id uuid.UUID, reason string) error

@@ -256,6 +256,8 @@ func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibrarySer
 	g.POST("/wanted/search", handleWantedSearchPost(libSvc, tasks))
 
 	g.GET("/activity/queue", handleActivityQueueGet(authSvc, libSvc, acq))
+	g.GET("/activity/queue/:id/remove-dialog", handleActivityQueueRemoveDialogGet(acq))
+	g.GET("/activity/queue/:id/manual-import-dialog", handleActivityQueueManualImportDialogGet(libSvc, acq))
 	g.POST("/activity/queue/selection", handleActivityQueueSelection(acq))
 	g.POST("/activity/queue/bulk-delete", handleActivityQueueBulkDelete(libSvc, acq))
 	g.POST("/activity/queue/:id/cancel", handleActivityQueueCancel(libSvc, acq))
