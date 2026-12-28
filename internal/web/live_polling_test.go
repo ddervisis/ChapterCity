@@ -1,14 +1,19 @@
 package web_test
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/ddervisis/ChapterCity/internal/domain"
 	"github.com/ddervisis/ChapterCity/internal/library"
+	"github.com/ddervisis/ChapterCity/internal/metadata"
 	"github.com/ddervisis/ChapterCity/internal/web"
 )
 
@@ -149,4 +154,58 @@ func assertWantedServarrToolbarAndUnmonitor(t *testing.T, srv *web.Server, serie
 	if unmonRec.Code != http.StatusOK || !strings.Contains(unmonRec.Body.String(), "Unmonitored 1 chapter(s).") {
 		t.Fatalf("POST /wanted/unmonitor = %d, unexpected body", unmonRec.Code)
 	}
+}
+
+// TestSeriesLargeChapterListOOBUpdatesRowBeyondPage50 guards against a regression where
+// prepareVolumeGroupsForInitialRender cleared VolumeGroup.Chapters for series with >50 chapters,
+// causing Grab / Auto-Search / 2s /chapters-poll to emit zero #chapter-row-<id> OOB swaps.
+func TestSeriesLargeChapterListOOBUpdatesRowBeyondPage50(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	metaStub := newSampleStubMeta()
+	chapters := make([]metadata.CanonicalChapter, 0, 60)
+	for i := 1; i <= 60; i++ {
+		chapters = append(chapters, metadata.CanonicalChapter{
+			Kind:          domain.ChapterKindMain,
+			NumberNumeric: float64(i),
+			NumberDisplay: strconv.Itoa(i),
+			Title:         fmt.Sprintf("Large Ch %d", i),
+			Source:        domain.MetadataSourceMangaUpdates,
+		})
+	}
+	metaStub.resolved.Chapters = chapters
+
+	srv, _, _, libSvc := newTestServerWithMeta(t, domain.AuthNone, nil, metaStub)
+	seriesID, _ := seedLivePollingSeries(t, libSvc)
+
+	detail, err := libSvc.GetSeriesDetail(ctx, uuid.MustParse(seriesID))
+	if err != nil || len(detail.VolumeGroups) == 0 || len(detail.VolumeGroups[0].Chapters) != 60 {
+		t.Fatalf("expected 60 chapters, err=%v", err)
+	}
+	ch60ID := detail.VolumeGroups[0].Chapters[59].ID.String()
+
+	// Series-level Interactive Search grab (empty chapter_id) auto-resolves Ch. 60 and emits its OOB row.
+	grabRec := postHTMXForm(t, srv, "/series/"+seriesID+"/grab", url.Values{
+		"release_title": {"Starlight Almanac Ch.60 [SampleGroup]"},
+		"indexer_name":  {"Sample Direct"},
+		"protocol":      {"direct"},
+		"download_url":  {"https://example.invalid/ch60"},
+		"quality_tier":  {"direct_web_chapter"},
+		"language_code": {"en"},
+	})
+	if grabRec.Code != http.StatusOK {
+		t.Fatalf("POST /series/%s/grab = %d (%q)", seriesID, grabRec.Code, grabRec.Body.String())
+	}
+	assertTargetedChapterOOB(t, grabRec.Body.String(), ch60ID, false)
+
+	// 2s /chapters-poll also emits the OOB update for Ch. 60 even though the series has >50 chapters.
+	pollRec := httptest.NewRecorder()
+	pollReq := httptest.NewRequestWithContext(ctx, http.MethodGet, "/series/"+seriesID+"/chapters-poll?watch="+ch60ID, nil)
+	pollReq.Header.Set("HX-Request", "true")
+	srv.Handler().ServeHTTP(pollRec, pollReq)
+	if pollRec.Code != http.StatusOK {
+		t.Fatalf("GET /chapters-poll = %d, want 200", pollRec.Code)
+	}
+	assertTargetedChapterOOB(t, pollRec.Body.String(), ch60ID, false)
 }

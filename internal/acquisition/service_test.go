@@ -162,14 +162,24 @@ func assertSearchAndGrabSeries(t *testing.T, store *db.Store, acqSvc *acquisitio
 	if err != nil {
 		t.Fatalf("create series: %v", err)
 	}
-	if _, err := store.WriteClient().Chapter.Create().
+	ch1, err := store.WriteClient().Chapter.Create().
 		SetSeriesID(ser.ID).
 		SetNumberNumeric(1).
 		SetNumberDisplay("1").
 		SetTitle("Dawn").
 		SetMonitored(true).
+		Save(ctx)
+	if err != nil {
+		t.Fatalf("create chapter 1: %v", err)
+	}
+	if _, err := store.WriteClient().Chapter.Create().
+		SetSeriesID(ser.ID).
+		SetNumberNumeric(2).
+		SetNumberDisplay("2").
+		SetTitle("Dusk").
+		SetMonitored(true).
 		Save(ctx); err != nil {
-		t.Fatalf("create chapter: %v", err)
+		t.Fatalf("create chapter 2: %v", err)
 	}
 
 	resp, err := acqSvc.InteractiveSearch(ctx, acquisition.SearchRequest{SeriesID: ser.ID})
@@ -210,11 +220,17 @@ func assertSearchAndGrabSeries(t *testing.T, store *db.Store, acqSvc *acquisitio
 		t.Fatalf("GrabRelease direct: %v", err)
 	}
 
-	assertRSSSync(t, acqSvc)
+	assertGrabLinkedAndRSSSync(t, acqSvc, ch1.ID.String())
 }
 
-func assertRSSSync(t *testing.T, acqSvc *acquisition.Service) {
+func assertGrabLinkedAndRSSSync(t *testing.T, acqSvc *acquisition.Service, wantChapterID string) {
 	t.Helper()
+
+	queueItems, err := acqSvc.ListQueue(t.Context())
+	if err != nil || len(queueItems) != 1 || queueItems[0].Entity.ChapterID == nil || queueItems[0].Entity.ChapterID.String() != wantChapterID {
+		t.Fatalf("expected grabbed TrackedDownload linked to chapter (%s), got %+v (err=%v)", wantChapterID, queueItems, err)
+	}
+
 	rssRes, err := acqSvc.RunRSSSync(t.Context())
 	if err != nil {
 		t.Fatalf("RunRSSSync: %v", err)

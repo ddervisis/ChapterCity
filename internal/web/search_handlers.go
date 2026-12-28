@@ -434,7 +434,6 @@ func renderSeriesActivityOOB(c echo.Context, libSvc LibraryService, seriesID uui
 		if detail, dErr := libSvc.GetSeriesDetail(ctx, seriesID); dErr == nil {
 			tablePrefs := ReadTablePrefs(c.Request(), tableKeyChapters, chaptersTableDialogID, "/series/"+seriesID.String())
 			vd := mapSeriesDetailToView(detail, "chapters", tablePrefs)
-			applySeriesDetailSort(c, &vd)
 			viewData = &vd
 			var seed []string
 			if targetChapterID != nil {
@@ -463,7 +462,6 @@ func handleSeriesChaptersPoll(libSvc LibraryService) echo.HandlerFunc {
 
 		tablePrefs := ReadTablePrefs(c.Request(), tableKeyChapters, chaptersTableDialogID, "/series/"+id.String())
 		viewData := mapSeriesDetailToView(detail, "chapters", tablePrefs)
-		applySeriesDetailSort(c, &viewData)
 		wanted, _ := libSvc.CountMissingMonitored(ctx)
 		queueCount, _ := libSvc.CountActiveDownloads(ctx)
 

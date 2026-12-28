@@ -718,6 +718,9 @@ func (s *Service) GrabRelease(ctx context.Context, in GrabInput) error {
 	if strings.TrimSpace(in.ReleaseTitle) == "" {
 		return fmt.Errorf("%w: release title is required", domain.ErrInvalidInput)
 	}
+	if in.ChapterID == nil && in.VolumeID == nil {
+		in.ChapterID = s.resolveChapterIDFromRelease(ctx, in.SeriesID, in.ReleaseTitle)
+	}
 
 	if _, err := s.enqueueGrabToClient(ctx, in); err != nil {
 		return fmt.Errorf("dispatch to download client: %w", err)
@@ -759,6 +762,27 @@ func (s *Service) GrabRelease(ctx context.Context, in GrabInput) error {
 	}
 
 	return nil
+}
+
+func (s *Service) resolveChapterIDFromRelease(ctx context.Context, seriesID uuid.UUID, releaseTitle string) *uuid.UUID {
+	parsed := domain.ParseReleaseTitle(releaseTitle)
+	if parsed.IsVolumePack || parsed.ChapterStart == nil {
+		return nil
+	}
+	if parsed.ChapterEnd != nil && *parsed.ChapterEnd != *parsed.ChapterStart {
+		return nil
+	}
+	ch, err := s.store.ReadClient().Chapter.Query().
+		Where(
+			chapter.SeriesIDEQ(seriesID),
+			chapter.NumberNumericEQ(*parsed.ChapterStart),
+		).
+		First(ctx)
+	if err != nil {
+		return nil
+	}
+	id := ch.ID
+	return &id
 }
 
 func (s *Service) fanOutSearch(ctx context.Context, rows []*ent.Indexer, q indexer.SearchQuery) (all []indexer.Release, warnings []string) {
