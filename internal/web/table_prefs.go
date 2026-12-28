@@ -3,6 +3,7 @@ package web
 import (
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/labstack/echo/v4"
@@ -13,10 +14,19 @@ import (
 )
 
 const (
-	tableKeyChapters      = "chapters"
-	tableCookiePrefix     = "chaptercity_table_"
-	tableCookieMaxAge     = 365 * 24 * 60 * 60
-	chaptersTableDialogID = "table-options-chapters"
+	tableKeyChapters       = "chapters"
+	tableKeyQueue          = "queue"
+	tableKeyHistory        = "history"
+	tableKeyBlocklist      = "blocklist"
+	tableKeyWanted         = "wanted"
+	tableCookiePrefix      = "chaptercity_table_"
+	tableCookieMaxAge      = 365 * 24 * 60 * 60
+	chaptersTableDialogID  = "table-options-chapters"
+	queueTableDialogID     = "table-options-queue"
+	historyTableDialogID   = "table-options-history"
+	blocklistTableDialogID = "table-options-blocklist"
+	wantedTableDialogID    = "table-options-wanted"
+	defaultQueuePageSize   = 20
 )
 
 type tableColumnDef struct {
@@ -29,7 +39,7 @@ var tableDefinitions = map[string][]tableColumnDef{
 	tableKeyChapters: {
 		{key: colKeyChapter, label: "Chapter", defaultVisible: true},
 		{key: colKeySource, label: "Source", defaultVisible: true},
-		{key: "released", label: "Release Date", defaultVisible: true},
+		{key: colKeyReleased, label: "Release Date", defaultVisible: true},
 		{key: "pages", label: "Pages", defaultVisible: false},
 		{key: colKeySize, label: "File Size", defaultVisible: false},
 		{key: colKeyLanguage, label: "Language", defaultVisible: false},
@@ -37,6 +47,59 @@ var tableDefinitions = map[string][]tableColumnDef{
 		{key: colKeyScore, label: "Score", defaultVisible: false},
 		{key: jsonKeyStatus, label: "Status", defaultVisible: true},
 	},
+	tableKeyQueue: {
+		{key: colKeySeries, label: "Series", defaultVisible: true},
+		{key: colKeyRelease, label: "Release / Chapter", defaultVisible: true},
+		{key: colKeyQuality, label: "Quality", defaultVisible: true},
+		{key: colKeyProtocol, label: "Protocol", defaultVisible: false},
+		{key: colKeyIndexer, label: "Indexer", defaultVisible: false},
+		{key: "client", label: "Download Client", defaultVisible: false},
+		{key: colKeySize, label: "Size", defaultVisible: false},
+		{key: "progress", label: "Progress", defaultVisible: true},
+	},
+	tableKeyWanted: {
+		{key: colKeySeries, label: "Series", defaultVisible: true},
+		{key: colKeyLibrary, label: "Root Folder", defaultVisible: false},
+		{key: colKeyChapter, label: "Chapter", defaultVisible: true},
+		{key: sortColTitle, label: "Chapter Title", defaultVisible: false},
+		{key: colKeyReleased, label: "Release Date", defaultVisible: true},
+		{key: jsonKeyStatus, label: "Status / Cutoff", defaultVisible: true},
+	},
+	tableKeyHistory: {
+		{key: colKeySeries, label: "Series", defaultVisible: true},
+		{key: colKeyChapter, label: "Chapter / Vol", defaultVisible: true},
+		{key: colKeyRelease, label: "Source Title", defaultVisible: false},
+		{key: colKeyQuality, label: "Quality", defaultVisible: true},
+		{key: colKeyLanguage, label: "Language", defaultVisible: true},
+		{key: colKeyDate, label: "Date", defaultVisible: true},
+		{key: colKeyIndexer, label: "Indexer", defaultVisible: false},
+		{key: colKeyGroup, label: "Release Group", defaultVisible: false},
+		{key: colKeyProtocol, label: "Protocol", defaultVisible: false},
+		{key: "verified", label: "Verification", defaultVisible: false},
+	},
+	tableKeyBlocklist: {
+		{key: colKeySeries, label: "Series Name", defaultVisible: true},
+		{key: colKeyRelease, label: "Source Title", defaultVisible: true},
+		{key: colKeyProtocol, label: "Protocol", defaultVisible: true},
+		{key: colKeyDate, label: "Date", defaultVisible: true},
+		{key: colKeyIndexer, label: "Indexer", defaultVisible: false},
+		{key: colKeyReason, label: "Reason", defaultVisible: false},
+	},
+}
+
+var tablePageSizeOptions = map[string][]int{
+	tableKeyQueue:     {20, 50, 100},
+	tableKeyHistory:   {20, 50, 100},
+	tableKeyBlocklist: {20, 50, 100},
+	tableKeyWanted:    {20, 50, 100},
+}
+
+var tablePinnedFirstLabels = map[string]string{
+	tableKeyChapters:  "Monitored",
+	tableKeyQueue:     "Status",
+	tableKeyHistory:   "Event Type",
+	tableKeyBlocklist: "Select",
+	tableKeyWanted:    "Select",
 }
 
 // ReadTablePrefs parses and normalizes a per-table column preference cookie against defaults.
@@ -51,8 +114,8 @@ func ReadTablePrefs(r *http.Request, tableKey, dialogID, returnTo string) view.T
 		raw = cookie.Value
 	}
 
-	cols := parseTableCookie(raw, defs)
-	return buildTablePrefsView(tableKey, dialogID, sanitizeReturnPath(returnTo), cols)
+	cols, pageSize := parseTableCookie(raw, tableKey, defs)
+	return buildTablePrefsView(tableKey, dialogID, sanitizeReturnPath(returnTo), cols, pageSize)
 }
 
 func handleTablePrefsPost(cfg *config.Config) echo.HandlerFunc {
@@ -70,29 +133,19 @@ func handleTablePrefsPost(cfg *config.Config) echo.HandlerFunc {
 		}
 		returnTo := sanitizeReturnPath(c.FormValue("return_to"))
 
-		var cols []view.TableColumnView
-		if c.FormValue("action") == "reset" {
-			cols = defaultTableColumns(defs)
-		} else {
-			formParams, err := c.FormParams()
-			if err != nil {
-				return echo.NewHTTPError(http.StatusBadRequest, "invalid form data")
-			}
-			cols = buildColumnsFromForm(formParams["col_order"], formParams["visible_cols"], defs)
-
-			if moveSpec := strings.TrimSpace(c.FormValue("move")); moveSpec != "" {
-				applyColumnMove(cols, moveSpec)
-			}
+		cols, pageSize, err := resolveTablePrefsSubmission(c, tableKey, defs)
+		if err != nil {
+			return err
 		}
 
-		prefs := buildTablePrefsView(tableKey, dialogID, returnTo, cols)
+		prefs := buildTablePrefsView(tableKey, dialogID, returnTo, cols, pageSize)
 
 		// Up/Down moves inside the open dialog swap only the column list fragment without persisting until Save.
 		if IsHTMXPartial(c.Request()) && strings.TrimSpace(c.FormValue("move")) != "" {
 			return Render(c, http.StatusOK, components.TableOptionsList(prefs))
 		}
 
-		writeTablePrefsCookie(c, cfg, tableKey, encodeTableCookie(prefs.Columns))
+		writeTablePrefsCookie(c, cfg, tableKey, encodeTableCookie(prefs.Columns, prefs.PageSize))
 
 		if IsHTMXPartial(c.Request()) {
 			c.Response().Header().Set("HX-Refresh", boolTrue)
@@ -101,6 +154,26 @@ func handleTablePrefsPost(cfg *config.Config) echo.HandlerFunc {
 
 		return c.Redirect(http.StatusSeeOther, returnTo)
 	}
+}
+
+func resolveTablePrefsSubmission(c echo.Context, tableKey string, defs []tableColumnDef) ([]view.TableColumnView, int, error) {
+	pageSize := defaultTablePageSize(tableKey)
+	if c.FormValue("action") == "reset" {
+		return defaultTableColumns(defs), pageSize, nil
+	}
+
+	formParams, err := c.FormParams()
+	if err != nil {
+		return nil, 0, echo.NewHTTPError(http.StatusBadRequest, "invalid form data")
+	}
+	cols := buildColumnsFromForm(formParams["col_order"], formParams["visible_cols"], defs)
+	if parsed, pErr := strconv.Atoi(strings.TrimSpace(c.FormValue("page_size"))); pErr == nil {
+		pageSize = normalizeTablePageSize(tableKey, parsed)
+	}
+	if moveSpec := strings.TrimSpace(c.FormValue("move")); moveSpec != "" {
+		applyColumnMove(cols, moveSpec)
+	}
+	return cols, pageSize, nil
 }
 
 func writeTablePrefsCookie(c echo.Context, cfg *config.Config, tableKey, encoded string) {
@@ -199,13 +272,24 @@ func normalizeTableColumns(defs []tableColumnDef, ordered []tableColState, fallb
 	return out
 }
 
-func parseTableCookie(raw string, defs []tableColumnDef) []view.TableColumnView {
+func parseTableCookie(raw, tableKey string, defs []tableColumnDef) ([]view.TableColumnView, int) {
+	pageSize := defaultTablePageSize(tableKey)
 	if strings.TrimSpace(raw) == "" {
-		return defaultTableColumns(defs)
+		return defaultTableColumns(defs), pageSize
+	}
+
+	colsPart := raw
+	if prefix, rest, hasPipe := strings.Cut(raw, "|"); hasPipe {
+		if psRaw, ok := strings.CutPrefix(strings.TrimSpace(prefix), "ps:"); ok {
+			if parsed, err := strconv.Atoi(psRaw); err == nil {
+				pageSize = normalizeTablePageSize(tableKey, parsed)
+			}
+		}
+		colsPart = rest
 	}
 
 	var entries []tableColState
-	for part := range strings.SplitSeq(raw, ",") {
+	for part := range strings.SplitSeq(colsPart, ",") {
 		key, flag, hasSep := strings.Cut(strings.TrimSpace(part), ":")
 		if !hasSep {
 			continue
@@ -213,10 +297,10 @@ func parseTableCookie(raw string, defs []tableColumnDef) []view.TableColumnView 
 		entries = append(entries, tableColState{key: key, visible: flag == "1"})
 	}
 
-	return normalizeTableColumns(defs, entries, func(d tableColumnDef) bool { return d.defaultVisible })
+	return normalizeTableColumns(defs, entries, func(d tableColumnDef) bool { return d.defaultVisible }), pageSize
 }
 
-func encodeTableCookie(cols []view.TableColumnView) string {
+func encodeTableCookie(cols []view.TableColumnView, pageSize int) string {
 	parts := make([]string, 0, len(cols))
 	for _, c := range cols {
 		bit := "0"
@@ -225,8 +309,30 @@ func encodeTableCookie(cols []view.TableColumnView) string {
 		}
 		parts = append(parts, c.Key+":"+bit)
 	}
+	encoded := strings.Join(parts, ",")
+	if pageSize > 0 {
+		return "ps:" + strconv.Itoa(pageSize) + "|" + encoded
+	}
+	return encoded
+}
 
-	return strings.Join(parts, ",")
+func defaultTablePageSize(tableKey string) int {
+	opts := tablePageSizeOptions[tableKey]
+	if len(opts) == 0 {
+		return 0
+	}
+	return opts[0]
+}
+
+func normalizeTablePageSize(tableKey string, n int) int {
+	opts := tablePageSizeOptions[tableKey]
+	if len(opts) == 0 {
+		return 0
+	}
+	if slices.Contains(opts, n) {
+		return n
+	}
+	return opts[0]
 }
 
 func buildColumnsFromForm(order, visible []string, defs []tableColumnDef) []view.TableColumnView {
@@ -255,16 +361,24 @@ func applyColumnMove(cols []view.TableColumnView, rawMove string) {
 	}
 }
 
-func buildTablePrefsView(tableKey, dialogID, returnTo string, cols []view.TableColumnView) view.TablePrefsView {
+func buildTablePrefsView(tableKey, dialogID, returnTo string, cols []view.TableColumnView, pageSize int) view.TablePrefsView {
 	for i := range cols {
 		cols[i].IsFirstMovable = i == 0
 		cols[i].IsLastMovable = i == len(cols)-1
 	}
 
+	pinnedFirst := tablePinnedFirstLabels[tableKey]
+	if pinnedFirst == "" {
+		pinnedFirst = "Monitored"
+	}
+
 	return view.TablePrefsView{
-		TableKey: tableKey,
-		DialogID: dialogID,
-		ReturnTo: returnTo,
-		Columns:  cols,
+		TableKey:         tableKey,
+		DialogID:         dialogID,
+		ReturnTo:         returnTo,
+		PinnedFirstLabel: pinnedFirst,
+		PageSize:         pageSize,
+		PageSizeOptions:  tablePageSizeOptions[tableKey],
+		Columns:          cols,
 	}
 }

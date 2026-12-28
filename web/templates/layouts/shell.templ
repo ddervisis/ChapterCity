@@ -66,6 +66,7 @@ templ AppShell(meta view.PageMeta) {
 		</head>
 		<body class="flex min-h-svh flex-col font-sans antialiased">
 			<span id="theme-state" hidden data-theme={ string(domain.ParseThemeChoice(string(meta.ThemeChoice))) }></span>
+			<div id="nav-badges-poller" hidden hx-get="/partials/nav-badges" hx-trigger="every 10s" hx-swap="none"></div>
 			<a
 				class="fixed top-3 left-3 z-[100] -translate-y-24 rounded-full border-2 border-ink bg-paper-soft px-4 py-2 font-display font-bold shadow-key-sm transition-transform focus:translate-y-0"
 				href="#main-content"

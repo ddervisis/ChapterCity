@@ -1226,7 +1226,7 @@ func assertHTMXMonitorSwaps(t *testing.T, srv *web.Server, libSvc *library.Servi
 	}
 
 	// HTMX bulk monitoring preset swaps #series-tab-panel + OOB toast & badge.
-	bulkForm := url.Values{"preset": {"none"}, "tab": {testTableKeyChapters}}
+	bulkForm := url.Values{"preset": {"none"}, testFormTab: {testTableKeyChapters}}
 	hxBulkRec := postHTMXMonitor(t, srv, seriesPath+"/monitoring", bulkForm)
 	if hxBulkRec.Code != http.StatusOK || !strings.Contains(hxBulkRec.Body.String(), "Monitoring updated (0 chapter(s) monitored).") {
 		t.Fatalf("HTMX bulk monitor = %d, unexpected body", hxBulkRec.Code)
@@ -1241,6 +1241,7 @@ const (
 	testFormReturnTo     = "return_to"
 	testFormAction       = "action"
 	testFormName         = "name"
+	testFormTab          = "tab"
 	testBoolTrue         = "true"
 )
 
@@ -1929,7 +1930,7 @@ func assertM3SearchAndGrab(t *testing.T, srv *web.Server, libSvc *library.Servic
 	grabReq.Header.Set("Sec-Fetch-Site", "same-origin")
 	grabRec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(grabRec, grabReq)
-	if grabRec.Code != http.StatusOK || !strings.Contains(grabRec.Body.String(), "Grabbed") || !strings.Contains(grabRec.Body.String(), `id="nav-badge-queue" hx-swap-oob="outerHTML"`) || !strings.Contains(grabRec.Body.String(), `id="series-chapters" hx-swap-oob="outerHTML"`) {
+	if grabRec.Code != http.StatusOK || !strings.Contains(grabRec.Body.String(), "Grabbed") || !strings.Contains(grabRec.Body.String(), `id="nav-badge-queue" hx-swap-oob="outerHTML"`) || !strings.Contains(grabRec.Body.String(), `id="series-chapters-poll" hidden hx-swap-oob="outerHTML"`) {
 		t.Fatalf("POST /grab = %d, body=%s", grabRec.Code, grabRec.Body.String())
 	}
 
@@ -1938,9 +1939,114 @@ func assertM3SearchAndGrab(t *testing.T, srv *web.Server, libSvc *library.Servic
 
 	// M4: Settings -> Download Clients & Activity triad (Queue, History, Blocklist).
 	assertGETContains(t, srv, "/settings/downloaders", "Download Clients", "Built-in CBZ Downloader")
-	assertGETContains(t, srv, "/activity/queue", "Download Queue", "Starlight Almanac Ch.1 [Test Direct]")
-	assertGETContains(t, srv, "/activity/history", "History", "Starlight Almanac Ch.1 [Test Direct]", "grabbed")
-	assertGETContains(t, srv, "/activity/blocklist", "Blocklist")
+	assertGETContains(t, srv, "/activity/queue", "Download Queue", "Starlight Almanac Ch.1 [Test Direct]", `id="queue-remove-dialog"`, `id="queue-manual-import-dialog"`)
+	assertQueueDialogsSurviveLivePolling(t, srv)
+	assertGETContains(t, srv, "/activity/history", "History", "Starlight Almanac Ch.1 [Test Direct]", "grabbed", "Total records:")
+	assertHistoryDetailsAndMarkFailed(t, srv)
+	assertGETContains(t, srv, "/activity/blocklist",
+		"Blocklist",
+		"Starlight Almanac Ch.1 [Test Direct]",
+		`id="table-options-blocklist"`,
+		`id="blocklist-details-dialog"`,
+		`id="blocklist-clear-dialog"`,
+		"Total records:",
+	)
+	assertBlocklistDetailsSelectionAndClear(t, srv)
+}
+
+func assertBlocklistDetailsSelectionAndClear(t *testing.T, srv *web.Server) {
+	t.Helper()
+
+	blkRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(blkRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/activity/blocklist", nil))
+	if blkRec.Code != http.StatusOK {
+		t.Fatalf("GET /activity/blocklist = %d, want 200", blkRec.Code)
+	}
+	const prefix = `hx-get="/activity/blocklist/`
+	_, after, ok := strings.Cut(blkRec.Body.String(), prefix)
+	if !ok {
+		t.Fatal("GET /activity/blocklist missing details button hx-get")
+	}
+	blkID, _, ok := strings.Cut(after, `"`)
+	if !ok || blkID == "" {
+		t.Fatal("GET /activity/blocklist failed to parse blocklist ID")
+	}
+
+	assertGETContains(t, srv, "/activity/blocklist/"+blkID, "Details", "Starlight Almanac Ch.1 [Test Direct]", "Marked as failed from Activity History")
+
+	selRec := postHTMXForm(t, srv, "/activity/blocklist/selection", url.Values{"blocklist_ids": {blkID}})
+	if selRec.Code != http.StatusOK || !strings.Contains(selRec.Body.String(), "Remove (1)") {
+		t.Fatalf("POST /activity/blocklist/selection = %d, unexpected body", selRec.Code)
+	}
+
+	clearRec := postHTMXForm(t, srv, "/activity/blocklist/clear", url.Values{})
+	if clearRec.Code != http.StatusOK || !strings.Contains(clearRec.Body.String(), "Cleared 1 release(s) from blocklist.") {
+		t.Fatalf("POST /activity/blocklist/clear = %d, unexpected body", clearRec.Code)
+	}
+}
+
+func assertQueueDialogsSurviveLivePolling(t *testing.T, srv *web.Server) {
+	t.Helper()
+
+	pollReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/activity/queue", nil)
+	pollReq.Header.Set("HX-Request", "true")
+	pollRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(pollRec, pollReq)
+	if pollRec.Code != http.StatusOK {
+		t.Fatalf("HTMX GET /activity/queue = %d, want 200", pollRec.Code)
+	}
+	pollBody := pollRec.Body.String()
+	if strings.Contains(pollBody, `popover="auto"`) {
+		t.Fatal("HTMX poll swap for #activity-queue-panel must not contain popover dialogs (would wipe open Remove/Manual Import modal)")
+	}
+
+	const prefix = `hx-get="/activity/queue/`
+	_, after, ok := strings.Cut(pollBody, prefix)
+	if !ok {
+		t.Fatal("HTMX GET /activity/queue missing lazy remove-dialog trigger")
+	}
+	queueID, _, ok := strings.Cut(after, `/`)
+	if !ok || queueID == "" {
+		t.Fatal("HTMX GET /activity/queue failed to parse queue item ID")
+	}
+
+	assertGETContains(t, srv, "/activity/queue/"+queueID+"/remove-dialog",
+		"Remove From Queue",
+		"Starlight Almanac Ch.1 [Test Direct]",
+		`/activity/queue/`+queueID+`/cancel`,
+	)
+	assertGETContains(t, srv, "/activity/queue/"+queueID+"/manual-import-dialog",
+		"Manual Import",
+		"Starlight Almanac Ch.1 [Test Direct]",
+		`/activity/queue/`+queueID+`/manual-import`,
+	)
+}
+
+func assertHistoryDetailsAndMarkFailed(t *testing.T, srv *web.Server) {
+	t.Helper()
+
+	histRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(histRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/activity/history", nil))
+	if histRec.Code != http.StatusOK {
+		t.Fatalf("GET /activity/history = %d, want 200", histRec.Code)
+	}
+	const prefix = `hx-get="/activity/history/`
+	body := histRec.Body.String()
+	_, after, ok := strings.Cut(body, prefix)
+	if !ok {
+		t.Fatal("GET /activity/history missing details button hx-get")
+	}
+	evID, _, ok := strings.Cut(after, `"`)
+	if !ok || evID == "" {
+		t.Fatal("GET /activity/history failed to parse history event ID")
+	}
+
+	assertGETContains(t, srv, "/activity/history/"+evID, "Grabbed", "Starlight Almanac Ch.1 [Test Direct]", "Mark as Failed")
+
+	failRec := postHTMXForm(t, srv, "/activity/history/"+evID+"/failed", url.Values{})
+	if failRec.Code != http.StatusOK || !strings.Contains(failRec.Body.String(), "Marked release as failed and added to Blocklist.") {
+		t.Fatalf("POST /activity/history/%s/failed = %d, unexpected body", evID, failRec.Code)
+	}
 }
 
 func TestM5WantedCalendarConnectionsAndOPDS(t *testing.T) {
@@ -2023,16 +2129,70 @@ func assertM5ToolbarWantedAndCalendar(t *testing.T, srv *web.Server) {
 	assertGETContains(t, srv, "/wanted/missing?filter=all", "Missing Chapters", testSeriesStarlight)
 	assertGETContains(t, srv, "/wanted/cutoff", "Cutoff Unmet")
 	searchRec := postSameOriginForm(t, srv, "/wanted/search", url.Values{
-		"tab":    {"missing"},
-		"action": {"all"},
+		testFormTab: {"missing"},
+		"action":    {"all"},
 	})
 	if searchRec.Code != http.StatusSeeOther || !strings.HasPrefix(searchRec.Header().Get("Location"), "/wanted/missing") {
 		t.Fatalf("POST /wanted/search = %d (%q)", searchRec.Code, searchRec.Header().Get("Location"))
 	}
 
-	// Calendar month & 7-day week views.
-	assertGETContains(t, srv, "/calendar", "Release Schedule", "7-Day Week")
-	assertGETContains(t, srv, "/calendar?view=week", "Release Schedule", "Month View")
+	// Servarr 5-view Calendar (Month, Week, Forecast, Day, Agenda), iCal feed, Options cookie, and Search for Missing.
+	assertServarrCalendarFlows(t, srv)
+}
+
+func assertServarrCalendarFlows(t *testing.T, srv *web.Server) {
+	t.Helper()
+
+	assertGETContains(t, srv, "/calendar",
+		`id="calendar-shell"`,
+		`id="calendar-options-dialog"`,
+		`id="calendar-ical-dialog"`,
+		`name="calendar-toolbar-menu"`,
+		"iCal Link",
+		"Search for Missing",
+		"Month",
+		"Week",
+		"Forecast",
+		"Day",
+		"Agenda",
+	)
+	monthRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(monthRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/calendar", nil))
+	if strings.Contains(monthRec.Body.String(), "Downloading") {
+		t.Fatal("Calendar page must not display download/grab status entries")
+	}
+
+	assertGETContains(t, srv, "/calendar?view=week", `id="calendar-shell"`, "Week")
+	assertGETContains(t, srv, "/calendar?view=forecast", `id="calendar-shell"`, "Yesterday", "Today", "Tomorrow")
+	assertGETContains(t, srv, "/calendar?view=day", `id="calendar-shell"`, "Day")
+	assertGETContains(t, srv, "/calendar?view=agenda", `id="calendar-shell"`, "Agenda")
+
+	icalRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(icalRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/calendar.ics?pastDays=14&futureDays=60&unmonitored=true", nil))
+	if icalRec.Code != http.StatusOK || !strings.Contains(icalRec.Header().Get("Content-Type"), "text/calendar") || !strings.Contains(icalRec.Body.String(), "BEGIN:VCALENDAR") {
+		t.Fatalf("GET /calendar.ics = %d (%q)", icalRec.Code, icalRec.Header().Get("Content-Type"))
+	}
+	assertGETContains(t, srv, "/calendar/ical-url?pastDays=14&futureDays=60&unmonitored=true",
+		`id="calendar-ical-url-box"`,
+		`pastDays=14`,
+		`futureDays=60`,
+		`unmonitored=true`,
+		`webcal://`,
+	)
+
+	prefRec := postSameOriginForm(t, srv, "/preferences/calendar", url.Values{
+		"collapse_multiple": {"false"},
+		"first_day_of_week": {"sunday"},
+		testFormReturnTo:    {"/calendar?view=month"},
+	})
+	if prefRec.Code != http.StatusSeeOther || prefRec.Header().Get("Location") != "/calendar?view=month" {
+		t.Fatalf("POST /preferences/calendar = %d (%q)", prefRec.Code, prefRec.Header().Get("Location"))
+	}
+
+	searchMissRec := postHTMXForm(t, srv, "/calendar/search-missing", url.Values{"return_to": {"/calendar"}})
+	if searchMissRec.Code != http.StatusOK || !strings.Contains(searchMissRec.Body.String(), "hx-swap-oob") {
+		t.Fatalf("POST /calendar/search-missing = %d, unexpected body", searchMissRec.Code)
+	}
 }
 
 func assertM5ConnectionsFlow(t *testing.T, srv *web.Server) {

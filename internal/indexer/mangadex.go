@@ -117,7 +117,7 @@ func (m *MangaDexClient) Search(ctx context.Context, q SearchQuery) ([]Release, 
 		return nil, nil
 	}
 
-	maxPages := 1
+	maxPages := 5
 	if q.ChapterNumber != nil || q.VolumeNumber != nil {
 		maxPages = 4
 	}

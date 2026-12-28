@@ -358,7 +358,7 @@ templ seriesTableView(data view.SeriesIndexView) {
 				for _, s := range data.Series {
 					<tr>
 						<td class="px-4 py-2.5 font-bold">
-							<a href={ templ.SafeURL("/series/" + s.ID) } class="text-ink no-underline hover:underline">{ s.TitleCanonical }</a>
+							<a href={ templ.SafeURL("/series/" + s.ID) } class="text-ink no-underline transition-colors hover:text-[var(--color-accent)] hover:underline">{ s.TitleCanonical }</a>
 						</td>
 						<td class="px-4 py-2.5 text-xs font-semibold text-ink-soft">{ s.LibraryName }</td>
 						<td class="px-4 py-2.5"><span class="chip uppercase">{ s.MediaType }</span></td>
@@ -396,7 +396,7 @@ templ seriesOverviewView(data view.SeriesIndexView) {
 				<div class="flex min-w-0 flex-1 flex-col gap-2">
 					<div class="flex items-start justify-between gap-2">
 						<div class="min-w-0">
-							<a href={ templ.SafeURL("/series/" + s.ID) } class="font-display text-base font-black text-ink no-underline hover:underline sm:text-lg">
+							<a href={ templ.SafeURL("/series/" + s.ID) } class="font-display text-base font-black text-ink no-underline transition-colors hover:text-[var(--color-accent)] hover:underline sm:text-lg">
 								{ s.TitleCanonical }
 							</a>
 							if s.StartYear != "" {
@@ -483,7 +483,7 @@ templ seriesPostersView(data view.SeriesIndexView) {
 				</div>
 				<div class="flex flex-1 flex-col gap-1.5 p-3">
 					if data.PosterPrefs.ShowTitle {
-						<a href={ templ.SafeURL("/series/" + s.ID) } class="line-clamp-2 font-display text-sm font-black text-ink no-underline hover:underline">
+						<a href={ templ.SafeURL("/series/" + s.ID) } class="line-clamp-2 font-display text-sm font-black text-ink no-underline transition-colors hover:text-[var(--color-accent)] hover:underline">
 							{ s.TitleCanonical }
 						</a>
 					}

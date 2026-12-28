@@ -214,12 +214,15 @@ type TableColumnView struct {
 
 // TablePrefsView holds ordered column visibility state for a configurable table.
 type TablePrefsView struct {
-	TableKey string
-	DialogID string
-	ReturnTo string
-	SortCol  string
-	SortDir  string
-	Columns  []TableColumnView
+	TableKey         string
+	DialogID         string
+	ReturnTo         string
+	SortCol          string
+	SortDir          string
+	PinnedFirstLabel string
+	PageSize         int
+	PageSizeOptions  []int
+	Columns          []TableColumnView
 }
 
 // ScoreFactorView represents one positive score factor pill in a Score hover breakdown.
@@ -722,12 +725,14 @@ type QueueRowView struct {
 	SeriesID       string
 	SeriesTitle    string
 	ClientName     string
+	IndexerName    string
 	ReleaseTitle   string
 	Protocol       string
 	QualityLabel   string
 	State          string
 	ProgressPct    int
 	ProgressLabel  string
+	SizeBytes      int64
 	SizeLabel      string
 	StatusMessage  string
 	GrabbedAt      string
@@ -737,10 +742,15 @@ type QueueRowView struct {
 
 // QueuePageView backs Activity -> Queue (/activity/queue).
 type QueuePageView struct {
-	HasActive bool
-	SortCol   string
-	SortDir   string
-	Items     []QueueRowView
+	HasActive  bool
+	SortCol    string
+	SortDir    string
+	Page       int
+	TotalPages int
+	TotalCount int
+	PageSize   int
+	TablePrefs TablePrefsView
+	Items      []QueueRowView
 }
 
 // HistoryRowView represents one audit entry on Activity -> History.
@@ -749,20 +759,31 @@ type HistoryRowView struct {
 	SeriesID      string
 	SeriesTitle   string
 	EventType     string
+	TargetLabel   string
 	ReleaseTitle  string
 	SourceName    string
 	QualityLabel  string
 	Language      string
+	Protocol      string
+	ReleaseGroup  string
+	RelativePath  string
+	Message       string
 	VerifiedLabel string
 	OccurredAt    TimestampView
 }
 
 // HistoryPageView backs Activity -> History (/activity/history).
 type HistoryPageView struct {
-	ActiveFilter string
-	SortCol      string
-	SortDir      string
-	Items        []HistoryRowView
+	ActiveFilter       string
+	SortCol            string
+	SortDir            string
+	Page               int
+	TotalPages         int
+	TotalCount         int
+	PageSize           int
+	HasActiveDownloads bool
+	TablePrefs         TablePrefsView
+	Items              []HistoryRowView
 }
 
 // BlocklistItemView represents one blocked release on Activity -> Blocklist.
@@ -773,15 +794,21 @@ type BlocklistItemView struct {
 	ReleaseTitle string
 	IndexerName  string
 	Protocol     string
+	SourceURL    string
 	Reason       string
 	BlockedAt    TimestampView
 }
 
 // BlocklistPageView backs Activity -> Blocklist (/activity/blocklist).
 type BlocklistPageView struct {
-	SortCol string
-	SortDir string
-	Items   []BlocklistItemView
+	SortCol    string
+	SortDir    string
+	Page       int
+	TotalPages int
+	TotalCount int
+	PageSize   int
+	TablePrefs TablePrefsView
+	Items      []BlocklistItemView
 }
 
 // WantedRowView represents one missing or cutoff-unmet chapter row on Wanted.
@@ -804,29 +831,36 @@ type WantedRowView struct {
 
 // WantedPageView backs Wanted -> Missing (/wanted/missing) and Wanted -> Cutoff Unmet (/wanted/cutoff).
 type WantedPageView struct {
-	Tab        string // "missing" | "cutoff"
-	Filter     string // "monitored" | "all"
-	SortCol    string
-	SortDir    string
-	Page       int
-	TotalPages int
-	TotalCount int
-	Items      []WantedRowView
+	Tab                string // "missing" | "cutoff"
+	Filter             string // "monitored" | "all"
+	LibraryID          string
+	Libraries          []SelectOption
+	SortCol            string
+	SortDir            string
+	Page               int
+	TotalPages         int
+	TotalCount         int
+	PageSize           int
+	HasActiveDownloads bool
+	TablePrefs         TablePrefsView
+	Items              []WantedRowView
 }
 
-// CalendarItemView represents one chapter drop or estimated upcoming drop inside a Calendar day cell.
+// CalendarItemView represents one release (or collapsed same-day release group) inside a Calendar day cell.
 type CalendarItemView struct {
 	SeriesID      string
 	SeriesTitle   string
 	NumberDisplay string
 	ChapterTitle  string
-	Status        string // "owned" | "downloading" | "missing" | "unmonitored" | "estimated"
+	Status        string // "owned" | "upcoming" | "missing" | "unmonitored"
 	Estimated     bool
+	Count         int // >1 when multiple releases for a series on the same day are collapsed
 }
 
-// CalendarDayView represents one calendar day tile in the Week or Month grid.
+// CalendarDayView represents one calendar day tile in Month, Week, Forecast, or Day view.
 type CalendarDayView struct {
 	DateISO      string
+	ColumnHeader string // e.g. "Mon 28/12", "Yesterday", "Monday"
 	DayLabel     string // e.g. "Mon"
 	DayNumber    string // e.g. "25"
 	MonthShort   string // e.g. "Dec"
@@ -835,15 +869,47 @@ type CalendarDayView struct {
 	Items        []CalendarItemView
 }
 
-// CalendarPageView backs Calendar (/calendar).
+// CalendarAgendaRowView represents one chronological release entry in Agenda view.
+type CalendarAgendaRowView struct {
+	DateISO       string
+	DateLabel     string
+	SeriesID      string
+	SeriesTitle   string
+	NumberDisplay string
+	ChapterTitle  string
+	Status        string
+	Estimated     bool
+}
+
+// CalendarPrefsView holds cookie-persisted Calendar Options modal preferences.
+type CalendarPrefsView struct {
+	CollapseMultiple bool
+	FirstDayOfWeek   string // "monday" | "sunday"
+	ReturnTo         string
+}
+
+// CalendarPageView backs Calendar (/calendar) across Month, Week, Forecast, Day, and Agenda views.
 type CalendarPageView struct {
-	ViewMode  string // "week" | "month"
-	Heading   string
-	PrevURL   string
-	TodayURL  string
-	NextURL   string
-	SwitchURL string
-	Days      []CalendarDayView
+	ViewMode       string // "month" | "week" | "forecast" | "day" | "agenda"
+	Filter         string // "monitored" | "all"
+	Heading        string
+	FocusDateISO   string
+	WindowFromISO  string
+	WindowToISO    string
+	PrevURL        string
+	TodayURL       string
+	NextURL        string
+	MonthURL       string
+	WeekURL        string
+	ForecastURL    string
+	DayURL         string
+	AgendaURL      string
+	ICalURL        string
+	WeekdayHeaders []string
+	MissingCount   int
+	Prefs          CalendarPrefsView
+	Days           []CalendarDayView
+	AgendaRows     []CalendarAgendaRowView
 }
 
 // ConnectionRowView represents one configured Connection on Settings -> Connections.

@@ -88,6 +88,7 @@ type LibraryService interface {
 	ApplySeriesMonitoring(ctx context.Context, seriesID uuid.UUID, preset domain.BulkMonitorPreset) (int, error)
 	ToggleVolumeMonitored(ctx context.Context, volumeID uuid.UUID) (bool, error)
 	ToggleChapterMonitored(ctx context.Context, chapterID uuid.UUID) (bool, error)
+	UnmonitorChapters(ctx context.Context, chapterIDs []uuid.UUID) (int, error)
 	SetDisplayTitle(ctx context.Context, seriesID uuid.UUID, title string) error
 	DeleteSeries(ctx context.Context, seriesID uuid.UUID, deleteFiles bool) error
 	RescanSeriesDisk(ctx context.Context, seriesID uuid.UUID) (*library.ScanResult, error)
@@ -99,8 +100,8 @@ type LibraryService interface {
 	ImportExistingFolder(ctx context.Context, in library.ImportExistingInput) (*ent.Series, *library.ScanResult, error)
 	CountMissingMonitored(ctx context.Context) (int, error)
 	CountActiveDownloads(ctx context.Context) (int, error)
-	ListWantedMissing(ctx context.Context, page, pageSize int, includeUnmonitoredSeries bool, sortCol, sortDir string) ([]library.WantedChapterItem, int, error)
-	ListWantedCutoffUnmet(ctx context.Context, page, pageSize int, includeUnmonitoredSeries bool, sortCol, sortDir string) ([]library.WantedChapterItem, int, error)
+	ListWantedMissing(ctx context.Context, page, pageSize int, includeUnmonitoredSeries bool, libraryID *uuid.UUID, sortCol, sortDir string) ([]library.WantedChapterItem, int, error)
+	ListWantedCutoffUnmet(ctx context.Context, page, pageSize int, includeUnmonitoredSeries bool, libraryID *uuid.UUID, sortCol, sortDir string) ([]library.WantedChapterItem, int, error)
 	ListCalendarEntries(ctx context.Context, from, to time.Time) ([]library.CalendarEntry, error)
 	GetMediaFileForOPDS(ctx context.Context, fileID uuid.UUID) (*library.OPDSFileInfo, error)
 }
@@ -172,13 +173,20 @@ type AcquisitionService interface {
 	DeleteDownloadClient(ctx context.Context, id uuid.UUID) error
 	TestDownloadClient(ctx context.Context, id uuid.UUID) error
 	ListQueue(ctx context.Context) ([]acquisition.QueueItem, error)
+	GetQueueItem(ctx context.Context, id uuid.UUID) (*acquisition.QueueItem, error)
 	CountActiveQueue(ctx context.Context) (int, error)
 	CancelDownload(ctx context.Context, id uuid.UUID) error
 	RemoveAndBlocklist(ctx context.Context, id uuid.UUID, reason string) error
 	ManualImport(ctx context.Context, trackedID uuid.UUID, targetChapterID, targetVolumeID *uuid.UUID) (*importer.ImportResult, error)
 	ListHistory(ctx context.Context, eventType string, limit int) ([]acquisition.HistoryItem, error)
+	ListHistoryPage(ctx context.Context, eventType string, page, pageSize int, sortCol, sortDir string) ([]acquisition.HistoryItem, int, error)
+	GetHistoryEvent(ctx context.Context, id uuid.UUID) (*acquisition.HistoryItem, error)
+	MarkHistoryFailed(ctx context.Context, id uuid.UUID) error
 	ListBlocklist(ctx context.Context) ([]acquisition.BlocklistRow, error)
+	GetBlocklistItem(ctx context.Context, id uuid.UUID) (*acquisition.BlocklistRow, error)
 	RemoveBlocklistItem(ctx context.Context, id uuid.UUID) error
+	RemoveBlocklistItems(ctx context.Context, ids []uuid.UUID) (int, error)
+	ClearBlocklist(ctx context.Context) (int, error)
 }
 
 // RedactAttr strips or masks secret keys and sensitive query parameters from slog output.

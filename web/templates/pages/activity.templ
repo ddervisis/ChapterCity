@@ -8,304 +8,1297 @@ import (
 	"github.com/ddervisis/ChapterCity/web/templates/view"
 )
 
-// QueuePage renders Activity -> Queue (/activity/queue) with live 2s HTMX polling while active.
+// QueuePage renders Activity -> Queue (/activity/queue) with a flush sticky Servarr toolbar,
+// Table Options modal, pagination, bulk selection that pauses live polling while active, and compact rows.
 templ QueuePage(meta view.PageMeta, data view.QueuePageView) {
 	@layouts.AppShell(meta) {
-		<section class="flex w-full flex-col gap-6 p-4 md:p-6">
-			<div class="surface rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
-				<p class="eyebrow text-ink">Activity</p>
-				<h1 class="mt-1 font-display text-3xl font-black text-ink">Download Queue</h1>
-				<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
-					Live tracked downloads across built-in CBZ, qBittorrent, and SABnzbd. Auto-imports completed files and surfaces unmatched packs for Manual Import.
-				</p>
+		<div class="surface sticky top-16 z-30 flex flex-wrap items-center gap-1 border-b-2 border-ink bg-paper-soft px-4 py-1 md:px-6" role="toolbar" aria-label="Download Queue actions">
+			<div class="flex items-center gap-1">
+				<button
+					type="button"
+					hx-get={ queuePageURL(data, data.Page) }
+					hx-target="#activity-queue-panel"
+					hx-swap="outerHTML"
+					class="toolbar-action"
+					title="Refresh download queue"
+				>
+					<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#refresh"></use></svg>
+					<span>Refresh</span>
+				</button>
+				<span class="mx-1 h-8 w-0.5 bg-line" aria-hidden="true"></span>
+				@QueueRemoveSelectedButton(0, false)
 			</div>
+			<div class="ml-auto flex items-center gap-2">
+				@QueueLiveBadge(data.HasActive, 0, false)
+				<button
+					type="button"
+					popovertarget={ data.TablePrefs.DialogID }
+					class="toolbar-action"
+					title="Configure Queue columns and page size"
+				>
+					<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#grid"></use></svg>
+					<span>Options</span>
+				</button>
+			</div>
+		</div>
+		<section class="flex w-full flex-1 flex-col gap-4 p-4 md:p-6">
 			@QueueContentFragment(data)
+			<div
+				id="queue-bulk-remove-dialog"
+				popover="auto"
+				class="site-dialog surface w-full max-w-md rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg"
+				role="dialog"
+				aria-label="Remove selected downloads"
+			>
+				<h2 class="border-b-2 border-line pb-3 font-display text-lg font-black text-ink">Remove Selected Downloads</h2>
+				<p class="mt-3 text-xs font-semibold text-muted">
+					Cancel the selected items and remove them from the active Download Queue.
+				</p>
+				<label class="mt-4 flex cursor-pointer items-center gap-2 rounded-xl border-2 border-line bg-paper p-3 text-xs font-bold text-ink">
+					<input type="checkbox" name="blocklist" value="true" form="queue-bulk-form" class="size-4 accent-ink"/>
+					<span>Also add releases to Blocklist</span>
+				</label>
+				<div class="mt-5 flex items-center justify-end gap-2">
+					<button type="button" popovertarget="queue-bulk-remove-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
+					<button
+						type="submit"
+						form="queue-bulk-form"
+						formaction="/activity/queue/bulk-delete"
+						hx-post="/activity/queue/bulk-delete"
+						hx-include="#queue-bulk-form"
+						hx-target="#activity-queue-panel"
+						hx-swap="outerHTML"
+						popovertarget="queue-bulk-remove-dialog"
+						popovertargetaction="hide"
+						class="cap min-h-9 bg-candy px-4 text-xs text-ink"
+					>
+						Remove Selected
+					</button>
+				</div>
+			</div>
+			@QueueRemoveDialog()
+			@QueueManualImportDialog()
+			@components.TableOptionsDialog(data.TablePrefs)
 		</section>
 	}
 }
 
-// QueueContentFragment renders the auto-polling queue table (stops polling automatically when idle).
-templ QueueContentFragment(data view.QueuePageView) {
+// QueuePollSentinel drives live Queue polling (2s active / 5s idle) and pauses cleanly while any row is selected.
+templ QueuePollSentinel(data view.QueuePageView, paused, oob bool) {
 	<div
-		id="activity-queue-panel"
-		if data.HasActive {
-			hx-get={ view.QueryURL("/activity/queue", [][2]string{{"sort", data.SortCol}, {"dir", data.SortDir}}) }
-			hx-trigger="every 2s"
+		id="queue-poll-sentinel"
+		hidden
+		if oob {
+			hx-swap-oob="outerHTML"
+		}
+		if !paused {
+			hx-get={ queuePageURL(data, data.Page) }
+			if data.HasActive {
+				hx-trigger="every 2s"
+			} else {
+				hx-trigger="every 5s"
+			}
+			hx-target="#activity-queue-panel"
 			hx-swap="outerHTML"
 		}
-		class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm"
+	></div>
+}
+
+// QueueRemoveSelectedButton renders the toolbar Remove Selected button (disabled when 0 selected).
+templ QueueRemoveSelectedButton(selectedCount int, oob bool) {
+	<button
+		id="queue-remove-selected-btn"
+		type="button"
+		popovertarget="queue-bulk-remove-dialog"
+		if oob {
+			hx-swap-oob="outerHTML"
+		}
+		disabled?={ selectedCount == 0 }
+		class="toolbar-action toolbar-action--danger"
+		title="Remove selected downloads from queue"
 	>
-		<div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-line pb-3">
-			<h2 class="font-display text-xl font-black text-ink">Active &amp; Pending ({ fmt.Sprintf("%d", len(data.Items)) })</h2>
-			if data.HasActive {
-				<span class="inline-flex items-center gap-1.5 rounded-full border border-ink bg-butter px-2.5 py-0.5 font-display text-[11px] font-black text-ink">
-					<span class="size-2 animate-pulse rounded-full bg-ink" aria-hidden="true"></span>
-					<span>Live · 2s</span>
-				</span>
-			} else {
-				<span class="chip">Idle</span>
-			}
-		</div>
-		if len(data.Items) == 0 {
-			<div class="mt-4 rounded-xl border-2 border-dashed border-line bg-paper p-8 text-center">
+		<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+		if selectedCount > 0 {
+			<span>Remove ({ fmt.Sprintf("%d", selectedCount) })</span>
+		} else {
+			<span>Remove Selected</span>
+		}
+	</button>
+}
+
+// QueueLiveBadge renders the live polling / paused status indicator in the Queue toolbar.
+templ QueueLiveBadge(hasActive bool, selectedCount int, oob bool) {
+	<span
+		id="queue-live-badge"
+		if oob {
+			hx-swap-oob="outerHTML"
+		}
+	>
+		if selectedCount > 0 {
+			<span class="chip tabular-nums">Paused · { fmt.Sprintf("%d", selectedCount) } selected</span>
+		} else if hasActive {
+			<span class="inline-flex items-center gap-1.5 rounded-full border border-ink bg-butter px-2.5 py-0.5 font-display text-[11px] font-black text-ink">
+				<span class="size-2 animate-pulse rounded-full bg-ink" aria-hidden="true"></span>
+				<span>Live · 2s</span>
+			</span>
+		} else {
+			<span class="chip">Idle</span>
+		}
+	</span>
+}
+
+// QueueSelectionSwapResponse pauses polling when >=1 row is selected and resumes immediately when 0 are selected.
+templ QueueSelectionSwapResponse(data view.QueuePageView, selectedCount int) {
+	@QueuePollSentinel(data, selectedCount > 0, true)
+	@QueueRemoveSelectedButton(selectedCount, true)
+	@QueueLiveBadge(data.HasActive, selectedCount, true)
+}
+
+// QueueContentFragment renders the dense Mangarr/Sonarr-style Download Queue table and pagination footer.
+templ QueueContentFragment(data view.QueuePageView) {
+	<div id="activity-queue-panel" class="surface rounded-[22px] border-2 border-ink bg-paper-soft shadow-key-sm" aria-label="Download Queue">
+		@QueuePollSentinel(data, false, false)
+		if data.TotalCount == 0 {
+			<div class="p-10 text-center">
 				<p class="font-display text-base font-black text-ink">Queue is empty</p>
-				<p class="mt-1 text-xs font-semibold text-muted">Grab a release from any Series Detail Interactive Search to start downloading.</p>
+				<p class="mt-1 text-xs font-semibold text-muted">Grab a release from any Series Detail Interactive Search or Search Monitored to start downloading.</p>
 			</div>
 		} else {
-			<div class="mt-4 overflow-x-auto rounded-xl border-2 border-ink bg-paper">
-				<table class="w-full border-collapse text-left text-xs">
+			<form id="queue-bulk-form" method="post" action="/activity/queue/bulk-delete">
+				<input type="hidden" name="sort" value={ data.SortCol }/>
+				<input type="hidden" name="dir" value={ data.SortDir }/>
+				<input type="hidden" name="page" value={ fmt.Sprintf("%d", data.Page) }/>
+				<div class="overflow-x-auto rounded-t-[20px]">
+					<table class="w-full border-collapse text-left text-sm">
+						<thead>
+							<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
+								<th class="w-10 px-3 py-2.5 text-center" aria-label="Select"></th>
+								<th class="w-10 px-2 py-2.5 text-center" title="Status">
+									<span class="sr-only">Status</span>
+								</th>
+								for _, col := range data.TablePrefs.Columns {
+									if col.Visible {
+										@queueColumnHeader(data, col.Key, col.Label)
+									}
+								}
+								<th class="w-16 px-3 py-2 text-right">
+									<button
+										type="button"
+										popovertarget={ data.TablePrefs.DialogID }
+										class="icon-action"
+										title="Table Options"
+										aria-label="Configure Queue table columns"
+									>
+										<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
+									</button>
+								</th>
+							</tr>
+						</thead>
+						<tbody class="divide-y divide-line bg-paper">
+							for _, item := range data.Items {
+								<tr class="hover:bg-paper-soft/60">
+									<td class="w-10 px-3 py-2 text-center">
+										<input
+											type="checkbox"
+											name="queue_ids"
+											value={ item.ID }
+											hx-post="/activity/queue/selection"
+											hx-include="#queue-bulk-form"
+											hx-swap="none"
+											aria-label={ "Select " + item.ReleaseTitle }
+										/>
+									</td>
+									<td class="w-10 px-2 py-2 text-center">
+										<span class={ queueStatusIconClass(item.State) } title={ queueStatusTooltip(item) } aria-label={ queueStateLabel(item.State) }>
+											<svg class="size-4" width="16" height="16" aria-hidden="true"><use href={ "/static/icons.svg#" + queueStatusIconID(item.State) }></use></svg>
+										</span>
+									</td>
+									for _, col := range data.TablePrefs.Columns {
+										if col.Visible {
+											@queueColumnCell(col.Key, item)
+										}
+									}
+									<td class="w-16 px-3 py-1.5 text-right whitespace-nowrap">
+										<div class="inline-flex items-center justify-end gap-0.5">
+											if item.State == "import_pending" || item.State == "failed" {
+												<button
+													type="button"
+													popovertarget="queue-manual-import-dialog"
+													hx-get={ "/activity/queue/" + item.ID + "/manual-import-dialog" }
+													hx-target="#queue-manual-import-dialog-body"
+													hx-swap="innerHTML"
+													class="icon-action"
+													title={ "Manual Import — " + item.ReleaseTitle }
+													aria-label={ "Manual Import — " + item.ReleaseTitle }
+												>
+													<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#user"></use></svg>
+												</button>
+											}
+											<button
+												type="button"
+												popovertarget="queue-remove-dialog"
+												hx-get={ "/activity/queue/" + item.ID + "/remove-dialog" }
+												hx-target="#queue-remove-dialog-body"
+												hx-swap="innerHTML"
+												class="icon-action icon-action--danger"
+												title={ "Remove " + item.ReleaseTitle }
+												aria-label={ "Remove " + item.ReleaseTitle }
+											>
+												<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+											</button>
+										</div>
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			</form>
+			<div class="flex flex-wrap items-center justify-between gap-2 border-t-2 border-line px-4 py-2.5 text-xs font-bold text-muted">
+				<span class="hidden sm:inline"></span>
+				<div class="inline-flex items-center gap-1.5 font-mono text-sm font-black text-ink tabular-nums">
+					if data.Page > 1 {
+						<a href={ templ.SafeURL(queuePageURL(data, 1)) } hx-get={ queuePageURL(data, 1) } hx-target="#activity-queue-panel" hx-swap="outerHTML" hx-push-url="true" class="icon-action" title="First page" aria-label="First page">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevrons-left"></use></svg>
+						</a>
+						<a href={ templ.SafeURL(queuePageURL(data, data.Page-1)) } hx-get={ queuePageURL(data, data.Page-1) } hx-target="#activity-queue-panel" hx-swap="outerHTML" hx-push-url="true" class="icon-action" title="Previous page" aria-label="Previous page">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevron-left"></use></svg>
+						</a>
+					} else {
+						<span class="icon-action opacity-35" aria-hidden="true">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevrons-left"></use></svg>
+						</span>
+						<span class="icon-action opacity-35" aria-hidden="true">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevron-left"></use></svg>
+						</span>
+					}
+					<span class="px-1">{ fmt.Sprintf("%d / %d", data.Page, data.TotalPages) }</span>
+					if data.Page < data.TotalPages {
+						<a href={ templ.SafeURL(queuePageURL(data, data.Page+1)) } hx-get={ queuePageURL(data, data.Page+1) } hx-target="#activity-queue-panel" hx-swap="outerHTML" hx-push-url="true" class="icon-action" title="Next page" aria-label="Next page">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevron-right"></use></svg>
+						</a>
+						<a href={ templ.SafeURL(queuePageURL(data, data.TotalPages)) } hx-get={ queuePageURL(data, data.TotalPages) } hx-target="#activity-queue-panel" hx-swap="outerHTML" hx-push-url="true" class="icon-action" title="Last page" aria-label="Last page">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevrons-right"></use></svg>
+						</a>
+					} else {
+						<span class="icon-action opacity-35" aria-hidden="true">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevron-right"></use></svg>
+						</span>
+						<span class="icon-action opacity-35" aria-hidden="true">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevrons-right"></use></svg>
+						</span>
+					}
+				</div>
+				<span class="tabular-nums">Total records: { fmt.Sprintf("%d", data.TotalCount) }</span>
+			</div>
+		}
+	</div>
+}
+
+// QueueRemoveDialog lives outside #activity-queue-panel so 2s live polling never destroys or closes an open Remove confirmation.
+templ QueueRemoveDialog() {
+	<div
+		id="queue-remove-dialog"
+		popover="auto"
+		class="site-dialog surface w-full max-w-md rounded-2xl border-2 border-ink bg-paper-soft p-0 shadow-key-lg"
+		role="dialog"
+		aria-label="Remove from Download Queue"
+	>
+		<div id="queue-remove-dialog-body">
+			<div class="flex items-center justify-between gap-2 border-b-2 border-line px-6 py-4">
+				<h3 class="font-display text-lg font-black text-ink">Remove From Queue</h3>
+				<button type="button" popovertarget="queue-remove-dialog" popovertargetaction="hide" class="icon-action" aria-label="Close">
+					<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+				</button>
+			</div>
+			<p class="px-6 py-6 text-center text-xs font-semibold text-muted">Loading queue item…</p>
+		</div>
+	</div>
+}
+
+// QueueRemoveDialogBody renders the confirmation form for a single TrackedDownload inside #queue-remove-dialog-body.
+templ QueueRemoveDialogBody(item view.QueueRowView) {
+	<div class="flex items-center justify-between gap-2 border-b-2 border-line px-6 py-4">
+		<h3 class="font-display text-lg font-black text-ink">Remove From Queue</h3>
+		<button type="button" popovertarget="queue-remove-dialog" popovertargetaction="hide" class="icon-action" aria-label="Close">
+			<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+		</button>
+	</div>
+	<form
+		method="post"
+		action={ templ.SafeURL("/activity/queue/" + item.ID + "/cancel") }
+		hx-post={ "/activity/queue/" + item.ID + "/cancel" }
+		hx-target="#activity-queue-panel"
+		hx-swap="outerHTML"
+	>
+		<div class="flex flex-col gap-4 px-6 py-5">
+			<p class="font-mono text-xs font-semibold break-all text-muted">{ item.ReleaseTitle }</p>
+			<label class="flex cursor-pointer items-center gap-2 rounded-xl border-2 border-line bg-paper p-3 text-xs font-bold text-ink">
+				<input type="checkbox" name="blocklist" value="true" class="size-4 accent-ink"/>
+				<span>Also add release to Blocklist</span>
+			</label>
+		</div>
+		<div class="flex items-center justify-end gap-2 border-t-2 border-line px-6 py-3.5">
+			<button type="button" popovertarget="queue-remove-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
+			<button type="submit" popovertarget="queue-remove-dialog" popovertargetaction="hide" class="cap min-h-9 border-danger bg-danger px-4 text-xs text-white">Remove</button>
+		</div>
+	</form>
+}
+
+// QueueManualImportDialog lives outside #activity-queue-panel so 2s live polling never destroys or closes an open Manual Import dialog.
+templ QueueManualImportDialog() {
+	<div
+		id="queue-manual-import-dialog"
+		popover="auto"
+		class="site-dialog surface w-full max-w-md rounded-2xl border-2 border-ink bg-paper-soft p-0 shadow-key-lg"
+		role="dialog"
+		aria-label="Manual Import"
+	>
+		<div id="queue-manual-import-dialog-body">
+			<div class="flex items-center justify-between gap-2 border-b-2 border-line px-6 py-4">
+				<h3 class="font-display text-lg font-black text-ink">Manual Import</h3>
+				<button type="button" popovertarget="queue-manual-import-dialog" popovertargetaction="hide" class="icon-action" aria-label="Close">
+					<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+				</button>
+			</div>
+			<p class="px-6 py-6 text-center text-xs font-semibold text-muted">Loading chapters and volumes…</p>
+		</div>
+	</div>
+}
+
+// QueueManualImportDialogBody renders the Manual Import target form for a single TrackedDownload inside #queue-manual-import-dialog-body.
+templ QueueManualImportDialogBody(item view.QueueRowView) {
+	<div class="flex items-center justify-between gap-2 border-b-2 border-line px-6 py-4">
+		<h3 class="font-display text-lg font-black text-ink">Manual Import — { item.SeriesTitle }</h3>
+		<button type="button" popovertarget="queue-manual-import-dialog" popovertargetaction="hide" class="icon-action" aria-label="Close">
+			<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+		</button>
+	</div>
+	<form method="post" action={ templ.SafeURL("/activity/queue/" + item.ID + "/manual-import") }>
+		<div class="flex flex-col gap-4 px-6 py-5">
+			<p class="font-mono text-xs font-semibold break-all text-muted">{ item.ReleaseTitle }</p>
+			<div class="flex flex-col gap-1.5">
+				<label class="font-display text-xs font-extrabold text-ink uppercase">Target Chapter or Volume</label>
+				<select name="target" required class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
+					<option value="">— Select Target —</option>
+					if len(item.VolumeOptions) > 0 {
+						<optgroup label="Volume Packs">
+							for _, opt := range item.VolumeOptions {
+								<option value={ opt.ID }>{ opt.Label }</option>
+							}
+						</optgroup>
+					}
+					if len(item.ChapterOptions) > 0 {
+						<optgroup label="Chapters">
+							for _, opt := range item.ChapterOptions {
+								<option value={ opt.ID }>{ opt.Label }</option>
+							}
+						</optgroup>
+					}
+				</select>
+			</div>
+		</div>
+		<div class="flex items-center justify-end gap-2 border-t-2 border-line px-6 py-3.5">
+			<button type="button" popovertarget="queue-manual-import-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
+			<button type="submit" class="cap min-h-9 bg-leaf px-4 text-xs text-ink">Import Now</button>
+		</div>
+	</form>
+}
+
+templ queueColumnHeader(data view.QueuePageView, key, label string) {
+	switch key {
+		case "series":
+			@components.SortHeaderCell(queueSortHeader(data, label, "series", "asc", "px-3 py-2.5"))
+		case "release":
+			@components.SortHeaderCell(queueSortHeader(data, label, "release", "asc", "px-3 py-2.5"))
+		case "quality":
+			@components.SortHeaderCell(queueSortHeader(data, label, "quality", "asc", "px-3 py-2.5 whitespace-nowrap"))
+		case "protocol":
+			@components.SortHeaderCell(queueSortHeader(data, label, "protocol", "asc", "px-3 py-2.5 whitespace-nowrap"))
+		case "indexer":
+			@components.SortHeaderCell(queueSortHeader(data, label, "indexer", "asc", "px-3 py-2.5 whitespace-nowrap"))
+		case "client":
+			@components.SortHeaderCell(queueSortHeader(data, label, "client", "asc", "px-3 py-2.5 whitespace-nowrap"))
+		case "size":
+			@components.SortHeaderCell(queueSortHeader(data, label, "size", "desc", "px-3 py-2.5 whitespace-nowrap"))
+		case "progress":
+			@components.SortHeaderCell(queueSortHeader(data, label, "progress", "desc", "w-56 px-3 py-2.5"))
+	}
+}
+
+templ queueColumnCell(key string, item view.QueueRowView) {
+	switch key {
+		case "series":
+			<td class="px-3 py-2.5 whitespace-nowrap">
+				<a href={ templ.SafeURL("/series/" + item.SeriesID) } class="font-normal text-ink no-underline transition-colors hover:text-[var(--color-accent)] hover:underline">{ item.SeriesTitle }</a>
+			</td>
+		case "release":
+			<td class="max-w-md truncate px-3 py-2.5 font-normal text-ink-soft" title={ item.ReleaseTitle }>
+				{ item.ReleaseTitle }
+			</td>
+		case "quality":
+			<td class="px-3 py-2.5 whitespace-nowrap"><span class="chip">{ item.QualityLabel }</span></td>
+		case "protocol":
+			<td class="px-3 py-2.5 whitespace-nowrap"><span class="chip uppercase">{ item.Protocol }</span></td>
+		case "indexer":
+			<td class="px-3 py-2.5 whitespace-nowrap font-normal text-ink-soft">
+				if item.IndexerName != "" {
+					{ item.IndexerName }
+				} else {
+					—
+				}
+			</td>
+		case "client":
+			<td class="px-3 py-2.5 whitespace-nowrap font-normal text-ink-soft">{ item.ClientName }</td>
+		case "size":
+			<td class="px-3 py-2.5 whitespace-nowrap font-normal tabular-nums text-muted">{ item.SizeLabel }</td>
+		case "progress":
+			<td class="w-56 px-3 py-2.5">
+				if item.State == "downloading" || item.State == "importing" || item.State == "verifying" || item.ProgressPct > 0 {
+					<div class="progress-track progress-track--detailed relative h-6 overflow-hidden" title={ item.ProgressLabel }>
+						<div class="progress-fill h-full bg-leaf" style={ fmt.Sprintf("width:%d%%", item.ProgressPct) }></div>
+						<span class="pointer-events-none absolute inset-0 flex items-center justify-center px-2 font-mono text-xs font-extrabold text-ink tabular-nums">
+							{ item.ProgressLabel }
+						</span>
+					</div>
+				} else {
+					<span class="font-normal text-muted">{ queueStateLabel(item.State) }</span>
+				}
+			</td>
+	}
+}
+
+// QueuePollResponse swaps the live queue panel and updates toolbar/sidebar badges out-of-band.
+templ QueuePollResponse(data view.QueuePageView, queueCount int) {
+	@QueueContentFragment(data)
+	@QueueLiveBadge(data.HasActive, 0, true)
+	@QueueRemoveSelectedButton(0, true)
+	@components.NavBadgeQueueOOB(queueCount)
+}
+
+// QueueMutationSwapResponse updates #activity-queue-panel, resets toolbar selection state, and emits an OOB toast.
+templ QueueMutationSwapResponse(data view.QueuePageView, queueCount int, toastMsg string) {
+	@QueuePollResponse(data, queueCount)
+	if toastMsg != "" {
+		@components.ToastOOB(toastMsg)
+	}
+}
+
+// HistoryPage renders Activity -> History (/activity/history) with a flush sticky Servarr toolbar,
+// Table Options modal, Toonkit Filter dropdown, Details modal, and SVG pagination.
+templ HistoryPage(meta view.PageMeta, data view.HistoryPageView) {
+	@layouts.AppShell(meta) {
+		@HistoryShellFragment(data)
+		@HistoryDetailsDialog()
+	}
+}
+
+// HistoryShellFragment wraps the sticky toolbar, live-polling history table, and Table Options modal
+// so Filter dropdown changes update everything and close the menu in one HTMX swap.
+templ HistoryShellFragment(data view.HistoryPageView) {
+	<div id="activity-history-shell" class="flex w-full flex-1 flex-col">
+		<div class="surface sticky top-16 z-30 flex flex-wrap items-center gap-1 border-b-2 border-ink bg-paper-soft px-4 py-1 md:px-6" role="toolbar" aria-label="History">
+			<div class="flex items-center gap-1">
+				<button
+					type="button"
+					hx-get={ historyPageURL(data, data.Page) }
+					hx-target="#activity-history-panel"
+					hx-swap="outerHTML"
+					class="toolbar-action"
+					title="Refresh History"
+				>
+					<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#refresh"></use></svg>
+					<span>Refresh</span>
+				</button>
+			</div>
+			<div class="ml-auto flex items-center gap-1">
+				<button
+					type="button"
+					popovertarget={ data.TablePrefs.DialogID }
+					class="toolbar-action"
+					title="Configure History columns and page size"
+				>
+					<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#grid"></use></svg>
+					<span>Options</span>
+				</button>
+				@historyFilterDropdown(data)
+			</div>
+		</div>
+		<section class="flex w-full flex-1 flex-col gap-4 p-4 md:p-6">
+			@HistoryContentFragment(data)
+			@components.TableOptionsDialog(data.TablePrefs)
+		</section>
+	</div>
+}
+
+templ historyFilterDropdown(data view.HistoryPageView) {
+	<details name="history-toolbar-menu" class={ "toolbar-dropdown", templ.KV("toolbar-dropdown--active", data.ActiveFilter != "") }>
+		<summary class="toolbar-action" aria-label="Filter history events">
+			<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#filter"></use></svg>
+			<span class="inline-flex items-center gap-0.5">
+				<span>Filter</span>
+				<span class="toolbar-dropdown-caret text-[9px] text-muted" aria-hidden="true">▾</span>
+			</span>
+		</summary>
+		<div class="toolbar-dropdown-panel" role="menu" aria-label="Filter history events">
+			<p class="toolbar-menu-heading">Event Type</p>
+			@historyDropdownLink("All", historyFilterURL(data, ""), data.ActiveFilter == "")
+			@historyDropdownLink("Grabbed", historyFilterURL(data, "grabbed"), data.ActiveFilter == "grabbed")
+			@historyDropdownLink("Imported", historyFilterURL(data, "imported"), data.ActiveFilter == "imported")
+			@historyDropdownLink("Upgraded", historyFilterURL(data, "upgraded"), data.ActiveFilter == "upgraded")
+			@historyDropdownLink("Failed", historyFilterURL(data, "failed"), data.ActiveFilter == "failed")
+			@historyDropdownLink("Deleted", historyFilterURL(data, "deleted"), data.ActiveFilter == "deleted")
+		</div>
+	</details>
+}
+
+templ historyDropdownLink(label, href string, active bool) {
+	<a
+		href={ templ.SafeURL(href) }
+		hx-get={ href }
+		hx-target="#activity-history-shell"
+		hx-swap="outerHTML"
+		hx-push-url="true"
+		role="menuitem"
+		class={ "toolbar-menu-item", templ.KV("toolbar-menu-item--active", active) }
+	>
+		<span>{ label }</span>
+		if active {
+			<svg class="size-3.5 shrink-0" width="14" height="14" aria-hidden="true"><use href="/static/icons.svg#check"></use></svg>
+		}
+	</a>
+}
+
+// HistoryContentFragment renders the dense Servarr History table and SVG pagination footer (5s active / 10s idle).
+templ HistoryContentFragment(data view.HistoryPageView) {
+	<section
+		id="activity-history-panel"
+		hx-get={ historyPageURL(data, data.Page) }
+		if data.HasActiveDownloads {
+			hx-trigger="every 5s"
+		} else {
+			hx-trigger="every 10s"
+		}
+		hx-swap="outerHTML"
+		class="surface rounded-[22px] border-2 border-ink bg-paper-soft shadow-key-sm"
+		aria-label="History events"
+	>
+		if data.TotalCount == 0 {
+			<div class="p-10 text-center">
+				<p class="font-display text-lg font-black text-ink">No history events recorded</p>
+				<p class="mt-1 text-xs font-semibold text-muted">
+					Grabbed, imported, upgraded, failed, and deleted releases will appear here automatically.
+				</p>
+			</div>
+		} else {
+			<div class="overflow-x-auto rounded-t-[20px]">
+				<table class="w-full border-collapse text-left text-sm">
 					<thead>
 						<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
-							@components.SortHeaderCell(queueSortHeader(data, "Series & Release", "series", "asc", "px-3.5 py-2.5"))
-							@components.SortHeaderCell(queueSortHeader(data, "Client / Protocol", "client", "asc", "px-3 py-2.5"))
-							@components.SortHeaderCell(queueSortHeader(data, "Quality", "quality", "asc", "px-3 py-2.5"))
-							@components.SortHeaderCell(queueSortHeader(data, "Progress", "progress", "desc", "w-48 px-3 py-2.5"))
-							@components.SortHeaderCell(queueSortHeader(data, "State", "state", "asc", "px-3 py-2.5"))
-							<th class="px-3.5 py-2.5 text-right">Actions</th>
+							<th class="w-10 px-3 py-2.5 text-center" aria-label="Event Type"></th>
+							for _, col := range data.TablePrefs.Columns {
+								if col.Visible {
+									@historyColumnHeader(data, col.Key, col.Label)
+								}
+							}
+							<th class="w-12 px-3 py-2 text-right">
+								<button
+									type="button"
+									popovertarget={ data.TablePrefs.DialogID }
+									class="icon-action"
+									title="Table Options"
+									aria-label="Configure History table columns"
+								>
+									<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
+								</button>
+							</th>
 						</tr>
 					</thead>
-					<tbody class="divide-y divide-line">
-						for _, item := range data.Items {
-							<tr>
-								<td class="max-w-md px-3.5 py-2.5">
-									<a href={ templ.SafeURL("/series/" + item.SeriesID) } class="font-display font-black text-ink hover:underline">{ item.SeriesTitle }</a>
-									<p class="mt-0.5 font-mono text-[11px] font-semibold break-all text-ink-soft">{ item.ReleaseTitle }</p>
-									if item.StatusMessage != "" {
-										<p class="mt-0.5 text-[11px] font-semibold text-muted">{ item.StatusMessage }</p>
+					<tbody class="divide-y divide-line bg-paper">
+						for _, ev := range data.Items {
+							<tr class="hover:bg-paper-soft/60">
+								<td class="w-10 px-3 py-2.5 text-center">
+									@historyEventIcon(ev)
+								</td>
+								for _, col := range data.TablePrefs.Columns {
+									if col.Visible {
+										@historyColumnCell(col.Key, ev)
 									}
-								</td>
-								<td class="px-3 py-2.5 whitespace-nowrap">
-									<span class="chip uppercase">{ item.Protocol }</span>
-									<p class="mt-0.5 text-[10px] font-bold text-muted">{ item.ClientName }</p>
-								</td>
-								<td class="px-3 py-2.5 whitespace-nowrap"><span class="chip">{ item.QualityLabel }</span></td>
-								<td class="px-3 py-2.5">
-									<div class="h-2.5 w-full overflow-hidden rounded-full border border-ink bg-paper-deep">
-										<div class="h-full bg-leaf" style={ fmt.Sprintf("width:%d%%", item.ProgressPct) }></div>
-									</div>
-									<p class="mt-1 font-mono text-[10px] font-bold tabular-nums text-ink-soft">{ item.ProgressLabel } · { item.SizeLabel }</p>
-								</td>
-								<td class="px-3 py-2.5 whitespace-nowrap">
-									<span class={ queueStateClass(item.State) }>{ queueStateLabel(item.State) }</span>
-								</td>
-								<td class="px-3.5 py-2 text-right whitespace-nowrap">
-									<div class="inline-flex flex-wrap items-center justify-end gap-1.5">
-										if item.State == "import_pending" || item.State == "failed" {
-											<button type="button" popovertarget={ "manual-import-" + item.ID } class="cap min-h-7 bg-butter px-2.5 text-[11px] text-ink">
-												Manual Import
-											</button>
-										}
-										<form method="post" action={ templ.SafeURL("/activity/queue/" + item.ID + "/cancel") } class="inline-block">
-											<button type="submit" class="cap min-h-7 bg-paper-soft px-2.5 text-[11px] text-ink">Cancel</button>
-										</form>
-										<form method="post" action={ templ.SafeURL("/activity/queue/" + item.ID + "/blocklist") } class="inline-block">
-											<button type="submit" class="cap min-h-7 bg-candy-soft px-2.5 text-[11px] text-danger" title="Remove and blocklist release">Blocklist</button>
-										</form>
-									</div>
+								}
+								<td class="w-12 px-3 py-1.5 text-right whitespace-nowrap">
+									<button
+										type="button"
+										popovertarget="history-details-dialog"
+										hx-get={ "/activity/history/" + ev.ID }
+										hx-target="#history-details-body"
+										hx-swap="innerHTML"
+										class="icon-action"
+										title="View event details"
+										aria-label={ "View details for " + ev.TargetLabel }
+									>
+										<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#info"></use></svg>
+									</button>
 								</td>
 							</tr>
 						}
 					</tbody>
 				</table>
 			</div>
-			for _, item := range data.Items {
-				if item.State == "import_pending" || item.State == "failed" {
-					<div id={ "manual-import-" + item.ID } popover="auto" class="site-dialog surface w-full max-w-md rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg" role="dialog" aria-label="Manual Import">
-						<h3 class="border-b-2 border-line pb-3 font-display text-lg font-black text-ink">Manual Import — { item.SeriesTitle }</h3>
-						<p class="mt-2 font-mono text-xs font-semibold break-all text-muted">{ item.ReleaseTitle }</p>
-						<form method="post" action={ templ.SafeURL("/activity/queue/" + item.ID + "/manual-import") } class="mt-4 flex flex-col gap-4">
-							<div class="flex flex-col gap-1.5">
-								<label class="font-display text-xs font-extrabold text-ink uppercase">Target Chapter or Volume</label>
-								<select name="target" required class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
-									<option value="">— Select Target —</option>
-									if len(item.VolumeOptions) > 0 {
-										<optgroup label="Volume Packs">
-											for _, opt := range item.VolumeOptions {
-												<option value={ opt.ID }>{ opt.Label }</option>
-											}
-										</optgroup>
-									}
-									if len(item.ChapterOptions) > 0 {
-										<optgroup label="Chapters">
-											for _, opt := range item.ChapterOptions {
-												<option value={ opt.ID }>{ opt.Label }</option>
-											}
-										</optgroup>
-									}
-								</select>
-							</div>
-							<div class="flex items-center justify-end gap-2 border-t-2 border-line pt-4">
-								<button type="button" popovertarget={ "manual-import-" + item.ID } popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
-								<button type="submit" class="cap min-h-9 bg-leaf px-4 text-xs text-ink">Import Now</button>
-							</div>
-						</form>
-					</div>
-				}
-			}
+			<div class="flex flex-wrap items-center justify-between gap-2 border-t-2 border-line px-4 py-2.5 text-xs font-bold text-muted">
+				<span class="hidden sm:inline"></span>
+				<div class="inline-flex items-center gap-1.5 font-mono text-sm font-black text-ink tabular-nums">
+					if data.Page > 1 {
+						<a href={ templ.SafeURL(historyPageURL(data, 1)) } hx-get={ historyPageURL(data, 1) } hx-target="#activity-history-panel" hx-swap="outerHTML" hx-push-url="true" class="icon-action" title="First page" aria-label="First page">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevrons-left"></use></svg>
+						</a>
+						<a href={ templ.SafeURL(historyPageURL(data, data.Page-1)) } hx-get={ historyPageURL(data, data.Page-1) } hx-target="#activity-history-panel" hx-swap="outerHTML" hx-push-url="true" class="icon-action" title="Previous page" aria-label="Previous page">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevron-left"></use></svg>
+						</a>
+					} else {
+						<span class="icon-action opacity-35" aria-hidden="true">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevrons-left"></use></svg>
+						</span>
+						<span class="icon-action opacity-35" aria-hidden="true">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevron-left"></use></svg>
+						</span>
+					}
+					<span class="px-1">{ fmt.Sprintf("%d / %d", data.Page, data.TotalPages) }</span>
+					if data.Page < data.TotalPages {
+						<a href={ templ.SafeURL(historyPageURL(data, data.Page+1)) } hx-get={ historyPageURL(data, data.Page+1) } hx-target="#activity-history-panel" hx-swap="outerHTML" hx-push-url="true" class="icon-action" title="Next page" aria-label="Next page">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevron-right"></use></svg>
+						</a>
+						<a href={ templ.SafeURL(historyPageURL(data, data.TotalPages)) } hx-get={ historyPageURL(data, data.TotalPages) } hx-target="#activity-history-panel" hx-swap="outerHTML" hx-push-url="true" class="icon-action" title="Last page" aria-label="Last page">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevrons-right"></use></svg>
+						</a>
+					} else {
+						<span class="icon-action opacity-35" aria-hidden="true">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevron-right"></use></svg>
+						</span>
+						<span class="icon-action opacity-35" aria-hidden="true">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevrons-right"></use></svg>
+						</span>
+					}
+				</div>
+				<span class="tabular-nums">Total records: { fmt.Sprintf("%d", data.TotalCount) }</span>
+			</div>
 		}
+	</section>
+}
+
+templ historyEventIcon(ev view.HistoryRowView) {
+	<span class={ historyEventIconClass(ev.EventType) } title={ historyEventTooltip(ev) } aria-label={ historyEventLabel(ev.EventType) }>
+		<svg class="size-4" width="16" height="16" aria-hidden="true"><use href={ "/static/icons.svg#" + historyEventIconID(ev.EventType) }></use></svg>
+	</span>
+}
+
+templ historyColumnHeader(data view.HistoryPageView, key, label string) {
+	switch key {
+		case "series":
+			@components.SortHeaderCell(historySortHeader(data, label, "series", "asc", "px-3 py-2.5"))
+		case "chapter":
+			@components.SortHeaderCell(historySortHeader(data, label, "chapter", "asc", "px-3 py-2.5"))
+		case "release":
+			@components.SortHeaderCell(historySortHeader(data, label, "release", "asc", "px-3 py-2.5"))
+		case "quality":
+			@components.SortHeaderCell(historySortHeader(data, label, "quality", "asc", "px-3 py-2.5 whitespace-nowrap"))
+		case "language":
+			@components.SortHeaderCell(historySortHeader(data, label, "language", "asc", "px-3 py-2.5 whitespace-nowrap"))
+		case "date":
+			@components.SortHeaderCell(historySortHeader(data, label, "date", "desc", "px-3 py-2.5 whitespace-nowrap"))
+		case "indexer":
+			@components.SortHeaderCell(historySortHeader(data, label, "indexer", "asc", "px-3 py-2.5 whitespace-nowrap"))
+		default:
+			<th class="px-3 py-2.5 whitespace-nowrap">{ label }</th>
+	}
+}
+
+templ historyColumnCell(key string, ev view.HistoryRowView) {
+	switch key {
+		case "series":
+			<td class="px-3 py-2.5 whitespace-nowrap">
+				<a href={ templ.SafeURL("/series/" + ev.SeriesID) } class="font-normal text-ink no-underline transition-colors hover:text-[var(--color-accent)] hover:underline">{ ev.SeriesTitle }</a>
+			</td>
+		case "chapter":
+			<td class="max-w-md truncate px-3 py-2.5 font-normal text-ink-soft" title={ ev.ReleaseTitle }>
+				{ ev.TargetLabel }
+			</td>
+		case "release":
+			<td class="max-w-lg truncate px-3 py-2.5 font-normal text-ink-soft" title={ ev.ReleaseTitle }>
+				{ ev.ReleaseTitle }
+			</td>
+		case "quality":
+			<td class="px-3 py-2.5 whitespace-nowrap">
+				if ev.QualityLabel != "" {
+					<span class="chip">{ ev.QualityLabel }</span>
+				} else {
+					<span class="text-muted">—</span>
+				}
+			</td>
+		case "language":
+			<td class="px-3 py-2.5 whitespace-nowrap font-normal text-ink-soft">
+				{ ev.Language }
+			</td>
+		case "date":
+			<td class="px-3 py-2.5 whitespace-nowrap font-normal text-muted">
+				@components.RelativeTime(ev.OccurredAt)
+			</td>
+		case "indexer":
+			<td class="px-3 py-2.5 whitespace-nowrap font-normal text-ink-soft">
+				if ev.SourceName != "" {
+					{ ev.SourceName }
+				} else {
+					<span class="text-muted">—</span>
+				}
+			</td>
+		case "group":
+			<td class="px-3 py-2.5 whitespace-nowrap font-normal text-ink-soft">
+				if ev.ReleaseGroup != "" {
+					{ ev.ReleaseGroup }
+				} else {
+					<span class="text-muted">—</span>
+				}
+			</td>
+		case "protocol":
+			<td class="px-3 py-2.5 whitespace-nowrap font-normal text-ink-soft uppercase">
+				if ev.Protocol != "" {
+					{ ev.Protocol }
+				} else {
+					<span class="text-muted">—</span>
+				}
+			</td>
+		case "verified":
+			<td class="px-3 py-2.5 whitespace-nowrap font-normal text-ink-soft">
+				if ev.VerifiedLabel != "" {
+					{ ev.VerifiedLabel }
+				} else {
+					<span class="text-muted">—</span>
+				}
+			</td>
+	}
+}
+
+// HistoryDetailsDialog hosts the HTMX-loaded Servarr-style History Event Details popover modal.
+templ HistoryDetailsDialog() {
+	<div
+		id="history-details-dialog"
+		popover="auto"
+		class="site-dialog surface w-full max-w-2xl rounded-2xl border-2 border-ink bg-paper-soft p-0 shadow-key-lg"
+		role="dialog"
+		aria-label="History event details"
+	>
+		<div id="history-details-body">
+			<div class="flex items-center justify-between gap-2 border-b-2 border-line px-6 py-4">
+				<h2 class="font-display text-lg font-black text-ink">Event Details</h2>
+				<button type="button" popovertarget="history-details-dialog" popovertargetaction="hide" class="icon-action" aria-label="Close">
+					<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+				</button>
+			</div>
+			<p class="px-6 py-8 text-center text-xs font-semibold text-muted">Select an info icon to inspect event details.</p>
+		</div>
 	</div>
 }
 
-// QueuePollResponse swaps the live queue panel and updates the sidebar #nav-badge-queue badge out-of-band.
-templ QueuePollResponse(data view.QueuePageView, queueCount int) {
-	@QueueContentFragment(data)
-	@components.NavBadgeQueueOOB(queueCount)
+// HistoryDetailsFragment renders the Servarr-style header, right-aligned detail rows, and footer for one HistoryEvent.
+templ HistoryDetailsFragment(ev view.HistoryRowView) {
+	<div class="flex items-center justify-between gap-2 border-b-2 border-line px-6 py-4">
+		<h2 class="inline-flex items-center gap-2 font-display text-lg font-black text-ink">
+			@historyEventIcon(ev)
+			<span>{ historyEventTitle(ev.EventType) }</span>
+		</h2>
+		<button type="button" popovertarget="history-details-dialog" popovertargetaction="hide" class="icon-action" aria-label="Close">
+			<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+		</button>
+	</div>
+	<dl class="grid grid-cols-1 gap-x-5 gap-y-2.5 px-6 py-5 text-sm sm:grid-cols-[10rem_1fr]">
+		<dt class="font-semibold text-muted sm:text-right">Name</dt>
+		<dd class="break-all font-normal text-ink">{ ev.ReleaseTitle }</dd>
+		<dt class="font-semibold text-muted sm:text-right">Series</dt>
+		<dd class="font-normal">
+			<a href={ templ.SafeURL("/series/" + ev.SeriesID) } class="text-ink no-underline transition-colors hover:text-[var(--color-accent)] hover:underline">{ ev.SeriesTitle }</a>
+		</dd>
+		if ev.TargetLabel != "" && ev.TargetLabel != ev.ReleaseTitle {
+			<dt class="font-semibold text-muted sm:text-right">Chapter / Vol</dt>
+			<dd class="font-normal text-ink-soft">{ ev.TargetLabel }</dd>
+		}
+		if ev.SourceName != "" {
+			<dt class="font-semibold text-muted sm:text-right">Indexer</dt>
+			<dd class="font-normal text-ink-soft">{ ev.SourceName }</dd>
+		}
+		if ev.Protocol != "" {
+			<dt class="font-semibold text-muted sm:text-right">Protocol</dt>
+			<dd class="font-normal text-ink-soft uppercase">{ ev.Protocol }</dd>
+		}
+		if ev.QualityLabel != "" {
+			<dt class="font-semibold text-muted sm:text-right">Quality</dt>
+			<dd><span class="chip">{ ev.QualityLabel }</span></dd>
+		}
+		if ev.Language != "" {
+			<dt class="font-semibold text-muted sm:text-right">Language</dt>
+			<dd class="font-normal text-ink-soft">{ ev.Language }</dd>
+		}
+		if ev.ReleaseGroup != "" {
+			<dt class="font-semibold text-muted sm:text-right">Release Group</dt>
+			<dd class="font-normal text-ink-soft">{ ev.ReleaseGroup }</dd>
+		}
+		if ev.VerifiedLabel != "" {
+			<dt class="font-semibold text-muted sm:text-right">Verification</dt>
+			<dd class="font-normal text-ink-soft">{ ev.VerifiedLabel }</dd>
+		}
+		if ev.RelativePath != "" {
+			<dt class="font-semibold text-muted sm:text-right">Library File</dt>
+			<dd class="break-all font-normal text-ink-soft">{ ev.RelativePath }</dd>
+		}
+		if ev.Message != "" {
+			<dt class="font-semibold text-muted sm:text-right">Message</dt>
+			<dd class="font-normal text-ink-soft">{ ev.Message }</dd>
+		}
+		<dt class="font-semibold text-muted sm:text-right">Date</dt>
+		<dd class="font-normal text-ink-soft">{ ev.OccurredAt.Exact } ({ ev.OccurredAt.Relative })</dd>
+	</dl>
+	<div class="flex items-center justify-between gap-2 border-t-2 border-line px-6 py-3.5">
+		<div>
+			if ev.EventType == "grabbed" {
+				<form method="post" action={ templ.SafeURL("/activity/history/" + ev.ID + "/failed") }>
+					<button
+						type="submit"
+						popovertarget="history-details-dialog"
+						popovertargetaction="hide"
+						hx-post={ "/activity/history/" + ev.ID + "/failed" }
+						hx-target="#activity-history-panel"
+						hx-swap="outerHTML"
+						class="cap min-h-9 border-danger bg-danger px-4 text-xs text-white"
+					>
+						Mark as Failed
+					</button>
+				</form>
+			}
+		</div>
+		<button type="button" popovertarget="history-details-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">
+			Close
+		</button>
+	</div>
 }
 
-// HistoryPage renders Activity -> History (/activity/history) with event-type filters.
-templ HistoryPage(meta view.PageMeta, data view.HistoryPageView) {
-	@layouts.AppShell(meta) {
-		<section class="flex w-full flex-col gap-6 p-4 md:p-6">
-			<div class="surface rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
-				<p class="eyebrow text-ink">Activity</p>
-				<h1 class="mt-1 font-display text-3xl font-black text-ink">History</h1>
-				<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
-					Audit trail of grabbed, imported, upgraded, failed, and deleted chapters and volumes.
-				</p>
-			</div>
-			<div class="flex flex-wrap items-center gap-1.5">
-				@historyFilterChip("", "All", data.ActiveFilter)
-				@historyFilterChip("grabbed", "Grabbed", data.ActiveFilter)
-				@historyFilterChip("imported", "Imported", data.ActiveFilter)
-				@historyFilterChip("upgraded", "Upgraded", data.ActiveFilter)
-				@historyFilterChip("failed", "Failed", data.ActiveFilter)
-				@historyFilterChip("deleted", "Deleted", data.ActiveFilter)
-			</div>
-			<section class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
-				if len(data.Items) == 0 {
-					<p class="py-6 text-center text-xs font-semibold text-muted">No history events recorded yet.</p>
-				} else {
-					<div class="overflow-x-auto rounded-xl border-2 border-ink bg-paper">
-						<table class="w-full border-collapse text-left text-xs">
-							<thead>
-								<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
-									@components.SortHeaderCell(historySortHeader(data, "Event", "event", "asc", "px-3.5 py-2.5"))
-									@components.SortHeaderCell(historySortHeader(data, "Series", "series", "asc", "px-3 py-2.5"))
-									@components.SortHeaderCell(historySortHeader(data, "Release", "release", "asc", "px-3 py-2.5"))
-									@components.SortHeaderCell(historySortHeader(data, "Quality", "quality", "asc", "px-3 py-2.5"))
-									@components.SortHeaderCell(historySortHeader(data, "Language", "language", "asc", "px-3 py-2.5"))
-									@components.SortHeaderCell(historySortHeader(data, "Date", "date", "desc", "px-3.5 py-2.5 whitespace-nowrap"))
-								</tr>
-							</thead>
-							<tbody class="divide-y divide-line">
-								for _, ev := range data.Items {
-									<tr>
-										<td class="px-3.5 py-2.5 whitespace-nowrap">
-											<div class="inline-flex flex-wrap items-center gap-1">
-												<span class={ historyEventClass(ev.EventType) }>{ ev.EventType }</span>
-												if ev.VerifiedLabel != "" {
-													<span class="rounded-full border border-ink bg-lilac-soft px-2 py-0.5 font-display text-[10px] font-black text-ink" title="Archive image integrity verified">{ ev.VerifiedLabel }</span>
-												}
-											</div>
-										</td>
-										<td class="px-3 py-2.5 whitespace-nowrap">
-											<a href={ templ.SafeURL("/series/" + ev.SeriesID) } class="font-display font-black text-ink hover:underline">{ ev.SeriesTitle }</a>
-										</td>
-										<td class="max-w-md px-3 py-2.5 font-mono text-[11px] font-semibold break-all text-ink-soft">
-											{ ev.ReleaseTitle }
-											if ev.SourceName != "" {
-												<span class="block text-[10px] text-muted">{ ev.SourceName }</span>
-											}
-										</td>
-										<td class="px-3 py-2.5 whitespace-nowrap"><span class="chip">{ ev.QualityLabel }</span></td>
-										<td class="px-3 py-2.5 whitespace-nowrap font-bold text-ink-soft">{ ev.Language }</td>
-										<td class="px-3.5 py-2.5 text-xs font-semibold whitespace-nowrap text-muted">
-											@components.RelativeTime(ev.OccurredAt)
-										</td>
-									</tr>
-								}
-							</tbody>
-						</table>
-					</div>
-				}
-			</section>
-		</section>
+// HistoryMutationResponse refreshes #activity-history-panel and emits an OOB toast after marking a release failed.
+templ HistoryMutationResponse(data view.HistoryPageView, toastMsg string) {
+	@HistoryContentFragment(data)
+	if toastMsg != "" {
+		@components.ToastOOB(toastMsg)
 	}
 }
 
-templ historyFilterChip(val, label, active string) {
-	if val == "" {
-		<a href="/activity/history" class={ seriesTabClass(active == "") }>{ label }</a>
-	} else {
-		<a href={ templ.SafeURL("/activity/history?event=" + val) } class={ seriesTabClass(active == val) }>{ label }</a>
-	}
-}
-
-// BlocklistPage renders Activity -> Blocklist (/activity/blocklist).
+// BlocklistPage renders Activity -> Blocklist (/activity/blocklist) with a flush sticky Servarr toolbar,
+// bulk removal, Clear confirmation modal, Table Options modal, Details modal, and SVG pagination.
 templ BlocklistPage(meta view.PageMeta, data view.BlocklistPageView) {
 	@layouts.AppShell(meta) {
-		<section class="flex w-full flex-col gap-6 p-4 md:p-6">
-			<div class="surface rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
-				<p class="eyebrow text-ink">Activity</p>
-				<h1 class="mt-1 font-display text-3xl font-black text-ink">Blocklist</h1>
-				<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
-					Releases excluded from automatic grabbing. Remove an entry to allow re-grabbing.
-				</p>
+		<div class="surface sticky top-16 z-30 flex flex-wrap items-center gap-1 border-b-2 border-ink bg-paper-soft px-4 py-1 md:px-6" role="toolbar" aria-label="Blocklist">
+			<div class="flex items-center gap-1">
+				@BlocklistRemoveSelectedButton(0, false)
+				@BlocklistClearButton(data.TotalCount, false)
 			</div>
-			<section class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
-				if len(data.Items) == 0 {
-					<p class="py-6 text-center text-xs font-semibold text-muted">Blocklist is empty.</p>
-				} else {
-					<div class="overflow-x-auto rounded-xl border-2 border-ink bg-paper">
-						<table class="w-full border-collapse text-left text-xs">
-							<thead>
-								<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
-									@components.SortHeaderCell(blocklistSortHeader(data, "Series", "series", "asc", "px-3.5 py-2.5"))
-									@components.SortHeaderCell(blocklistSortHeader(data, "Release Title", "release", "asc", "px-3 py-2.5"))
-									@components.SortHeaderCell(blocklistSortHeader(data, "Protocol / Indexer", "protocol", "asc", "px-3 py-2.5"))
-									@components.SortHeaderCell(blocklistSortHeader(data, "Reason", "reason", "asc", "px-3 py-2.5"))
-									@components.SortHeaderCell(blocklistSortHeader(data, "Blocked", "blocked", "desc", "px-3 py-2.5 whitespace-nowrap"))
-									<th class="px-3.5 py-2.5 text-right">Action</th>
-								</tr>
-							</thead>
-							<tbody class="divide-y divide-line">
-								for _, b := range data.Items {
-									<tr>
-										<td class="px-3.5 py-2.5 whitespace-nowrap">
-											<a href={ templ.SafeURL("/series/" + b.SeriesID) } class="font-display font-black text-ink hover:underline">{ b.SeriesTitle }</a>
-										</td>
-										<td class="max-w-md px-3 py-2.5 font-mono text-[11px] font-semibold break-all text-ink">{ b.ReleaseTitle }</td>
-										<td class="px-3 py-2.5 whitespace-nowrap">
-											<span class="chip uppercase">{ b.Protocol }</span>
-											if b.IndexerName != "" {
-												<span class="ml-1 text-muted">{ b.IndexerName }</span>
-											}
-										</td>
-										<td class="px-3 py-2.5 font-semibold text-ink-soft">{ b.Reason }</td>
-										<td class="px-3 py-2.5 text-xs font-semibold whitespace-nowrap text-muted">
-											@components.RelativeTime(b.BlockedAt)
-										</td>
-										<td class="px-3.5 py-2 text-right whitespace-nowrap">
-											<form method="post" action={ templ.SafeURL("/activity/blocklist/" + b.ID + "/delete") } class="inline-block">
-												<button type="submit" class="cap min-h-7 bg-paper-soft px-2.5 text-[11px] text-ink hover:bg-candy-soft">Remove</button>
-											</form>
-										</td>
-									</tr>
-								}
-							</tbody>
-						</table>
-					</div>
-				}
-			</section>
+			<div class="ml-auto flex items-center gap-1">
+				<button
+					type="button"
+					popovertarget={ data.TablePrefs.DialogID }
+					class="toolbar-action"
+					title="Configure Blocklist columns and page size"
+				>
+					<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#grid"></use></svg>
+					<span>Options</span>
+				</button>
+			</div>
+		</div>
+		<section class="flex w-full flex-1 flex-col gap-4 p-4 md:p-6">
+			@BlocklistContentFragment(data)
+			@components.TableOptionsDialog(data.TablePrefs)
+			@BlocklistDetailsDialog()
+			@BlocklistClearDialog()
 		</section>
 	}
 }
 
-func queueStateClass(state string) string {
+// BlocklistRemoveSelectedButton renders the toolbar Remove Selected action (enabled when >=1 row checked).
+templ BlocklistRemoveSelectedButton(selectedCount int, oob bool) {
+	<button
+		id="blocklist-remove-selected-btn"
+		type="submit"
+		form="blocklist-bulk-form"
+		hx-post="/activity/blocklist/remove-bulk"
+		hx-include="#blocklist-bulk-form"
+		hx-target="#activity-blocklist-panel"
+		hx-swap="outerHTML"
+		if oob {
+			hx-swap-oob="outerHTML"
+		}
+		disabled?={ selectedCount == 0 }
+		class="toolbar-action toolbar-action--danger"
+		title="Remove selected releases from blocklist"
+	>
+		<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+		if selectedCount > 0 {
+			<span>Remove ({ fmt.Sprintf("%d", selectedCount) })</span>
+		} else {
+			<span>Remove Selected</span>
+		}
+	</button>
+}
+
+// BlocklistClearButton renders the toolbar Clear action (opens confirmation modal; disabled when empty).
+templ BlocklistClearButton(totalCount int, oob bool) {
+	<button
+		id="blocklist-clear-btn"
+		type="button"
+		popovertarget="blocklist-clear-dialog"
+		if oob {
+			hx-swap-oob="outerHTML"
+		}
+		disabled?={ totalCount == 0 }
+		class="toolbar-action toolbar-action--danger"
+		title="Clear all blocklisted releases"
+	>
+		<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#trash"></use></svg>
+		<span>Clear</span>
+	</button>
+}
+
+// BlocklistContentFragment renders the dense Servarr blocklist table and SVG pagination footer.
+templ BlocklistContentFragment(data view.BlocklistPageView) {
+	<section id="activity-blocklist-panel" class="surface rounded-[22px] border-2 border-ink bg-paper-soft shadow-key-sm" aria-label="Blocklist">
+		if data.TotalCount == 0 {
+			<div class="p-10 text-center">
+				<p class="font-display text-lg font-black text-ink">Blocklist is empty</p>
+				<p class="mt-1 text-xs font-semibold text-muted">
+					Releases marked as failed or removed with blocklist will appear here so they are not automatically grabbed again.
+				</p>
+			</div>
+		} else {
+			<form id="blocklist-bulk-form" method="post" action="/activity/blocklist/remove-bulk">
+				<div class="overflow-x-auto rounded-t-[20px]">
+					<table class="w-full border-collapse text-left text-sm">
+						<thead>
+							<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
+								<th class="w-10 px-3 py-2.5 text-center" aria-label="Select"></th>
+								for _, col := range data.TablePrefs.Columns {
+									if col.Visible {
+										@blocklistColumnHeader(data, col.Key, col.Label)
+									}
+								}
+								<th class="w-20 px-3 py-2 text-right">
+									<button
+										type="button"
+										popovertarget={ data.TablePrefs.DialogID }
+										class="icon-action"
+										title="Table Options"
+										aria-label="Configure Blocklist table columns"
+									>
+										<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
+									</button>
+								</th>
+							</tr>
+						</thead>
+						<tbody class="divide-y divide-line bg-paper">
+							for _, b := range data.Items {
+								<tr class="hover:bg-paper-soft/60">
+									<td class="w-10 px-3 py-2.5 text-center">
+										<input
+											type="checkbox"
+											name="blocklist_ids"
+											value={ b.ID }
+											hx-post="/activity/blocklist/selection"
+											hx-include="#blocklist-bulk-form"
+											hx-swap="none"
+											aria-label={ "Select " + b.ReleaseTitle }
+										/>
+									</td>
+									for _, col := range data.TablePrefs.Columns {
+										if col.Visible {
+											@blocklistColumnCell(col.Key, b)
+										}
+									}
+									<td class="w-20 px-3 py-1.5 text-right whitespace-nowrap">
+										<div class="inline-flex items-center justify-end gap-0.5">
+											<button
+												type="button"
+												popovertarget="blocklist-details-dialog"
+												hx-get={ "/activity/blocklist/" + b.ID }
+												hx-target="#blocklist-details-body"
+												hx-swap="innerHTML"
+												class="icon-action"
+												title="View details"
+												aria-label={ "View details for " + b.ReleaseTitle }
+											>
+												<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#info"></use></svg>
+											</button>
+											<button
+												type="button"
+												hx-post={ "/activity/blocklist/" + b.ID + "/delete" }
+												hx-target="#activity-blocklist-panel"
+												hx-swap="outerHTML"
+												class="icon-action icon-action--danger"
+												title={ "Remove " + b.ReleaseTitle }
+												aria-label={ "Remove " + b.ReleaseTitle }
+											>
+												<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+											</button>
+										</div>
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			</form>
+			<div class="flex flex-wrap items-center justify-between gap-2 border-t-2 border-line px-4 py-2.5 text-xs font-bold text-muted">
+				<span class="hidden sm:inline"></span>
+				<div class="inline-flex items-center gap-1.5 font-mono text-sm font-black text-ink tabular-nums">
+					if data.Page > 1 {
+						<a href={ templ.SafeURL(blocklistPageURL(data, 1)) } hx-get={ blocklistPageURL(data, 1) } hx-target="#activity-blocklist-panel" hx-swap="outerHTML" hx-push-url="true" class="icon-action" title="First page" aria-label="First page">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevrons-left"></use></svg>
+						</a>
+						<a href={ templ.SafeURL(blocklistPageURL(data, data.Page-1)) } hx-get={ blocklistPageURL(data, data.Page-1) } hx-target="#activity-blocklist-panel" hx-swap="outerHTML" hx-push-url="true" class="icon-action" title="Previous page" aria-label="Previous page">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevron-left"></use></svg>
+						</a>
+					} else {
+						<span class="icon-action opacity-35" aria-hidden="true">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevrons-left"></use></svg>
+						</span>
+						<span class="icon-action opacity-35" aria-hidden="true">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevron-left"></use></svg>
+						</span>
+					}
+					<span class="px-1">{ fmt.Sprintf("%d / %d", data.Page, data.TotalPages) }</span>
+					if data.Page < data.TotalPages {
+						<a href={ templ.SafeURL(blocklistPageURL(data, data.Page+1)) } hx-get={ blocklistPageURL(data, data.Page+1) } hx-target="#activity-blocklist-panel" hx-swap="outerHTML" hx-push-url="true" class="icon-action" title="Next page" aria-label="Next page">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevron-right"></use></svg>
+						</a>
+						<a href={ templ.SafeURL(blocklistPageURL(data, data.TotalPages)) } hx-get={ blocklistPageURL(data, data.TotalPages) } hx-target="#activity-blocklist-panel" hx-swap="outerHTML" hx-push-url="true" class="icon-action" title="Last page" aria-label="Last page">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevrons-right"></use></svg>
+						</a>
+					} else {
+						<span class="icon-action opacity-35" aria-hidden="true">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevron-right"></use></svg>
+						</span>
+						<span class="icon-action opacity-35" aria-hidden="true">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevrons-right"></use></svg>
+						</span>
+					}
+				</div>
+				<span class="tabular-nums">Total records: { fmt.Sprintf("%d", data.TotalCount) }</span>
+			</div>
+		}
+	</section>
+}
+
+templ blocklistColumnHeader(data view.BlocklistPageView, key, label string) {
+	switch key {
+		case "series":
+			@components.SortHeaderCell(blocklistSortHeader(data, label, "series", "asc", "px-3 py-2.5"))
+		case "release":
+			@components.SortHeaderCell(blocklistSortHeader(data, label, "release", "asc", "px-3 py-2.5"))
+		case "protocol":
+			@components.SortHeaderCell(blocklistSortHeader(data, label, "protocol", "asc", "px-3 py-2.5 whitespace-nowrap"))
+		case "indexer":
+			@components.SortHeaderCell(blocklistSortHeader(data, label, "indexer", "asc", "px-3 py-2.5 whitespace-nowrap"))
+		case "reason":
+			@components.SortHeaderCell(blocklistSortHeader(data, label, "reason", "asc", "px-3 py-2.5"))
+		default:
+			@components.SortHeaderCell(blocklistSortHeader(data, label, "date", "desc", "px-3 py-2.5 whitespace-nowrap"))
+	}
+}
+
+templ blocklistColumnCell(key string, b view.BlocklistItemView) {
+	switch key {
+		case "series":
+			<td class="px-3 py-2.5 whitespace-nowrap">
+				<a href={ templ.SafeURL("/series/" + b.SeriesID) } class="font-normal text-ink no-underline transition-colors hover:text-[var(--color-accent)] hover:underline">{ b.SeriesTitle }</a>
+			</td>
+		case "release":
+			<td class="max-w-lg truncate px-3 py-2.5 font-normal text-ink-soft" title={ b.ReleaseTitle }>
+				{ b.ReleaseTitle }
+			</td>
+		case "protocol":
+			<td class="px-3 py-2.5 whitespace-nowrap">
+				<span class="chip uppercase">{ b.Protocol }</span>
+			</td>
+		case "indexer":
+			<td class="px-3 py-2.5 whitespace-nowrap font-normal text-ink-soft">
+				if b.IndexerName != "" {
+					{ b.IndexerName }
+				} else {
+					<span class="text-muted">—</span>
+				}
+			</td>
+		case "reason":
+			<td class="max-w-md truncate px-3 py-2.5 font-normal text-ink-soft" title={ b.Reason }>
+				if b.Reason != "" {
+					{ b.Reason }
+				} else {
+					<span class="text-muted">—</span>
+				}
+			</td>
+		default:
+			<td class="px-3 py-2.5 whitespace-nowrap font-normal text-muted">
+				@components.RelativeTime(b.BlockedAt)
+			</td>
+	}
+}
+
+// BlocklistDetailsDialog hosts the HTMX-loaded Servarr-style Blocklist Details popover modal.
+templ BlocklistDetailsDialog() {
+	<div
+		id="blocklist-details-dialog"
+		popover="auto"
+		class="site-dialog surface w-full max-w-2xl rounded-2xl border-2 border-ink bg-paper-soft p-0 shadow-key-lg"
+		role="dialog"
+		aria-label="Blocklist item details"
+	>
+		<div id="blocklist-details-body">
+			<div class="flex items-center justify-between gap-2 border-b-2 border-line px-6 py-4">
+				<h2 class="font-display text-lg font-black text-ink">Details</h2>
+				<button type="button" popovertarget="blocklist-details-dialog" popovertargetaction="hide" class="icon-action" aria-label="Close">
+					<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+				</button>
+			</div>
+			<p class="px-6 py-8 text-center text-xs font-semibold text-muted">Select an info icon to inspect blocklist details.</p>
+		</div>
+	</div>
+}
+
+// BlocklistDetailsFragment renders right-aligned metadata rows for one BlocklistItem inside #blocklist-details-body.
+templ BlocklistDetailsFragment(b view.BlocklistItemView) {
+	<div class="flex items-center justify-between gap-2 border-b-2 border-line px-6 py-4">
+		<h2 class="font-display text-lg font-black text-ink">Details</h2>
+		<button type="button" popovertarget="blocklist-details-dialog" popovertargetaction="hide" class="icon-action" aria-label="Close">
+			<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+		</button>
+	</div>
+	<dl class="grid grid-cols-1 gap-x-5 gap-y-2.5 px-6 py-5 text-sm sm:grid-cols-[9rem_1fr]">
+		<dt class="font-semibold text-muted sm:text-right">Name</dt>
+		<dd class="break-all font-normal text-ink">{ b.ReleaseTitle }</dd>
+		<dt class="font-semibold text-muted sm:text-right">Series</dt>
+		<dd class="font-normal">
+			<a href={ templ.SafeURL("/series/" + b.SeriesID) } class="text-ink no-underline transition-colors hover:text-[var(--color-accent)] hover:underline">{ b.SeriesTitle }</a>
+		</dd>
+		<dt class="font-semibold text-muted sm:text-right">Protocol</dt>
+		<dd class="font-normal text-ink-soft">{ b.Protocol }</dd>
+		if b.IndexerName != "" {
+			<dt class="font-semibold text-muted sm:text-right">Indexer</dt>
+			<dd class="font-normal text-ink-soft">{ b.IndexerName }</dd>
+		}
+		if b.Reason != "" {
+			<dt class="font-semibold text-muted sm:text-right">Message</dt>
+			<dd class="font-normal text-ink-soft">{ b.Reason }</dd>
+		}
+		<dt class="font-semibold text-muted sm:text-right">Date</dt>
+		<dd class="font-normal text-ink-soft">{ b.BlockedAt.Exact } ({ b.BlockedAt.Relative })</dd>
+	</dl>
+	<div class="flex items-center justify-end gap-2 border-t-2 border-line px-6 py-3.5">
+		<button type="button" popovertarget="blocklist-details-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">
+			Close
+		</button>
+	</div>
+}
+
+// BlocklistClearDialog confirms clearing every blocklisted release.
+templ BlocklistClearDialog() {
+	<div
+		id="blocklist-clear-dialog"
+		popover="auto"
+		class="site-dialog surface w-full max-w-md rounded-2xl border-2 border-ink bg-paper-soft p-0 shadow-key-lg"
+		role="dialog"
+		aria-label="Clear Blocklist"
+	>
+		<div class="flex items-center justify-between gap-2 border-b-2 border-line px-6 py-4">
+			<h2 class="font-display text-lg font-black text-ink">Clear Blocklist</h2>
+			<button type="button" popovertarget="blocklist-clear-dialog" popovertargetaction="hide" class="icon-action" aria-label="Close">
+				<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+			</button>
+		</div>
+		<p class="px-6 py-5 text-sm font-normal text-ink-soft">
+			Are you sure you want to clear all releases from the Blocklist? Previously failed releases may be grabbed again on future searches.
+		</p>
+		<div class="flex items-center justify-end gap-2 border-t-2 border-line px-6 py-3.5">
+			<button type="button" popovertarget="blocklist-clear-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">
+				Cancel
+			</button>
+			<form method="post" action="/activity/blocklist/clear">
+				<button
+					type="submit"
+					popovertarget="blocklist-clear-dialog"
+					popovertargetaction="hide"
+					hx-post="/activity/blocklist/clear"
+					hx-target="#activity-blocklist-panel"
+					hx-swap="outerHTML"
+					class="cap min-h-9 border-danger bg-danger px-4 text-xs text-white"
+				>
+					Clear Blocklist
+				</button>
+			</form>
+		</div>
+	</div>
+}
+
+// BlocklistSwapResponse swaps #activity-blocklist-panel in place via HTMX, resets toolbar buttons, and emits an OOB toast.
+templ BlocklistSwapResponse(data view.BlocklistPageView, toastMsg string) {
+	@BlocklistContentFragment(data)
+	@BlocklistRemoveSelectedButton(0, true)
+	@BlocklistClearButton(data.TotalCount, true)
+	if toastMsg != "" {
+		@components.ToastOOB(toastMsg)
+	}
+}
+
+func queueStatusIconID(state string) string {
+	switch state {
+	case "queued":
+		return "cloud"
+	case "downloading", "failed", "check_failed":
+		return "cloud-download"
+	case "verifying":
+		return "clock"
+	case "paused":
+		return "pause"
+	case "completed", "imported", "importing", "import_pending":
+		return "download"
+	default:
+		return "cloud"
+	}
+}
+
+func queueStatusIconClass(state string) string {
 	switch state {
 	case "downloading", "importing":
-		return "rounded-full border border-ink bg-powder-soft px-2.5 py-0.5 font-display text-[10px] font-black text-ink uppercase"
+		return "inline-flex items-center justify-center text-[#3b82f6]"
 	case "verifying":
-		return "rounded-full border border-ink bg-lilac-soft px-2.5 py-0.5 font-display text-[10px] font-black text-ink uppercase"
+		return "inline-flex items-center justify-center text-[var(--color-accent)]"
 	case "completed", "imported":
-		return "rounded-full border border-ink bg-leaf-soft px-2.5 py-0.5 font-display text-[10px] font-black text-ink uppercase"
+		return "inline-flex items-center justify-center text-[#16a34a]"
 	case "import_pending":
-		return "rounded-full border border-ink bg-butter px-2.5 py-0.5 font-display text-[10px] font-black text-ink uppercase"
+		return "inline-flex items-center justify-center text-[#f59e0b]"
 	case "failed", "check_failed":
-		return "rounded-full border border-ink bg-candy-soft px-2.5 py-0.5 font-display text-[10px] font-black text-danger uppercase"
+		return "inline-flex items-center justify-center text-danger"
 	default:
-		return "chip uppercase"
+		return "inline-flex items-center justify-center text-muted"
 	}
+}
+
+func queueStatusTooltip(item view.QueueRowView) string {
+	label := queueStateLabel(item.State)
+	if item.StatusMessage != "" {
+		return label + " — " + item.StatusMessage
+	}
+	return label
+}
+
+func queuePageURL(data view.QueuePageView, page int) string {
+	params := [][2]string{
+		{"sort", data.SortCol},
+		{"dir", data.SortDir},
+	}
+	if page > 1 {
+		params = append(params, [2]string{"page", fmt.Sprintf("%d", page)})
+	}
+	return view.QueryURL("/activity/queue", params)
 }
 
 func queueStateLabel(state string) string {
@@ -321,17 +1314,93 @@ func queueStateLabel(state string) string {
 	}
 }
 
-func historyEventClass(ev string) string {
+func historyEventIconID(ev string) string {
 	switch ev {
-	case "imported", "upgraded":
-		return "rounded-full border border-ink bg-leaf-soft px-2.5 py-0.5 font-display text-[10px] font-black text-ink uppercase"
-	case "grabbed", "downloaded":
-		return "rounded-full border border-ink bg-powder-soft px-2.5 py-0.5 font-display text-[10px] font-black text-ink uppercase"
-	case "failed", "deleted":
-		return "rounded-full border border-ink bg-candy-soft px-2.5 py-0.5 font-display text-[10px] font-black text-danger uppercase"
+	case "grabbed":
+		return "cloud-download"
+	case "imported":
+		return "download"
+	case "upgraded":
+		return "arrow-up"
+	case "downloaded":
+		return "check"
+	case "deleted":
+		return "trash"
 	default:
-		return "chip uppercase"
+		return "cloud"
 	}
+}
+
+func historyEventIconClass(ev string) string {
+	const base = "inline-flex items-center justify-center"
+	switch ev {
+	case "grabbed":
+		return base + " text-sky-500"
+	case "imported", "downloaded":
+		return base + " text-emerald-500"
+	case "upgraded":
+		return base + " text-violet-400"
+	case "failed":
+		return base + " text-rose-500"
+	case "deleted":
+		return base + " text-amber-500"
+	default:
+		return base + " text-muted"
+	}
+}
+
+func historyEventLabel(ev string) string {
+	switch ev {
+	case "grabbed":
+		return "Grabbed"
+	case "downloaded":
+		return "Downloaded"
+	case "imported":
+		return "Imported"
+	case "upgraded":
+		return "Upgraded"
+	case "failed":
+		return "Failed"
+	case "deleted":
+		return "Deleted"
+	default:
+		return ev
+	}
+}
+
+func historyEventTitle(ev string) string {
+	if ev == "failed" {
+		return "Download Failed"
+	}
+	return historyEventLabel(ev)
+}
+
+func historyEventTooltip(ev view.HistoryRowView) string {
+	label := historyEventLabel(ev.EventType)
+	if ev.VerifiedLabel != "" {
+		return label + " — " + ev.VerifiedLabel
+	}
+	return label
+}
+
+func historyFilterURL(data view.HistoryPageView, event string) string {
+	return view.QueryURL("/activity/history", [][2]string{
+		{"event", event},
+		{"sort", data.SortCol},
+		{"dir", data.SortDir},
+	})
+}
+
+func historyPageURL(data view.HistoryPageView, page int) string {
+	params := [][2]string{
+		{"event", data.ActiveFilter},
+		{"sort", data.SortCol},
+		{"dir", data.SortDir},
+	}
+	if page > 1 {
+		params = append(params, [2]string{"page", fmt.Sprintf("%d", page)})
+	}
+	return view.QueryURL("/activity/history", params)
 }
 
 func queueSortHeader(data view.QueuePageView, label, col, defaultDir, class string) view.SortHeader {
@@ -356,7 +1425,21 @@ func historySortHeader(data view.HistoryPageView, label, col, defaultDir, class 
 		ActiveDir: data.SortDir,
 		Href:      view.SortURL("/activity/history", [][2]string{{"event", data.ActiveFilter}}, col, data.SortCol, data.SortDir, defaultDir),
 		Class:     class,
+		HXTarget:  "#activity-history-panel",
+		HXSwap:    "outerHTML",
+		HXPushURL: true,
 	}
+}
+
+func blocklistPageURL(data view.BlocklistPageView, page int) string {
+	params := [][2]string{
+		{"sort", data.SortCol},
+		{"dir", data.SortDir},
+	}
+	if page > 1 {
+		params = append(params, [2]string{"page", fmt.Sprintf("%d", page)})
+	}
+	return view.QueryURL("/activity/blocklist", params)
 }
 
 func blocklistSortHeader(data view.BlocklistPageView, label, col, defaultDir, class string) view.SortHeader {
@@ -367,5 +1450,8 @@ func blocklistSortHeader(data view.BlocklistPageView, label, col, defaultDir, cl
 		ActiveDir: data.SortDir,
 		Href:      view.SortURL("/activity/blocklist", nil, col, data.SortCol, data.SortDir, defaultDir),
 		Class:     class,
+		HXTarget:  "#activity-blocklist-panel",
+		HXSwap:    "outerHTML",
+		HXPushURL: true,
 	}
 }

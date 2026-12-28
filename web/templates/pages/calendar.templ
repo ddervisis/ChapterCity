@@ -1,120 +1,494 @@
 package pages
 
 import (
+	"fmt"
+	"strings"
+
 	"github.com/ddervisis/ChapterCity/web/templates/layouts"
 	"github.com/ddervisis/ChapterCity/web/templates/view"
 )
 
-// CalendarPage renders the 7-day Week or Month release schedule (/calendar) with actual & estimated drops.
+// CalendarPage renders the Servarr 5-view Release Calendar (/calendar):
+// sticky toolbar (iCal Link, Search for Missing | Options, Filter), inline nav bar,
+// and Month / Week / Forecast / Day / Agenda views with left-border-accent release cards.
 templ CalendarPage(meta view.PageMeta, data view.CalendarPageView) {
 	@layouts.AppShell(meta) {
-		<section class="flex w-full flex-col gap-5 p-4 md:p-6">
-			<div class="surface flex flex-wrap items-center justify-between gap-4 rounded-[22px] border-2 border-ink bg-lilac-soft p-6 shadow-key-sm">
-				<div>
-					<p class="eyebrow text-ink">Release Schedule</p>
-					<h1 class="mt-1 font-display text-3xl font-black text-ink">{ data.Heading }</h1>
-				</div>
-				<div class="flex flex-wrap items-center gap-2">
+		@CalendarShell(data)
+	}
+}
+
+// CalendarShell wraps the sticky toolbar, inline calendar nav, grid/agenda content, and dialogs
+// so HTMX view/date/filter transitions stay instant and close the Filter dropdown automatically.
+templ CalendarShell(data view.CalendarPageView) {
+	<div id="calendar-shell" class="flex w-full flex-1 flex-col">
+		<div class="surface sticky top-16 z-30 flex flex-wrap items-center gap-1 border-b-2 border-ink bg-paper-soft px-4 py-1 md:px-6" role="toolbar" aria-label="Calendar">
+			<div class="flex items-center gap-1">
+				<button
+					type="button"
+					popovertarget="calendar-ical-dialog"
+					class="toolbar-action"
+					title="Subscribe to iCal release feed"
+				>
+					<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#calendar"></use></svg>
+					<span>iCal Link</span>
+				</button>
+				<form method="post" action="/calendar/search-missing" class="inline-flex">
+					<input type="hidden" name="from" value={ data.WindowFromISO }/>
+					<input type="hidden" name="to" value={ data.WindowToISO }/>
+					<input type="hidden" name="return_to" value={ data.Prefs.ReturnTo }/>
+					<button
+						type="submit"
+						hx-post="/calendar/search-missing"
+						hx-include="closest form"
+						hx-swap="none"
+						disabled?={ data.MissingCount == 0 }
+						class="toolbar-action"
+						title="Search for missing monitored releases in this calendar range"
+					>
+						<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
+						<span>Search for Missing</span>
+					</button>
+				</form>
+			</div>
+			<div class="ml-auto flex items-center gap-1">
+				<button
+					type="button"
+					popovertarget="calendar-options-dialog"
+					class="toolbar-action"
+					title="Configure Calendar display options"
+				>
+					<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#grid"></use></svg>
+					<span>Options</span>
+				</button>
+				@calendarFilterDropdown(data)
+			</div>
+		</div>
+		<section class="flex w-full flex-1 flex-col gap-3 p-4 md:p-6">
+			<div class="flex flex-wrap items-center justify-between gap-3">
+				<div class="inline-flex items-center gap-1.5">
 					<div class="cap-group">
-						<a href={ templ.SafeURL(data.PrevURL) } class="cap min-h-9 bg-paper-soft px-3 text-xs text-ink no-underline">← Prev</a>
-						<a href={ templ.SafeURL(data.TodayURL) } class="cap min-h-9 bg-paper-soft px-3 text-xs text-ink no-underline">Today</a>
-						<a href={ templ.SafeURL(data.NextURL) } class="cap min-h-9 bg-paper-soft px-3 text-xs text-ink no-underline">Next →</a>
+						<a
+							href={ templ.SafeURL(data.PrevURL) }
+							hx-get={ data.PrevURL }
+							hx-target="#calendar-shell"
+							hx-swap="outerHTML"
+							hx-push-url="true"
+							class="cap min-h-8 bg-paper-soft px-2.5 text-xs text-ink no-underline"
+							title="Previous"
+							aria-label="Previous"
+						>
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevrons-left"></use></svg>
+						</a>
+						<a
+							href={ templ.SafeURL(data.NextURL) }
+							hx-get={ data.NextURL }
+							hx-target="#calendar-shell"
+							hx-swap="outerHTML"
+							hx-push-url="true"
+							class="cap min-h-8 bg-paper-soft px-2.5 text-xs text-ink no-underline"
+							title="Next"
+							aria-label="Next"
+						>
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevrons-right"></use></svg>
+						</a>
 					</div>
-					<a href={ templ.SafeURL(data.SwitchURL) } class="cap min-h-9 bg-butter px-3.5 text-xs text-ink no-underline">
-						if data.ViewMode == "week" {
-							Month View
-						} else {
-							7-Day Week
-						}
+					<a
+						href={ templ.SafeURL(data.TodayURL) }
+						hx-get={ data.TodayURL }
+						hx-target="#calendar-shell"
+						hx-swap="outerHTML"
+						hx-push-url="true"
+						class="cap min-h-8 bg-paper-soft px-3 text-xs text-ink no-underline"
+					>
+						Today
 					</a>
 				</div>
-			</div>
-			<div class="surface flex flex-wrap items-center gap-3 rounded-2xl border-2 border-ink bg-paper-soft px-4 py-2.5 text-[11px] font-extrabold text-ink shadow-key-sm">
-				<span class="text-muted uppercase">Legend:</span>
-				<span class="rounded-md border border-ink bg-leaf-soft px-2 py-0.5">Owned</span>
-				<span class="rounded-md border border-ink bg-powder-soft px-2 py-0.5">Downloading</span>
-				<span class="rounded-md border border-ink bg-butter-soft px-2 py-0.5">Missing Monitored</span>
-				<span class="rounded-md border border-dashed border-ink bg-lilac-soft px-2 py-0.5">Estimated Upcoming</span>
-				<span class="chip">Unmonitored</span>
-			</div>
-			<div class="surface overflow-hidden rounded-[22px] border-2 border-ink bg-paper-soft shadow-key-sm">
-				<div class="hidden grid-cols-7 border-b-2 border-ink bg-paper-deep text-center font-display text-xs font-black text-ink uppercase md:grid">
-					<div class="py-2">Mon</div>
-					<div class="py-2">Tue</div>
-					<div class="py-2">Wed</div>
-					<div class="py-2">Thu</div>
-					<div class="py-2">Fri</div>
-					<div class="py-2">Sat</div>
-					<div class="py-2">Sun</div>
+				<h1 class="font-display text-lg font-extrabold text-ink">{ data.Heading }</h1>
+				<div class="cap-group" role="tablist" aria-label="Calendar view mode">
+					@calendarViewTab("Month", data.MonthURL, data.ViewMode == "month")
+					@calendarViewTab("Week", data.WeekURL, data.ViewMode == "week")
+					@calendarViewTab("Forecast", data.ForecastURL, data.ViewMode == "forecast")
+					@calendarViewTab("Day", data.DayURL, data.ViewMode == "day")
+					@calendarViewTab("Agenda", data.AgendaURL, data.ViewMode == "agenda")
 				</div>
-				<div class="grid grid-cols-1 divide-y divide-line md:grid-cols-7 md:divide-x md:divide-y">
-					for _, day := range data.Days {
-						<div class={ calendarDayClass(day) }>
-							<div class="flex items-center justify-between gap-1">
-								<span class="font-display text-xs font-black text-ink md:hidden">{ day.DayLabel }</span>
-								<span class={ calendarDateBadgeClass(day.IsToday) }>
-									{ day.MonthShort } { day.DayNumber }
-								</span>
-							</div>
-							if len(day.Items) > 0 {
-								<ul class="mt-2 flex flex-col gap-1.5">
-									for _, it := range day.Items {
-										<li>
-											<a
-												href={ templ.SafeURL("/series/" + it.SeriesID) }
-												class={ calendarEntryClass(it.Status) }
-												title={ it.SeriesTitle + " — " + it.NumberDisplay }
-											>
-												<span class="block truncate font-display text-[11px] font-black text-ink">{ it.SeriesTitle }</span>
-												<span class="block truncate text-[10px] font-bold text-ink-soft">
-													{ it.NumberDisplay }
-													if it.Estimated {
-														· Est.
-													}
-												</span>
-											</a>
-										</li>
-									}
-								</ul>
-							}
+			</div>
+			if data.ViewMode == "agenda" {
+				@calendarAgendaView(data)
+			} else {
+				@calendarGridView(data)
+			}
+			<div class="flex flex-wrap items-center justify-end gap-4 px-1 text-xs font-normal text-muted">
+				<span class="inline-flex items-center gap-1.5"><span class="h-3 w-1 rounded-full bg-[#22c55e]" aria-hidden="true"></span>Owned</span>
+				<span class="inline-flex items-center gap-1.5"><span class="h-3 w-1 rounded-full bg-[#ef4444]" aria-hidden="true"></span>Missing</span>
+				<span class="inline-flex items-center gap-1.5"><span class="h-3 w-1 rounded-full bg-[#3b82f6]" aria-hidden="true"></span>Upcoming</span>
+				if data.Filter == "all" {
+					<span class="inline-flex items-center gap-1.5"><span class="h-3 w-1 rounded-full bg-muted" aria-hidden="true"></span>Unmonitored</span>
+				}
+			</div>
+			@CalendarOptionsDialog(data.Prefs)
+			@CalendarICalDialog(data.ICalURL, data.Filter == "all")
+		</section>
+	</div>
+}
+
+templ calendarFilterDropdown(data view.CalendarPageView) {
+	<details name="calendar-toolbar-menu" class={ "toolbar-dropdown", templ.KV("toolbar-dropdown--active", data.Filter == "monitored") }>
+		<summary class="toolbar-action" aria-label="Filter calendar releases">
+			<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#filter"></use></svg>
+			<span class="inline-flex items-center gap-0.5">
+				<span>Filter</span>
+				<span class="toolbar-dropdown-caret text-[9px] text-muted" aria-hidden="true">▾</span>
+			</span>
+		</summary>
+		<div class="toolbar-dropdown-panel" role="menu" aria-label="Filter calendar releases">
+			@calendarDropdownLink("All", calendarFilterURL(data, "all"), data.Filter == "all")
+			@calendarDropdownLink("Monitored Only", calendarFilterURL(data, "monitored"), data.Filter != "all")
+		</div>
+	</details>
+}
+
+templ calendarDropdownLink(label, href string, active bool) {
+	<a
+		href={ templ.SafeURL(href) }
+		hx-get={ href }
+		hx-target="#calendar-shell"
+		hx-swap="outerHTML"
+		hx-push-url="true"
+		role="menuitem"
+		class={ "toolbar-menu-item", templ.KV("toolbar-menu-item--active", active) }
+	>
+		<span>{ label }</span>
+		if active {
+			<svg class="size-3.5 shrink-0" width="14" height="14" aria-hidden="true"><use href="/static/icons.svg#check"></use></svg>
+		}
+	</a>
+}
+
+templ calendarViewTab(label, href string, active bool) {
+	<a
+		href={ templ.SafeURL(href) }
+		hx-get={ href }
+		hx-target="#calendar-shell"
+		hx-swap="outerHTML"
+		hx-push-url="true"
+		role="tab"
+		aria-selected={ fmt.Sprintf("%t", active) }
+		class={ calendarViewTabClass(active) }
+	>
+		{ label }
+	</a>
+}
+
+templ calendarGridView(data view.CalendarPageView) {
+	<div class="surface overflow-hidden rounded-[22px] border-2 border-ink bg-paper-soft shadow-key-sm">
+		if data.ViewMode == "month" {
+			<div class="hidden grid-cols-7 border-b-2 border-line bg-paper-deep text-center text-xs font-semibold text-muted md:grid">
+				for _, wd := range data.WeekdayHeaders {
+					<div class="py-2">{ wd }</div>
+				}
+			</div>
+			<div class="grid grid-cols-1 divide-y divide-line md:grid-cols-7 md:divide-x md:divide-y">
+				for _, day := range data.Days {
+					<div class={ calendarMonthDayClass(day) }>
+						<div class="flex items-center justify-between gap-1 border-b border-line/60 px-2.5 py-1 md:justify-end">
+							<span class="text-xs font-semibold text-muted md:hidden">{ day.DayLabel }</span>
+							<span class={ calendarMonthDateClass(day) }>{ day.DayNumber }</span>
 						</div>
+						@calendarDayEvents(day.Items)
+					</div>
+				}
+			</div>
+		} else if data.ViewMode == "day" {
+			for _, day := range data.Days {
+				<div class="border-b-2 border-line bg-paper-deep py-2 text-center text-xs font-semibold text-muted">
+					{ day.ColumnHeader }
+				</div>
+				<div class="min-h-40 bg-paper p-3">
+					if len(day.Items) == 0 {
+						<p class="py-8 text-center text-xs font-semibold text-muted">No releases scheduled for this day.</p>
+					} else {
+						@calendarDayEvents(day.Items)
 					}
 				</div>
+			}
+		} else {
+			<div class="grid grid-cols-1 divide-y divide-line md:grid-cols-7 md:divide-x md:divide-y-0">
+				for _, day := range data.Days {
+					<div class="flex min-h-40 flex-col bg-paper">
+						<div class={ calendarColumnHeaderClass(day.IsToday) }>
+							{ day.ColumnHeader }
+						</div>
+						@calendarDayEvents(day.Items)
+					</div>
+				}
 			</div>
-		</section>
+		}
+	</div>
+}
+
+templ calendarDayEvents(items []view.CalendarItemView) {
+	if len(items) > 0 {
+		<ul class="flex flex-col gap-1.5 p-2">
+			for _, it := range items {
+				<li>
+					<a
+						href={ templ.SafeURL("/series/" + it.SeriesID) }
+						class={ calendarCardClass(it.Status, it.Estimated) }
+						title={ calendarCardTooltip(it) }
+					>
+						<span class="block truncate text-[13px] font-medium text-ink transition-colors group-hover:text-[var(--color-accent)]">{ it.SeriesTitle }</span>
+						<span class="block truncate text-xs font-normal text-muted">
+							{ it.NumberDisplay }
+							if it.Estimated {
+								· Est.
+							}
+						</span>
+					</a>
+				</li>
+			}
+		</ul>
 	}
 }
 
-func calendarDayClass(day view.CalendarDayView) string {
-	base := "min-h-28 p-2.5"
+templ calendarAgendaView(data view.CalendarPageView) {
+	<div class="surface overflow-hidden rounded-[22px] border-2 border-ink bg-paper-soft shadow-key-sm">
+		if len(data.AgendaRows) == 0 {
+			<div class="p-10 text-center">
+				<p class="font-display text-lg font-black text-ink">No upcoming releases scheduled</p>
+				<p class="mt-1 text-xs font-semibold text-muted">
+					Monitored upcoming chapter/volume drops and estimated release dates over the next 90 days will appear here.
+				</p>
+			</div>
+		} else {
+			<div class="overflow-x-auto">
+				<table class="w-full border-collapse text-left text-sm">
+					<tbody class="divide-y divide-line bg-paper">
+						for i, row := range data.AgendaRows {
+							<tr class="hover:bg-paper-soft/60">
+								<td class="w-52 px-4 py-2.5 font-normal whitespace-nowrap text-muted">
+									if i == 0 || data.AgendaRows[i-1].DateISO != row.DateISO {
+										{ row.DateLabel }
+									}
+								</td>
+								<td class="w-4 px-1 py-2.5">
+									<span class={ calendarAgendaBarClass(row.Status) } title={ row.Status } aria-label={ row.Status }></span>
+								</td>
+								<td class="px-3 py-2.5 whitespace-nowrap">
+									<a href={ templ.SafeURL("/series/" + row.SeriesID) } class="font-normal text-ink no-underline transition-colors hover:text-[var(--color-accent)] hover:underline">{ row.SeriesTitle }</a>
+								</td>
+								<td class="px-3 py-2.5 font-normal text-ink-soft">
+									{ row.NumberDisplay }
+									if row.Estimated {
+										<span class="ml-1 text-xs text-muted">· Est.</span>
+									}
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+	</div>
+}
+
+// CalendarOptionsDialog renders the Servarr Calendar Options popover modal backed by POST /preferences/calendar.
+templ CalendarOptionsDialog(prefs view.CalendarPrefsView) {
+	<div
+		id="calendar-options-dialog"
+		popover="auto"
+		class="site-dialog surface w-full max-w-lg rounded-2xl border-2 border-ink bg-paper-soft p-0 shadow-key-lg"
+		role="dialog"
+		aria-label="Calendar Options"
+	>
+		<div class="flex items-center justify-between gap-2 border-b-2 border-line px-6 py-4">
+			<h2 class="font-display text-lg font-black text-ink">Calendar Options</h2>
+			<button type="button" popovertarget="calendar-options-dialog" popovertargetaction="hide" class="icon-action" aria-label="Close">
+				<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+			</button>
+		</div>
+		<form method="post" action="/preferences/calendar">
+			<input type="hidden" name="return_to" value={ prefs.ReturnTo }/>
+			<div class="flex flex-col gap-5 px-6 py-5 text-sm">
+				<label class="flex cursor-pointer items-start gap-3">
+					<input
+						type="checkbox"
+						name="collapse_multiple"
+						value="true"
+						checked?={ prefs.CollapseMultiple }
+						class="mt-0.5 size-4 accent-ink"
+					/>
+					<span>
+						<span class="block font-semibold text-ink">Collapse Multiple Releases</span>
+						<span class="block text-xs font-normal text-muted">Collapse multiple chapters or volumes of the same series releasing on the same day into one card.</span>
+					</span>
+				</label>
+				<div class="flex flex-col gap-1.5">
+					<label for="calendar-first-day" class="font-semibold text-ink">First Day of Week</label>
+					<select id="calendar-first-day" name="first_day_of_week" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-sm font-normal text-ink">
+						<option value="monday" selected?={ prefs.FirstDayOfWeek != "sunday" }>Monday</option>
+						<option value="sunday" selected?={ prefs.FirstDayOfWeek == "sunday" }>Sunday</option>
+					</select>
+				</div>
+			</div>
+			<div class="flex items-center justify-end gap-2 border-t-2 border-line px-6 py-3.5">
+				<button type="button" popovertarget="calendar-options-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
+				<button type="submit" class="cap min-h-9 bg-butter px-4 text-xs text-ink">Save Options</button>
+			</div>
+		</form>
+	</div>
+}
+
+// CalendarICalDialog renders the Servarr-style Chapter City Calendar Feed builder popover modal.
+templ CalendarICalDialog(icalURL string, includeUnmon bool) {
+	<div
+		id="calendar-ical-dialog"
+		popover="auto"
+		class="site-dialog surface w-full max-w-2xl rounded-2xl border-2 border-ink bg-paper-soft p-0 shadow-key-lg"
+		role="dialog"
+		aria-label="Chapter City Calendar Feed"
+	>
+		<div class="flex items-center justify-between gap-2 border-b-2 border-line px-6 py-4">
+			<h2 class="font-display text-lg font-black text-ink">Chapter City Calendar Feed</h2>
+			<button type="button" popovertarget="calendar-ical-dialog" popovertargetaction="hide" class="icon-action" aria-label="Close">
+				<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+			</button>
+		</div>
+		<form
+			id="calendar-ical-form"
+			hx-get="/calendar/ical-url"
+			hx-trigger="change"
+			hx-target="#calendar-ical-url-box"
+			hx-swap="outerHTML"
+			class="grid grid-cols-1 gap-x-5 gap-y-4 px-6 py-5 text-sm sm:grid-cols-[10rem_1fr] sm:items-start"
+		>
+			<label for="ical-unmonitored" class="pt-0.5 font-semibold text-ink sm:text-right">Include Unmonitored</label>
+			<label class="flex cursor-pointer items-center gap-2 text-xs font-normal text-muted">
+				<input id="ical-unmonitored" type="checkbox" name="unmonitored" value="true" checked?={ includeUnmon } class="size-4 accent-ink"/>
+				<span>Include unmonitored chapters and volumes in the iCal feed</span>
+			</label>
+			<label for="ical-past-days" class="pt-2 font-semibold text-ink sm:text-right">Past Days</label>
+			<div>
+				<input id="ical-past-days" type="number" name="pastDays" value="7" min="0" max="365" class="h-10 w-full rounded-xl border-2 border-ink bg-paper px-3 text-sm font-normal text-ink"/>
+				<p class="mt-1 text-xs font-normal text-muted">Days for iCal feed to look into the past</p>
+			</div>
+			<label for="ical-future-days" class="pt-2 font-semibold text-ink sm:text-right">Future Days</label>
+			<div>
+				<input id="ical-future-days" type="number" name="futureDays" value="28" min="1" max="365" class="h-10 w-full rounded-xl border-2 border-ink bg-paper px-3 text-sm font-normal text-ink"/>
+				<p class="mt-1 text-xs font-normal text-muted">Days for iCal feed to look into the future</p>
+			</div>
+			<label for="ical-feed-url" class="pt-2 font-semibold text-ink sm:text-right">iCal Feed</label>
+			@CalendarICalURLBox(icalURL, calendarWebcalURL(icalURL))
+		</form>
+		<div class="flex items-center justify-end gap-2 border-t-2 border-line px-6 py-3.5">
+			<button type="button" popovertarget="calendar-ical-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Close</button>
+		</div>
+	</div>
+}
+
+// CalendarICalURLBox renders the joined iCal feed URL input and webcal/download actions updated live via HTMX.
+templ CalendarICalURLBox(feedURL, webcalURL string) {
+	<div id="calendar-ical-url-box">
+		<div class="input-addon-group">
+			<input id="ical-feed-url" type="text" readonly value={ feedURL } class="input-addon-field h-10 bg-paper px-3 font-mono text-xs text-ink select-all"/>
+			<a href={ templ.SafeURL(feedURL) } download="chaptercity-calendar.ics" class="input-addon-btn" title="Download .ics file" aria-label="Download .ics file">
+				<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#download"></use></svg>
+			</a>
+			<a href={ templ.SafeURL(webcalURL) } class="input-addon-btn" title="Subscribe via webcal" aria-label="Subscribe via webcal">
+				<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#calendar"></use></svg>
+			</a>
+		</div>
+		<p class="mt-1 text-xs font-normal text-muted">Copy this URL to your calendar client or click the calendar icon to subscribe via webcal.</p>
+	</div>
+}
+
+func calendarViewTabClass(active bool) string {
+	if active {
+		return "cap min-h-8 bg-paper-deep px-3 text-xs text-ink no-underline"
+	}
+	return "cap min-h-8 bg-paper-soft px-3 text-xs text-muted no-underline hover:text-ink"
+}
+
+func calendarMonthDayClass(day view.CalendarDayView) string {
+	base := "min-h-28 flex flex-col"
 	if day.IsToday {
-		return base + " bg-powder-soft/45"
+		return base + " bg-paper-soft"
 	}
 	if !day.InFocusMonth {
-		return base + " bg-paper-deep/40 opacity-65"
+		return base + " bg-paper-deep/45 opacity-60"
 	}
-	return base + " bg-paper-soft"
+	return base + " bg-paper"
 }
 
-func calendarDateBadgeClass(isToday bool) string {
+func calendarMonthDateClass(day view.CalendarDayView) string {
+	if day.IsToday {
+		return "inline-flex items-center justify-center rounded-md bg-[var(--color-accent)] px-1.5 py-0.5 text-xs font-bold tabular-nums text-white"
+	}
+	return "text-xs font-normal tabular-nums text-muted"
+}
+
+func calendarColumnHeaderClass(isToday bool) string {
 	if isToday {
-		return "rounded-full border border-ink bg-butter px-2 py-0.5 font-display text-[11px] font-black text-ink"
+		return "border-b-2 border-[var(--color-accent)] bg-paper-deep py-2 text-center text-xs font-bold text-ink"
 	}
-	return "font-display text-xs font-extrabold tabular-nums text-muted"
+	return "border-b-2 border-line bg-paper-deep py-2 text-center text-xs font-semibold text-muted"
 }
 
-func calendarEntryClass(status string) string {
-	base := "cal-entry block rounded-lg px-2 py-1 no-underline transition-transform hover:-translate-y-0.5"
+func calendarCardClass(status string, estimated bool) string {
+	base := "group block rounded-r-md border border-line border-l-4 bg-paper-soft/80 px-2 py-1.5 no-underline transition-colors hover:bg-paper-deep"
+	if estimated {
+		base += " border-dashed"
+	}
 	switch status {
 	case "owned":
-		return base + " border border-ink bg-leaf-soft"
-	case "downloading":
-		return base + " border border-ink bg-powder-soft"
+		return base + " border-l-[#22c55e]"
 	case "missing":
-		return base + " border border-ink bg-butter-soft"
-	case "estimated":
-		return base + " border border-dashed border-ink bg-lilac-soft"
+		return base + " border-l-[#ef4444]"
+	case "upcoming":
+		return base + " border-l-[#3b82f6]"
 	default:
-		return base + " border border-line bg-paper"
+		return base + " border-l-muted"
 	}
+}
+
+func calendarAgendaBarClass(status string) string {
+	const base = "inline-block h-5 w-1 rounded-full align-middle"
+	switch status {
+	case "owned":
+		return base + " bg-[#22c55e]"
+	case "missing":
+		return base + " bg-[#ef4444]"
+	case "upcoming":
+		return base + " bg-[#3b82f6]"
+	default:
+		return base + " bg-muted"
+	}
+}
+
+func calendarCardTooltip(it view.CalendarItemView) string {
+	tip := it.SeriesTitle + " — " + it.NumberDisplay
+	if it.ChapterTitle != "" {
+		tip += " (" + it.ChapterTitle + ")"
+	}
+	return tip
+}
+
+func calendarWebcalURL(feedURL string) string {
+	if after, ok := strings.CutPrefix(feedURL, "https://"); ok {
+		return "webcal://" + after
+	}
+	if after, ok := strings.CutPrefix(feedURL, "http://"); ok {
+		return "webcal://" + after
+	}
+	return feedURL
+}
+
+func calendarFilterURL(data view.CalendarPageView, filter string) string {
+	params := [][2]string{{"view", data.ViewMode}}
+	if filter == "all" {
+		params = append(params, [2]string{"filter", "all"})
+	}
+	if data.FocusDateISO != "" {
+		params = append(params, [2]string{"date", data.FocusDateISO})
+	}
+	return view.QueryURL("/calendar", params)
 }

@@ -248,9 +248,11 @@
   }
 
   :root:has(#theme-state[data-theme="dark"]) .cal-entry.bg-powder-soft,
-  :root:has(#theme-state[data-theme="dark"]) span.rounded-md.bg-powder-soft {
+  :root:has(#theme-state[data-theme="dark"]) span.rounded-md.bg-powder-soft,
+  :root:has(#theme-state[data-theme="dark"]) span.rounded-full.bg-powder-soft {
     background-color: #2b4a7a;
     border-color: #60a5fa;
+    color: #eff6ff;
   }
 
   :root:has(#theme-state[data-theme="dark"]) .cal-entry.bg-butter-soft,
@@ -260,9 +262,11 @@
   }
 
   :root:has(#theme-state[data-theme="dark"]) .cal-entry.bg-lilac-soft,
-  :root:has(#theme-state[data-theme="dark"]) span.rounded-md.bg-lilac-soft {
+  :root:has(#theme-state[data-theme="dark"]) span.rounded-md.bg-lilac-soft,
+  :root:has(#theme-state[data-theme="dark"]) span.rounded-full.bg-lilac-soft {
     background-color: #443266;
     border-color: #9f87cc;
+    color: #f5f3ff;
   }
 
   :root:has(#theme-state[data-theme="dark"]) .progress-fill.bg-leaf {
@@ -419,9 +423,11 @@
     }
 
     :root:has(#theme-state[data-theme="auto"]) .cal-entry.bg-powder-soft,
-    :root:has(#theme-state[data-theme="auto"]) span.rounded-md.bg-powder-soft {
+    :root:has(#theme-state[data-theme="auto"]) span.rounded-md.bg-powder-soft,
+    :root:has(#theme-state[data-theme="auto"]) span.rounded-full.bg-powder-soft {
       background-color: #2b4a7a;
       border-color: #60a5fa;
+      color: #eff6ff;
     }
 
     :root:has(#theme-state[data-theme="auto"]) .cal-entry.bg-butter-soft,
@@ -431,9 +437,11 @@
     }
 
     :root:has(#theme-state[data-theme="auto"]) .cal-entry.bg-lilac-soft,
-    :root:has(#theme-state[data-theme="auto"]) span.rounded-md.bg-lilac-soft {
+    :root:has(#theme-state[data-theme="auto"]) span.rounded-md.bg-lilac-soft,
+    :root:has(#theme-state[data-theme="auto"]) span.rounded-full.bg-lilac-soft {
       background-color: #443266;
       border-color: #9f87cc;
+      color: #f5f3ff;
     }
 
     :root:has(#theme-state[data-theme="auto"]) .progress-fill.bg-leaf {

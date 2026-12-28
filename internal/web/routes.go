@@ -106,9 +106,13 @@ func NewServer(deps ServerDeps) *Server {
 		return c.JSON(http.StatusOK, map[string]string{jsonKeyStatus: "ready"})
 	})
 
-	// Embedded static assets (/static/*).
+	// Embedded static assets (/static/*) with no-cache so browser picks up updated site.css/icons.svg immediately on upgrades.
 	staticHandler := http.StripPrefix("/static/", http.FileServer(http.FS(static.FS)))
-	e.GET("/static/*", echo.WrapHandler(staticHandler))
+	e.GET("/static/*", func(c echo.Context) error {
+		c.Response().Header().Set("Cache-Control", "no-cache")
+		staticHandler.ServeHTTP(c.Response(), c.Request())
+		return nil
+	})
 
 	// Public Web UI routes (CSRF-protected; theme + auth forms).
 	publicWeb := e.Group("", csrfMiddleware(cfg))
@@ -207,6 +211,8 @@ func (s *Server) Shutdown(ctx context.Context) error {
 
 func registerShellRoutes(g *echo.Group, cfg *config.Config, logLevelVar *slog.LevelVar, authSvc AuthService, libSvc LibraryService, publicHTTP *http.Client, tasks TaskQueueService, acq AcquisitionService, notifySvc NotifyService, sysSvc SystemOpsService, scraperTests *scraperTestTracker, searchRuns *interactiveSearchTracker) {
 	g.POST("/preferences/posters", handlePosterPrefsPost(cfg, libSvc))
+	g.POST("/preferences/calendar", handleCalendarPrefsPost(cfg))
+	g.GET("/partials/nav-badges", handleNavBadgesGet(authSvc, libSvc, sysSvc))
 	registerConsoleRoutes(g, authSvc, libSvc, publicHTTP, tasks, acq, searchRuns)
 	registerSettingsRoutes(g, cfg, logLevelVar, authSvc, libSvc, acq, notifySvc, scraperTests)
 	registerSystemRoutes(g, authSvc, libSvc, tasks, sysSvc)
@@ -246,17 +252,32 @@ func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibrarySer
 
 	g.GET("/wanted/missing", handleWantedGet(authSvc, libSvc, "missing"))
 	g.GET("/wanted/cutoff", handleWantedGet(authSvc, libSvc, "cutoff"))
+	g.POST("/wanted/selection", handleWantedSelection(libSvc))
+	g.POST("/wanted/unmonitor", handleWantedUnmonitorPost(libSvc))
 	g.POST("/wanted/search", handleWantedSearchPost(libSvc, tasks))
 
 	g.GET("/activity/queue", handleActivityQueueGet(authSvc, libSvc, acq))
-	g.POST("/activity/queue/:id/cancel", handleActivityQueueCancel(acq))
-	g.POST("/activity/queue/:id/blocklist", handleActivityQueueBlocklist(acq))
+	g.GET("/activity/queue/:id/remove-dialog", handleActivityQueueRemoveDialogGet(acq))
+	g.GET("/activity/queue/:id/manual-import-dialog", handleActivityQueueManualImportDialogGet(libSvc, acq))
+	g.POST("/activity/queue/selection", handleActivityQueueSelection(acq))
+	g.POST("/activity/queue/bulk-delete", handleActivityQueueBulkDelete(libSvc, acq))
+	g.POST("/activity/queue/:id/cancel", handleActivityQueueCancel(libSvc, acq))
+	g.POST("/activity/queue/:id/blocklist", handleActivityQueueBlocklist(libSvc, acq))
 	g.POST("/activity/queue/:id/manual-import", handleActivityQueueManualImport(acq))
 	g.GET("/activity/history", handleActivityHistoryGet(authSvc, libSvc, acq))
+	g.GET("/activity/history/:id", handleActivityHistoryDetailsGet(acq))
+	g.POST("/activity/history/:id/failed", handleActivityHistoryMarkFailedPost(acq))
 	g.GET("/activity/blocklist", handleActivityBlocklistGet(authSvc, libSvc, acq))
+	g.GET("/activity/blocklist/:id", handleActivityBlocklistDetailsGet(acq))
+	g.POST("/activity/blocklist/selection", handleActivityBlocklistSelection())
+	g.POST("/activity/blocklist/remove-bulk", handleActivityBlocklistBulkDelete(acq))
+	g.POST("/activity/blocklist/clear", handleActivityBlocklistClear(acq))
 	g.POST("/activity/blocklist/:id/delete", handleActivityBlocklistDelete(acq))
 
 	g.GET("/calendar", handleCalendarGet(authSvc, libSvc))
+	g.GET("/calendar.ics", handleCalendarICalGet(libSvc))
+	g.GET("/calendar/ical-url", handleCalendarICalURLGet())
+	g.POST("/calendar/search-missing", handleCalendarSearchMissingPost(libSvc, tasks))
 }
 
 func registerSettingsRoutes(g *echo.Group, cfg *config.Config, logLevelVar *slog.LevelVar, authSvc AuthService, libSvc LibraryService, acq AcquisitionService, notifySvc NotifyService, scraperTests *scraperTestTracker) {

@@ -25,12 +25,19 @@ const (
 	colKeyQuality  = "quality"
 	colKeyGroup    = "group"
 	colKeySeries   = "series"
+	colKeyRelease  = "release"
+	colKeyReleased = "released"
+	colKeyLibrary  = "library"
+	colKeyProtocol = "protocol"
+	colKeyIndexer  = "indexer"
+	colKeyDate     = "date"
+	colKeyReason   = "reason"
 	colKeyScore    = "score"
 )
 
 // parseChapterTableSort parses the Chapter table's allowed sort columns with default chapter asc.
 func parseChapterTableSort(c echo.Context) (col, dir string) {
-	return parseTableSort(c, colKeyChapter, sortDirAsc, colKeyChapter, colKeySource, "released", "pages", colKeySize, colKeyLanguage, colKeyGroup, colKeyScore, jsonKeyStatus)
+	return parseTableSort(c, colKeyChapter, sortDirAsc, colKeyChapter, colKeySource, colKeyReleased, "pages", colKeySize, colKeyLanguage, colKeyGroup, colKeyScore, jsonKeyStatus)
 }
 
 // parseTableSort extracts and validates ?sort=<col>&dir=<asc|desc> against an allowlist,
@@ -89,7 +96,7 @@ func sortSeriesCards(items []view.SeriesCardView, col, dir string) {
 	slices.SortStableFunc(items, func(a, b view.SeriesCardView) int {
 		var order int
 		switch col {
-		case "library":
+		case colKeyLibrary:
 			order = cmpFold(a.LibraryName, b.LibraryName)
 		case "format":
 			order = cmpFold(a.MediaType, b.MediaType)
@@ -100,7 +107,7 @@ func sortSeriesCards(items []view.SeriesCardView, col, dir string) {
 			if order == 0 {
 				order = cmpFold(a.PublicationStatus, b.PublicationStatus)
 			}
-		case "missing":
+		case wantedTabMissing:
 			order = cmp.Compare(a.MissingMonitored, b.MissingMonitored)
 		case sortColAdded:
 			order = strings.Compare(a.ID, b.ID)
@@ -129,7 +136,7 @@ func sortVolumeGroupChapters(groups []view.VolumeGroupView, col, dir string) {
 			switch col {
 			case colKeySource:
 				order = cmpFold(a.Source, b.Source)
-			case "released":
+			case colKeyReleased:
 				order = cmp.Compare(a.ReleasedAt, b.ReleasedAt)
 			case "pages":
 				order = cmp.Compare(a.PageCount, b.PageCount)
@@ -210,6 +217,14 @@ func sortQueueRows(rows []view.QueueRowView, col, dir string) {
 			if order == 0 {
 				order = cmpFold(a.ReleaseTitle, b.ReleaseTitle)
 			}
+		case colKeyRelease:
+			order = cmpFold(a.ReleaseTitle, b.ReleaseTitle)
+		case colKeyProtocol:
+			order = cmpFold(a.Protocol, b.Protocol)
+		case colKeyIndexer:
+			order = cmpFold(a.IndexerName, b.IndexerName)
+		case colKeySize:
+			order = cmp.Compare(a.SizeBytes, b.SizeBytes)
 		case "client":
 			order = cmpFold(a.ClientName, b.ClientName)
 			if order == 0 {
@@ -228,28 +243,6 @@ func sortQueueRows(rows []view.QueueRowView, col, dir string) {
 	})
 }
 
-// sortHistoryRows sorts audit entries in Activity -> History.
-func sortHistoryRows(rows []view.HistoryRowView, col, dir string) {
-	slices.SortStableFunc(rows, func(a, b view.HistoryRowView) int {
-		var order int
-		switch col {
-		case "event":
-			order = cmpFold(a.EventType, b.EventType)
-		case colKeySeries:
-			order = cmpFold(a.SeriesTitle, b.SeriesTitle)
-		case "release":
-			order = cmpFold(a.ReleaseTitle, b.ReleaseTitle)
-		case colKeyQuality:
-			order = cmpFold(a.QualityLabel, b.QualityLabel)
-		case colKeyLanguage:
-			order = cmpFold(a.Language, b.Language)
-		default: // "date"
-			order = cmp.Compare(a.OccurredAt.Unix, b.OccurredAt.Unix)
-		}
-		return applySortDir(order, dir)
-	})
-}
-
 // sortBlocklistRows sorts blocked releases in Activity -> Blocklist.
 func sortBlocklistRows(rows []view.BlocklistItemView, col, dir string) {
 	slices.SortStableFunc(rows, func(a, b view.BlocklistItemView) int {
@@ -257,16 +250,15 @@ func sortBlocklistRows(rows []view.BlocklistItemView, col, dir string) {
 		switch col {
 		case colKeySeries:
 			order = cmpFold(a.SeriesTitle, b.SeriesTitle)
-		case "release":
+		case colKeyRelease:
 			order = cmpFold(a.ReleaseTitle, b.ReleaseTitle)
-		case "protocol":
+		case colKeyProtocol:
 			order = cmpFold(a.Protocol, b.Protocol)
-			if order == 0 {
-				order = cmpFold(a.IndexerName, b.IndexerName)
-			}
-		case "reason":
+		case colKeyIndexer:
+			order = cmpFold(a.IndexerName, b.IndexerName)
+		case colKeyReason:
 			order = cmpFold(a.Reason, b.Reason)
-		default: // "blocked"
+		default: // "date" / "blocked"
 			order = cmp.Compare(a.BlockedAt.Unix, b.BlockedAt.Unix)
 		}
 		return applySortDir(order, dir)

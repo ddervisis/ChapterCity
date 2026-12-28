@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"entgo.io/ent/dialect/sql"
 	"github.com/google/uuid"
 
 	"github.com/ddervisis/ChapterCity/internal/domain"
@@ -21,6 +22,7 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/ent/downloadclient"
 	"github.com/ddervisis/ChapterCity/internal/ent/historyevent"
 	entindexer "github.com/ddervisis/ChapterCity/internal/ent/indexer"
+	"github.com/ddervisis/ChapterCity/internal/ent/series"
 	"github.com/ddervisis/ChapterCity/internal/ent/trackeddownload"
 	"github.com/ddervisis/ChapterCity/internal/importer"
 	"github.com/ddervisis/ChapterCity/internal/indexer"
@@ -59,17 +61,20 @@ type DownloadClientSummary struct {
 	HasAPIKey   bool
 }
 
-// QueueItem bundles a TrackedDownload with its resolved Series, Client, and Manual Import options.
+// QueueItem bundles a TrackedDownload with its resolved Series, Client, and Indexer names.
 type QueueItem struct {
-	Entity     *ent.TrackedDownload
-	SeriesName string
-	ClientName string
+	Entity      *ent.TrackedDownload
+	SeriesName  string
+	ClientName  string
+	IndexerName string
 }
 
-// HistoryItem bundles a HistoryEvent with its Series title for Activity -> History.
+// HistoryItem bundles a HistoryEvent with its resolved Series, Volume, and Chapter labels for Activity -> History.
 type HistoryItem struct {
-	Entity     *ent.HistoryEvent
-	SeriesName string
+	Entity         *ent.HistoryEvent
+	SeriesName     string
+	VolumeDisplay  string
+	ChapterDisplay string
 }
 
 // BlocklistRow bundles a BlocklistItem with its Series title for Activity -> Blocklist.
@@ -330,6 +335,7 @@ func (s *Service) ListQueue(ctx context.Context) ([]QueueItem, error) {
 		Where(trackeddownload.StateNotIn(trackeddownload.StateImported, trackeddownload.StateCanceled)).
 		WithSeries().
 		WithDownloadClient().
+		WithIndexer().
 		Order(ent.Desc(trackeddownload.FieldGrabbedAt)).
 		All(ctx)
 	if err != nil {
@@ -338,18 +344,48 @@ func (s *Service) ListQueue(ctx context.Context) ([]QueueItem, error) {
 
 	out := make([]QueueItem, 0, len(rows))
 	for _, r := range rows {
-		sName := ""
-		if r.Edges.Series != nil {
-			sName = r.Edges.Series.TitleCanonical
-		}
-		cName := ""
-		if r.Edges.DownloadClient != nil {
-			cName = r.Edges.DownloadClient.Name
-		}
-		out = append(out, QueueItem{Entity: r, SeriesName: sName, ClientName: cName})
+		out = append(out, mapQueueItem(r))
 	}
 
 	return out, nil
+}
+
+// GetQueueItem loads a single TrackedDownload with its resolved Series, Client, and Indexer names.
+func (s *Service) GetQueueItem(ctx context.Context, id uuid.UUID) (*QueueItem, error) {
+	r, err := s.store.ReadClient().TrackedDownload.Query().
+		Where(trackeddownload.IDEQ(id)).
+		WithSeries().
+		WithDownloadClient().
+		WithIndexer().
+		Only(ctx)
+	if err != nil {
+		return nil, wrapGetNotFound(err, "queue item")
+	}
+	item := mapQueueItem(r)
+	return &item, nil
+}
+
+func wrapGetNotFound(err error, label string) error {
+	if ent.IsNotFound(err) {
+		return fmt.Errorf("%w: %s not found", domain.ErrNotFound, label)
+	}
+	return fmt.Errorf("get %s: %w", label, err)
+}
+
+func mapQueueItem(r *ent.TrackedDownload) QueueItem {
+	sName := ""
+	if r.Edges.Series != nil {
+		sName = r.Edges.Series.TitleCanonical
+	}
+	cName := ""
+	if r.Edges.DownloadClient != nil {
+		cName = r.Edges.DownloadClient.Name
+	}
+	iName := ""
+	if r.Edges.Indexer != nil {
+		iName = r.Edges.Indexer.Name
+	}
+	return QueueItem{Entity: r, SeriesName: sName, ClientName: cName, IndexerName: iName}
 }
 
 // CountActiveQueue returns the count of active or import_pending downloads for the sidebar badge.
@@ -459,29 +495,175 @@ func (s *Service) ListHistory(ctx context.Context, eventType string, limit int) 
 		limit = 100
 	}
 
-	q := s.store.ReadClient().HistoryEvent.Query().WithSeries()
+	items, _, err := s.ListHistoryPage(ctx, eventType, 1, limit, "date", "desc")
+	return items, err
+}
+
+// ListHistoryPage returns one paginated, SQL-sorted page of HistoryEvent records plus the total matching count.
+func (s *Service) ListHistoryPage(ctx context.Context, eventType string, page, pageSize int, sortCol, sortDir string) ([]HistoryItem, int, error) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 200 {
+		pageSize = 20
+	}
+
+	base := s.store.ReadClient().HistoryEvent.Query()
 	if trimmed := strings.TrimSpace(eventType); trimmed != "" {
 		et := historyevent.EventType(trimmed)
 		if err := historyevent.EventTypeValidator(et); err == nil {
-			q = q.Where(historyevent.EventTypeEQ(et))
+			base = base.Where(historyevent.EventTypeEQ(et))
 		}
 	}
 
-	rows, err := q.Order(ent.Desc(historyevent.FieldOccurredAt)).Limit(limit).All(ctx)
+	total, err := base.Clone().Count(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list history: %w", err)
+		return nil, 0, fmt.Errorf("count history: %w", err)
+	}
+	if total == 0 {
+		return nil, 0, nil
+	}
+
+	totalPages := max(1, (total+pageSize-1)/pageSize)
+	if page > totalPages {
+		page = totalPages
+	}
+
+	rows, err := base.
+		WithSeries().
+		WithChapter().
+		WithVolume().
+		Order(historyOrderOptions(sortCol, sortDir)...).
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		All(ctx)
+	if err != nil {
+		return nil, 0, fmt.Errorf("list history page: %w", err)
 	}
 
 	out := make([]HistoryItem, 0, len(rows))
 	for _, r := range rows {
-		sName := ""
-		if r.Edges.Series != nil {
-			sName = r.Edges.Series.TitleCanonical
+		out = append(out, mapHistoryItem(r))
+	}
+	return out, total, nil
+}
+
+// GetHistoryEvent loads a single HistoryEvent with resolved Series, Volume, and Chapter labels.
+func (s *Service) GetHistoryEvent(ctx context.Context, id uuid.UUID) (*HistoryItem, error) {
+	r, err := s.store.ReadClient().HistoryEvent.Query().
+		Where(historyevent.IDEQ(id)).
+		WithSeries().
+		WithChapter().
+		WithVolume().
+		Only(ctx)
+	if err != nil {
+		return nil, wrapGetNotFound(err, "history event")
+	}
+	item := mapHistoryItem(r)
+	return &item, nil
+}
+
+// MarkHistoryFailed blocklists a grabbed HistoryEvent's release and records a failed HistoryEvent.
+func (s *Service) MarkHistoryFailed(ctx context.Context, id uuid.UUID) error {
+	ev, err := s.store.ReadClient().HistoryEvent.Get(ctx, id)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return fmt.Errorf("%w: history event not found", domain.ErrNotFound)
 		}
-		out = append(out, HistoryItem{Entity: r, SeriesName: sName})
+		return fmt.Errorf("load history event: %w", err)
 	}
 
-	return out, nil
+	proto := blocklistitem.ProtocolDirect
+	if rawProto, ok := ev.DetailsJSON["protocol"].(string); ok {
+		switch strings.ToLower(strings.TrimSpace(rawProto)) {
+		case string(domain.ProtocolTorrent):
+			proto = blocklistitem.ProtocolTorrent
+		case string(domain.ProtocolUsenet):
+			proto = blocklistitem.ProtocolUsenet
+		}
+	}
+	dlURL, _ := ev.DetailsJSON["download_url"].(string)
+	group, _ := ev.DetailsJSON["scanlator_group"].(string)
+	releaseTitle := strings.TrimSpace(ev.ReleaseTitle)
+	if releaseTitle == "" {
+		releaseTitle = "Unknown release"
+	}
+
+	const reason = "Marked as failed from Activity History"
+	if _, err := s.store.WriteClient().BlocklistItem.Create().
+		SetSeriesID(ev.SeriesID).
+		SetReleaseTitle(releaseTitle).
+		SetIndexerName(ev.SourceName).
+		SetProtocol(proto).
+		SetSourceURL(strings.TrimSpace(dlURL)).
+		SetReason(reason).
+		Save(ctx); err != nil {
+		return fmt.Errorf("create blocklist item: %w", err)
+	}
+
+	b := s.store.WriteClient().HistoryEvent.Create().
+		SetSeriesID(ev.SeriesID).
+		SetEventType(historyevent.EventTypeFailed).
+		SetReleaseTitle(releaseTitle).
+		SetSourceName(ev.SourceName).
+		SetQualityTier(ev.QualityTier).
+		SetLanguageCode(ev.LanguageCode).
+		SetDetailsJSON(map[string]any{
+			"protocol":        string(proto),
+			"scanlator_group": strings.TrimSpace(group),
+			"message":         reason,
+		})
+	if ev.ChapterID != nil {
+		b.SetChapterID(*ev.ChapterID)
+	}
+	if ev.VolumeID != nil {
+		b.SetVolumeID(*ev.VolumeID)
+	}
+	if _, err := b.Save(ctx); err != nil {
+		return fmt.Errorf("record failed history event: %w", err)
+	}
+
+	return nil
+}
+
+func historyOrderOptions(sortCol, sortDir string) []historyevent.OrderOption {
+	var dirOpt sql.OrderTermOption
+	if strings.EqualFold(sortDir, "asc") {
+		dirOpt = sql.OrderAsc()
+	} else {
+		dirOpt = sql.OrderDesc()
+	}
+
+	switch strings.ToLower(strings.TrimSpace(sortCol)) {
+	case "event":
+		return []historyevent.OrderOption{historyevent.ByEventType(dirOpt), historyevent.ByOccurredAt(sql.OrderDesc())}
+	case "series":
+		return []historyevent.OrderOption{historyevent.BySeriesField(series.FieldTitleCanonical, dirOpt), historyevent.ByOccurredAt(sql.OrderDesc())}
+	case "release", "chapter":
+		return []historyevent.OrderOption{historyevent.ByReleaseTitle(dirOpt), historyevent.ByOccurredAt(sql.OrderDesc())}
+	case "quality":
+		return []historyevent.OrderOption{historyevent.ByQualityTier(dirOpt), historyevent.ByOccurredAt(sql.OrderDesc())}
+	case "language":
+		return []historyevent.OrderOption{historyevent.ByLanguageCode(dirOpt), historyevent.ByOccurredAt(sql.OrderDesc())}
+	case "indexer":
+		return []historyevent.OrderOption{historyevent.BySourceName(dirOpt), historyevent.ByOccurredAt(sql.OrderDesc())}
+	default:
+		return []historyevent.OrderOption{historyevent.ByOccurredAt(dirOpt), historyevent.ByID(dirOpt)}
+	}
+}
+
+func mapHistoryItem(r *ent.HistoryEvent) HistoryItem {
+	item := HistoryItem{Entity: r}
+	if r.Edges.Series != nil {
+		item.SeriesName = r.Edges.Series.TitleCanonical
+	}
+	if r.Edges.Volume != nil {
+		item.VolumeDisplay = r.Edges.Volume.VolumeDisplay
+	}
+	if r.Edges.Chapter != nil {
+		item.ChapterDisplay = r.Edges.Chapter.NumberDisplay
+	}
+	return item
 }
 
 // ListBlocklist returns all blocked releases ordered newest first.
@@ -506,6 +688,25 @@ func (s *Service) ListBlocklist(ctx context.Context) ([]BlocklistRow, error) {
 	return out, nil
 }
 
+// GetBlocklistItem loads one BlocklistItem with its Series name for the Activity -> Blocklist details modal.
+func (s *Service) GetBlocklistItem(ctx context.Context, id uuid.UUID) (*BlocklistRow, error) {
+	r, err := s.store.ReadClient().BlocklistItem.Query().
+		Where(blocklistitem.IDEQ(id)).
+		WithSeries().
+		Only(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return nil, fmt.Errorf("%w: blocklist item not found", domain.ErrNotFound)
+		}
+		return nil, fmt.Errorf("get blocklist item: %w", err)
+	}
+	sName := ""
+	if r.Edges.Series != nil {
+		sName = r.Edges.Series.TitleCanonical
+	}
+	return &BlocklistRow{Entity: r, SeriesName: sName}, nil
+}
+
 // RemoveBlocklistItem deletes one BlocklistItem so future searches may grab it again.
 func (s *Service) RemoveBlocklistItem(ctx context.Context, id uuid.UUID) error {
 	if err := s.store.WriteClient().BlocklistItem.DeleteOneID(id).Exec(ctx); err != nil {
@@ -516,6 +717,29 @@ func (s *Service) RemoveBlocklistItem(ctx context.Context, id uuid.UUID) error {
 	}
 
 	return nil
+}
+
+// RemoveBlocklistItems deletes multiple BlocklistItem rows in a single statement.
+func (s *Service) RemoveBlocklistItems(ctx context.Context, ids []uuid.UUID) (int, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	n, err := s.store.WriteClient().BlocklistItem.Delete().
+		Where(blocklistitem.IDIn(ids...)).
+		Exec(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("delete blocklist items: %w", err)
+	}
+	return n, nil
+}
+
+// ClearBlocklist removes every BlocklistItem row.
+func (s *Service) ClearBlocklist(ctx context.Context) (int, error) {
+	n, err := s.store.WriteClient().BlocklistItem.Delete().Exec(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("clear blocklist: %w", err)
+	}
+	return n, nil
 }
 
 func (s *Service) enqueueGrabToClient(ctx context.Context, in GrabInput) (*ent.TrackedDownload, error) {

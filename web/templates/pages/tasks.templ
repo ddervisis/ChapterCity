@@ -22,15 +22,17 @@ templ TasksPage(meta view.PageMeta, data view.TasksPageView) {
 	}
 }
 
-// TasksContentFragment renders the live-polling tasks + recent command history panel.
+// TasksContentFragment renders the live-polling tasks + recent command history panel (3s active, 10s idle).
 templ TasksContentFragment(data view.TasksPageView) {
 	<div
 		id="tasks-panel"
+		hx-get={ view.QueryURL("/system/tasks", [][2]string{{"sort", data.SortCol}, {"dir", data.SortDir}}) }
 		if data.HasActive {
-			hx-get={ view.QueryURL("/system/tasks", [][2]string{{"sort", data.SortCol}, {"dir", data.SortDir}}) }
 			hx-trigger="every 3s"
-			hx-swap="outerHTML"
+		} else {
+			hx-trigger="every 10s"
 		}
+		hx-swap="outerHTML"
 		class="flex flex-col gap-6"
 	>
 		<section class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
