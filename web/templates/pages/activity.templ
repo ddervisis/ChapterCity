@@ -860,9 +860,23 @@ templ HistoryDetailsFragment(ev view.HistoryRowView) {
 					method="post"
 					action={ templ.SafeURL("/activity/history/" + ev.ID + "/failed") }
 					hx-post={ "/activity/history/" + ev.ID + "/failed" }
-					hx-target="#activity-history-panel"
-					hx-swap="outerHTML"
+					if ev.ReturnSeriesID != "" {
+						hx-target="#section-history-body"
+						hx-swap="innerHTML"
+					} else {
+						hx-target="#activity-history-panel"
+						hx-swap="outerHTML"
+					}
 				>
+					if ev.ReturnSeriesID != "" {
+						<input type="hidden" name="series_id" value={ ev.ReturnSeriesID }/>
+						if ev.ReturnScope != "" {
+							<input type="hidden" name="scope" value={ ev.ReturnScope }/>
+						}
+						if ev.ReturnVolumeID != "" {
+							<input type="hidden" name="volume_id" value={ ev.ReturnVolumeID }/>
+						}
+					}
 					<button
 						type="submit"
 						popovertarget="history-details-dialog"

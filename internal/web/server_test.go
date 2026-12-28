@@ -1285,7 +1285,7 @@ func assertManageFilesManualMapping(t *testing.T, srv *web.Server, libSvc *libra
 		"single_file_id": {unmatchedMFID},
 		"file_ids":       {unmatchedMFID},
 		"language_code":  {"ja"},
-	}, `id="dlg-lang-pill-`+unmatchedMFID+`"`, "Japanese", `id="dlg-lang-dialog-`+unmatchedMFID+`"`)
+	}, `id="dlg-lang-pill-`+unmatchedMFID+`"`, "Japanese", `id="dlg-lang-dialog-`+unmatchedMFID+`"`, `id="chapter-row-`+ch2ID+`" hx-swap-oob="outerHTML"`)
 
 	// Bulk Select Group via checked delete_ids OOB-updates input and resets bulk menu.
 	assertBulkFileHTMX(t, srv, seriesPath, url.Values{
@@ -1592,7 +1592,7 @@ func TestM3TasksIndexersYAMLAndInteractiveSearch(t *testing.T) {
 func assertSettingsDirtyChecksAndFSBrowser(t *testing.T, srv *web.Server) {
 	t.Helper()
 
-	assertGETContains(t, srv, "/settings/indexers", "Indexers &amp; YAML Scanlator Sources", domain.DefaultFlareSolverrURL, "fs-browser-dialog", "No Changes")
+	assertGETContains(t, srv, "/settings/indexers", "Configured Indexers", "add-tile-card", `/static/icons.svg#plus`, domain.DefaultFlareSolverrURL, "fs-browser-dialog", "No Changes")
 	cleanDirty := postSameOriginForm(t, srv, "/settings/indexers/dirty", url.Values{
 		"flaresolverr_url":    {domain.DefaultFlareSolverrURL},
 		"browser_cdp_url":     {domain.DefaultBrowserCDPURL},
@@ -1902,7 +1902,7 @@ func assertManifestSourcePicker(t *testing.T, srv *web.Server) {
 	if saveSel.Code != http.StatusSeeOther {
 		t.Fatalf("POST /settings/indexers/manifest/selection = %d, want 303", saveSel.Code)
 	}
-	assertGETContains(t, srv, "/settings/indexers", "Manifest Alpha", "yaml:manifest-alpha", "1 selected", `/static/icons.svg#list-check`, "Configured Indexers (0)", `id="configured-indexers-section"`, `id="yaml-definitions-section"`, "Add a Torznab/Newznab tracker or MangaDex API.")
+	assertGETContains(t, srv, "/settings/indexers", "Manifest Alpha", "yaml:manifest-alpha", "1 selected", `/static/icons.svg#list-check`, "Configured Indexers (0)", `id="configured-indexers-section"`, `id="yaml-definitions-section"`, "Add Indexer", "New Custom YAML")
 	assertIndexersExcludesYAMLPicker(t, srv)
 	assertHTMXConfiguredIndexerToggleAndDelete(t, srv)
 	assertHTMXDefinitionToggle(t, srv, "manifest-alpha", "Manifest Alpha")
@@ -2355,7 +2355,7 @@ func assertServarrCalendarFlows(t *testing.T, srv *web.Server) {
 
 func assertM5ConnectionsFlow(t *testing.T, srv *web.Server) {
 	t.Helper()
-	assertGETContains(t, srv, "/settings/connections", "Connect", "+ Add Connection")
+	assertGETContains(t, srv, "/settings/connections", "Connections", "add-tile-card", "Add Connection", `/static/icons.svg#plus`)
 	connRec := postSameOriginForm(t, srv, "/settings/connections", url.Values{
 		testFormName:     {"Home Komga"},
 		testFieldKind:    {"komga"},

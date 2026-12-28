@@ -347,6 +347,16 @@ type ImportExistingPageView struct {
 	ScanError           string
 }
 
+// SectionStatsOOB describes an out-of-band update for one section header's counter pill, hover info card, and disk size.
+type SectionStatsOOB struct {
+	ID        string
+	InfoTitle string
+	Total     int
+	Monitored int
+	WithFiles int
+	SizeLabel string
+}
+
 // SectionSearchOOB describes an out-of-band update for one section header's Automatic Search control.
 type SectionSearchOOB struct {
 	ID       string
@@ -368,7 +378,16 @@ type ChapterSwapOOB struct {
 	UpdateSearchState   bool
 	HasMonitoredTargets bool
 	SectionSearch       *SectionSearchOOB
+	SectionStats        *SectionStatsOOB
 	ToastMsg            string
+}
+
+// SeriesPollUpdate bundles active/watched chapter and volume rows plus next poll watch IDs for live 2s polling.
+type SeriesPollUpdate struct {
+	WatchChapters     []ChapterRowView
+	NextWatchChapters []string
+	WatchVolumes      []VolumeGroupView
+	NextWatchVolumes  []string
 }
 
 // ManageFilesBulkSwapView bundles OOB cell & nested-dialog updates after per-row or bulk Manage Files edits.
@@ -382,6 +401,10 @@ type ManageFilesBulkSwapView struct {
 	Label              string
 	LanguageOptions    []SelectOption
 	QualityTierOptions []SelectOption
+	UpdatedChapters    []ChapterRowView
+	ChapterCols        []TableColumnView
+	UpdatedVolumes     []VolumeGroupView
+	VolumeCols         []TableColumnView
 	ToastMsg           string
 }
 
@@ -418,6 +441,10 @@ type VolumeGroupView struct {
 	TotalCount        int
 	SizeBytes         int64
 	SizeLabel         string
+	DownloadState     string // "", "searching", "queued", "downloading", "importing", "failed"
+	DownloadProgress  int
+	DownloadLabel     string
+	DownloadError     string
 	Chapters          []ChapterRowView
 	VolumeFiles       []VolumePackFileView
 }
@@ -815,21 +842,24 @@ type QueuePageView struct {
 
 // HistoryRowView represents one audit entry on Activity -> History.
 type HistoryRowView struct {
-	ID            string
-	SeriesID      string
-	SeriesTitle   string
-	EventType     string
-	TargetLabel   string
-	ReleaseTitle  string
-	SourceName    string
-	QualityLabel  string
-	Language      string
-	Protocol      string
-	ReleaseGroup  string
-	RelativePath  string
-	Message       string
-	VerifiedLabel string
-	OccurredAt    TimestampView
+	ID             string
+	SeriesID       string
+	SeriesTitle    string
+	EventType      string
+	TargetLabel    string
+	ReleaseTitle   string
+	SourceName     string
+	QualityLabel   string
+	Language       string
+	Protocol       string
+	ReleaseGroup   string
+	RelativePath   string
+	Message        string
+	VerifiedLabel  string
+	OccurredAt     TimestampView
+	ReturnSeriesID string
+	ReturnScope    string
+	ReturnVolumeID string
 }
 
 // HistoryPageView backs Activity -> History (/activity/history).
@@ -849,6 +879,8 @@ type HistoryPageView struct {
 // SeriesHistoryDialogView backs the History modal opened from the Series Detail top toolbar or section headers.
 type SeriesHistoryDialogView struct {
 	SeriesID     string
+	Scope        string
+	VolumeID     string
 	Heading      string
 	EmptyMessage string
 	Items        []HistoryRowView

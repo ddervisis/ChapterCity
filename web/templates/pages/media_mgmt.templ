@@ -17,18 +17,6 @@ templ MediaManagementPage(meta view.PageMeta, data view.MediaManagementView) {
 			@components.SettingsSaveButton("media-mgmt-form", false)
 		</div>
 		<section class="flex w-full flex-col gap-6 p-4 md:p-6">
-			<div class="surface flex flex-wrap items-center justify-between gap-4 rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
-				<div>
-					<p class="eyebrow text-ink">Settings</p>
-					<h1 class="mt-1 font-display text-3xl font-black text-ink">Media Management</h1>
-					<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
-						Configure naming templates, hardlinks, Recycle Bin retention, CBZ image format, and root folders.
-					</p>
-				</div>
-				<button type="button" popovertarget="add-root-folder-dialog" class="cap min-h-10 bg-leaf px-4 text-xs text-ink">
-					+ Add Root Folder
-				</button>
-			</div>
 			<form id="media-mgmt-form" method="post" action="/settings/media" hidden></form>
 			<div
 				class="flex flex-col gap-6"
@@ -188,17 +176,12 @@ templ MediaManagementPage(meta view.PageMeta, data view.MediaManagementView) {
 					</div>
 				</section>
 			</div>
-			<section id="root-folders" class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-6 shadow-key-sm">
-				<div class="flex flex-wrap items-center justify-between gap-3 border-b-2 border-line pb-3">
-					<div>
-						<h2 class="font-display text-xl font-black text-ink">Root Folders</h2>
-						<p class="mt-0.5 text-xs font-semibold text-muted">
-							Named root folders on disk (e.g. Manga, Manhwa, Webtoons) with default Quality and Release Profiles for newly added series.
-						</p>
-					</div>
-					<button type="button" popovertarget="add-root-folder-dialog" class="cap min-h-9 bg-leaf px-4 text-xs text-ink">
-						+ Add Root Folder
-					</button>
+			<section id="root-folders" class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-6">
+				<div class="border-b-2 border-line pb-3">
+					<h2 class="font-display text-xl font-black text-ink">Root Folders</h2>
+					<p class="mt-0.5 text-xs font-semibold text-muted">
+						Named root folders on disk (e.g. Manga, Manhwa, Webtoons) with default Quality and Release Profiles for newly added series.
+					</p>
 				</div>
 				if len(data.Libraries) > 0 {
 					<div class="mt-4 overflow-x-auto rounded-xl border-2 border-ink bg-paper">
@@ -265,14 +248,20 @@ templ MediaManagementPage(meta view.PageMeta, data view.MediaManagementView) {
 						@rootFolderFormModal("edit-lib-"+lib.ID, "Edit — "+lib.Name, "/settings/root-folders/"+lib.ID, lib, data, true)
 					}
 				} else {
-					<div class="mt-4 flex flex-col items-center gap-3 rounded-xl border-2 border-dashed border-line bg-paper p-8 text-center">
-						<p class="font-display text-base font-black text-ink">No root folders configured yet</p>
-						<p class="max-w-md text-xs font-semibold text-muted">Add your first root folder (for example, Manga at <code class="rounded bg-paper-soft px-1 font-mono">/data/manga</code>) before adding series.</p>
-						<button type="button" popovertarget="add-root-folder-dialog" class="cap mt-1 min-h-9 bg-leaf px-4 text-xs text-ink">
-							+ Add Root Folder
-						</button>
-					</div>
+					<p class="mt-4 text-xs font-semibold text-muted">
+						No root folders configured yet — add your first root folder (for example, Manga at <code class="rounded bg-paper px-1 font-mono">/data/manga</code>) before adding series.
+					</p>
 				}
+				<button
+					type="button"
+					popovertarget="add-root-folder-dialog"
+					class="add-row-bar mt-4"
+					title="Add Root Folder"
+					aria-label="Add Root Folder"
+				>
+					<svg class="size-5" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#plus"></use></svg>
+					<span>Add Root Folder</span>
+				</button>
 			</section>
 			@rootFolderFormModal("add-root-folder-dialog", "Add Root Folder", "/settings/root-folders", view.LibraryView{}, data, false)
 			@components.FileBrowserDialog()

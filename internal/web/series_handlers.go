@@ -919,10 +919,24 @@ func mapVolumeGroupsWithActivity(d *library.SeriesDetail) []view.VolumeGroupView
 		vg.SizeBytes, vg.SizeLabel, vg.MonitoredCount = sumVolumeGroupStats(g)
 		vg.TotalCount = len(vg.Chapters)
 		vg.VolumeFiles = mapVolumePackFilesToView(g.VolumeFiles)
+		applyVolumeGroupActivity(&vg, volDL, volFail, volSearching, searchAll)
 		out = append(out, vg)
 	}
 
 	return out
+}
+
+func applyVolumeGroupActivity(vg *view.VolumeGroupView, volDL, volFail *ent.TrackedDownload, volSearching, searchAll bool) {
+	if vg.VolumeID == "" {
+		return
+	}
+	searching := volSearching || (searchAll && vg.Monitored && len(vg.VolumeFiles) == 0)
+	tmp := view.ChapterRowView{Owned: len(vg.VolumeFiles) > 0}
+	applyChapterActivity(&tmp, nil, volDL, nil, volFail, searching)
+	vg.DownloadState = tmp.DownloadState
+	vg.DownloadProgress = tmp.DownloadPct
+	vg.DownloadLabel = tmp.DownloadLabel
+	vg.DownloadError = tmp.DownloadError
 }
 
 func sumVolumeGroupStats(g library.VolumeGroup) (sizeBytes int64, sizeLabel string, monitored int) {
