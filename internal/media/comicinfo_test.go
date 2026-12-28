@@ -45,6 +45,25 @@ func TestComicInfoFormatRoundTripAndVolumeDetection(t *testing.T) {
 	}
 }
 
+func TestComicInfoQualityTierHintRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	offCI := media.ComicInfo{Series: testComicSeries, Number: "12"}
+	offCI.SetQualityTier(domain.QualityTierOfficialDigitalChapter)
+	offRaw, err := media.MarshalComicInfo(offCI)
+	if err != nil {
+		t.Fatalf("MarshalComicInfo official chapter: %v", err)
+	}
+	offParsed, _, err := media.UnmarshalComicInfoLimited(bytes.NewReader(offRaw), int64(len(offRaw)+64))
+	if err != nil {
+		t.Fatalf("UnmarshalComicInfoLimited official chapter: %v", err)
+	}
+	gotTier, ok := offParsed.QualityTierHint()
+	if !ok || gotTier != domain.QualityTierOfficialDigitalChapter || !offParsed.HasOfficialPublisher() {
+		t.Fatalf("QualityTierHint = (%q, %v) HasOfficial=%v, want official_digital_chapter / true", gotTier, ok, offParsed.HasOfficialPublisher())
+	}
+}
+
 func TestResolveArchiveNumbers(t *testing.T) {
 	t.Parallel()
 

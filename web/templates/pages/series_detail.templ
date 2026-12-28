@@ -1178,9 +1178,14 @@ templ volumePackFilesPanel(seriesID string, files []view.VolumePackFileView, has
 							}
 						</td>
 						<td class="px-3 py-2 whitespace-nowrap">
-							<span class="rounded-full border border-ink bg-leaf-soft px-2 py-0.5 font-display text-[11px] font-extrabold text-ink">
-								{ vf.Format } · { vf.QualityLabel }
-							</span>
+							<div class="inline-flex flex-wrap items-center gap-1.5">
+								<span class="rounded-full border border-ink bg-leaf-soft px-2 py-0.5 font-display text-[11px] font-extrabold text-ink">
+									{ vf.Format } · { vf.QualityLabel }
+								</span>
+								if vf.IsOfficial {
+									<span class="rounded-full border border-ink bg-butter-soft px-2 py-0.5 font-display text-[10px] font-black text-ink" title="Official publisher release">✓ Official</span>
+								}
+							</div>
 						</td>
 						<td class="w-12 px-3 py-1.5 text-right whitespace-nowrap">
 							<button
@@ -1378,14 +1383,19 @@ templ volumeColumnCell(key string, grp view.VolumeGroupView) {
 		case "status":
 			<td class="px-3 py-2 whitespace-nowrap">
 				if len(grp.VolumeFiles) > 0 {
-					<span
-						class="rounded-full border border-ink bg-leaf-soft px-2 py-0.5 font-display text-[11px] font-extrabold text-ink"
-						if grp.VolumeFiles[0].PageCount > 0 {
-							title={ fmt.Sprintf("Verified · %d pages", grp.VolumeFiles[0].PageCount) }
+					<div class="inline-flex flex-wrap items-center gap-1.5">
+						<span
+							class="rounded-full border border-ink bg-leaf-soft px-2 py-0.5 font-display text-[11px] font-extrabold text-ink"
+							if grp.VolumeFiles[0].PageCount > 0 {
+								title={ fmt.Sprintf("Verified · %d pages", grp.VolumeFiles[0].PageCount) }
+							}
+						>
+							{ grp.VolumeFiles[0].Format } · { grp.VolumeFiles[0].QualityLabel }
+						</span>
+						if grp.VolumeFiles[0].IsOfficial {
+							<span class="rounded-full border border-ink bg-butter-soft px-2 py-0.5 font-display text-[10px] font-black text-ink" title="Official publisher release">✓ Official</span>
 						}
-					>
-						{ grp.VolumeFiles[0].Format } · { grp.VolumeFiles[0].QualityLabel }
-					</span>
+					</div>
 				} else if grp.Monitored {
 					<span class="rounded-full border border-ink bg-butter-soft px-2.5 py-0.5 font-display text-[11px] font-extrabold text-ink">Missing</span>
 				} else {
@@ -1596,6 +1606,9 @@ templ chapterColumnCell(key string, ch view.ChapterRowView) {
 						>
 							{ ch.StatusLabel }
 						</span>
+						if ch.IsOfficial {
+							<span class="rounded-full border border-ink bg-butter-soft px-2 py-0.5 font-display text-[10px] font-black text-ink" title="Official publisher release">✓ Official</span>
+						}
 					} else if ch.DownloadState == "" {
 						if ch.Monitored {
 							<span class="rounded-full border border-ink bg-butter-soft px-2.5 py-0.5 font-display text-[11px] font-extrabold text-ink">Missing</span>

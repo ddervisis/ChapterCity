@@ -910,10 +910,12 @@ func mapVolumePackFilesToView(files []*ent.MediaFile) []view.VolumePackFileView 
 	}
 	out := make([]view.VolumePackFileView, 0, len(files))
 	for _, mf := range files {
+		qt := domain.QualityTier(mf.QualityTier)
 		out = append(out, view.VolumePackFileView{
 			Filename:       path.Base(mf.RelativePath),
 			Format:         strings.ToUpper(string(mf.FileFormat)),
-			QualityLabel:   domain.QualityTier(mf.QualityTier).Label(),
+			QualityLabel:   qt.Label(),
+			IsOfficial:     qt.IsOfficial(),
 			LanguageLabel:  domain.LanguageLabel(mf.LanguageCode),
 			ScanlatorGroup: mf.ScanlatorGroup,
 			PageCount:      mf.PageCount,
@@ -1062,6 +1064,7 @@ func mapChapterRowToView(ch *ent.Chapter, qp domain.QualityProfileSpec, rp *doma
 
 	statusLabel := "Missing"
 	viaVolume := ""
+	isOfficial := false
 	var (
 		pageCount       int
 		sizeBytes       int64
@@ -1078,7 +1081,9 @@ func mapChapterRowToView(ch *ent.Chapter, qp domain.QualityProfileSpec, rp *doma
 		statusLabel = "Owned"
 		if ch.Edges.MediaFile != nil {
 			mf := ch.Edges.MediaFile
-			statusLabel = strings.ToUpper(string(mf.FileFormat)) + " · " + domain.QualityTier(mf.QualityTier).Label()
+			qt := domain.QualityTier(mf.QualityTier)
+			isOfficial = qt.IsOfficial()
+			statusLabel = strings.ToUpper(string(mf.FileFormat)) + " · " + qt.Label()
 			pageCount = mf.PageCount
 			sizeBytes = mf.SizeBytes
 			sizeLabel = formatByteSize(mf.SizeBytes)
@@ -1104,6 +1109,7 @@ func mapChapterRowToView(ch *ent.Chapter, qp domain.QualityProfileSpec, rp *doma
 		Title:           ch.Title,
 		Monitored:       ch.Monitored,
 		Owned:           owned,
+		IsOfficial:      isOfficial,
 		StatusLabel:     statusLabel,
 		ViaVolumeLabel:  viaVolume,
 		Source:          string(ch.MetadataSource),

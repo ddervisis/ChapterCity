@@ -636,6 +636,7 @@ func buildImportComicInfo(ser *ent.Series, td *ent.TrackedDownload, target resol
 		ScanInformation: td.ScanlatorGroup,
 		Manga:           "Yes",
 	}
+	ci.SetQualityTier(domain.QualityTier(td.QualityTier))
 	if ser.ReadingMode == "rtl" {
 		ci.Manga = "YesAndRightToLeft"
 	}

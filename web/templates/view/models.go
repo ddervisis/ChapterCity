@@ -241,6 +241,7 @@ type ChapterRowView struct {
 	Monitored       bool
 	SeriesMonitored bool
 	Owned           bool
+	IsOfficial      bool
 	StatusLabel     string
 	ViaVolumeLabel  string
 	DownloadState   string // "", "searching", "queued", "downloading", "verifying", "completed", "importing", "import_pending", "failed"
@@ -376,6 +377,7 @@ type VolumePackFileView struct {
 	Filename       string
 	Format         string
 	QualityLabel   string
+	IsOfficial     bool
 	LanguageLabel  string
 	ScanlatorGroup string
 	PageCount      int

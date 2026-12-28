@@ -465,8 +465,12 @@ func buildScannedArchive(relPath string, info *media.ArchiveInfo) scannedArchive
 	if resolved.IsVolumePack {
 		tier = tier.ToVolumeTier()
 	}
-	if info.ComicInfo != nil && info.ComicInfo.HasOfficialPublisher() {
-		tier = tier.ToOfficialTier()
+	if info.ComicInfo != nil {
+		if hint, ok := info.ComicInfo.QualityTierHint(); ok {
+			tier = hint
+		} else if info.ComicInfo.HasOfficialPublisher() {
+			tier = tier.ToOfficialTier()
+		}
 	}
 
 	out := scannedArchive{
@@ -621,18 +625,19 @@ func (s *Service) pruneStaleMediaFiles(ctx context.Context, existingByPath map[s
 
 func (s *Service) upsertMediaFile(ctx context.Context, seriesID uuid.UUID, item scannedArchive, existing *ent.MediaFile) (*ent.MediaFile, error) {
 	if existing != nil {
-		return s.updateMediaFile(ctx, existing.ID, item)
+		return s.updateMediaFile(ctx, existing, item)
 	}
 
 	return s.createMediaFile(ctx, seriesID, item)
 }
 
-func (s *Service) updateMediaFile(ctx context.Context, id uuid.UUID, item scannedArchive) (*ent.MediaFile, error) {
-	u := s.store.WriteClient().MediaFile.UpdateOneID(id).
+func (s *Service) updateMediaFile(ctx context.Context, existing *ent.MediaFile, item scannedArchive) (*ent.MediaFile, error) {
+	tier := preserveOrUpgradeQualityTier(domain.QualityTier(existing.QualityTier), item.qualityTier)
+	u := s.store.WriteClient().MediaFile.UpdateOneID(existing.ID).
 		SetFileFormat(mediafile.FileFormat(item.info.Format)).
 		SetSizeBytes(item.info.SizeBytes).
 		SetPageCount(item.info.PageCount).
-		SetQualityTier(mediafile.QualityTier(item.qualityTier)).
+		SetQualityTier(mediafile.QualityTier(tier)).
 		SetLanguageCode(item.lang).
 		SetScanlatorGroup(item.group).
 		SetIsVolumePack(item.isVol).
@@ -655,6 +660,24 @@ func (s *Service) updateMediaFile(ctx context.Context, id uuid.UUID, item scanne
 	}
 
 	return u.Save(ctx)
+}
+
+// preserveOrUpgradeQualityTier prevents disk rescans from downgrading an already-classified
+// Official Digital (or manually edited) MediaFile back to a generic filename-parsed tier.
+func preserveOrUpgradeQualityTier(existing, scanned domain.QualityTier) domain.QualityTier {
+	if existing == "" {
+		return scanned
+	}
+	if scanned.IsOfficial() && !existing.IsOfficial() {
+		return scanned
+	}
+	if scanned.IsVolumeTier() && !existing.IsVolumeTier() {
+		if existing.IsOfficial() {
+			return scanned.ToOfficialTier()
+		}
+		return scanned
+	}
+	return existing
 }
 
 func (s *Service) createMediaFile(ctx context.Context, seriesID uuid.UUID, item scannedArchive) (*ent.MediaFile, error) {

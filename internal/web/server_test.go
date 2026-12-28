@@ -792,6 +792,7 @@ func TestSeriesDetailZeroChapterVolumePackRendering(t *testing.T) {
 		`id="table-options-volumes"`,
 		"Volume 2",
 		"CBZ · Official Digital Volume",
+		"✓ Official",
 		"Starlight Almanac - Vol. 02.cbz",
 		"Missing",
 	)

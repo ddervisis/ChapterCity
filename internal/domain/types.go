@@ -184,6 +184,11 @@ func (q QualityTier) ToVolumeTier() QualityTier {
 	}
 }
 
+// IsOfficial reports whether q represents an official digital chapter or volume release.
+func (q QualityTier) IsOfficial() bool {
+	return q == QualityTierOfficialDigitalVolume || q == QualityTierOfficialDigitalChapter
+}
+
 // ToOfficialTier promotes a non-raw chapter/volume tier to its official digital counterpart.
 func (q QualityTier) ToOfficialTier() QualityTier {
 	switch q {
