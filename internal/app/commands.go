@@ -10,7 +10,6 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/auth"
 	"github.com/ddervisis/ChapterCity/internal/db"
 	"github.com/ddervisis/ChapterCity/internal/ent"
-	"github.com/ddervisis/ChapterCity/internal/ent/chapter"
 	"github.com/ddervisis/ChapterCity/internal/ent/command"
 	"github.com/ddervisis/ChapterCity/internal/jobs"
 	"github.com/ddervisis/ChapterCity/internal/library"
@@ -58,9 +57,9 @@ func registerCommandHandlers(q *jobs.Queue, store *db.Store, authSvc *auth.Servi
 
 	q.Register(command.NameRefreshSeries, buildRefreshHandler(libSvc))
 	q.Register(command.NameDiskScan, buildDiskScanHandler(libSvc))
-	q.Register(command.NameSeriesSearch, buildAutoSearchHandler(store, acqSvc))
-	q.Register(command.NameVolumeSearch, buildAutoSearchHandler(store, acqSvc))
-	q.Register(command.NameChapterSearch, buildAutoSearchHandler(store, acqSvc))
+	q.Register(command.NameSeriesSearch, buildAutoSearchHandler(acqSvc))
+	q.Register(command.NameVolumeSearch, buildAutoSearchHandler(acqSvc))
+	q.Register(command.NameChapterSearch, buildAutoSearchHandler(acqSvc))
 
 	q.Register(command.NameRssSync, func(ctx context.Context, _ *ent.Command) (string, error) {
 		res, err := acqSvc.RunRSSSync(ctx)
@@ -129,7 +128,7 @@ func buildDiskScanHandler(libSvc *library.Service) jobs.Handler {
 	}
 }
 
-func buildAutoSearchHandler(store *db.Store, acqSvc *acquisition.Service) jobs.Handler {
+func buildAutoSearchHandler(acqSvc *acquisition.Service) jobs.Handler {
 	return func(ctx context.Context, cmd *ent.Command) (string, error) {
 		seriesID, ok := parseCommandUUID(cmd.BodyJSON, "series_id")
 		if !ok {
@@ -147,51 +146,11 @@ func buildAutoSearchHandler(store *db.Store, acqSvc *acquisition.Service) jobs.H
 			req.ChapterID = &cid
 		}
 
-		// For Series-level automatic search, skip cleanly when zero chapters are monitored.
-		if req.VolumeID == nil && req.ChapterID == nil {
-			monCount, err := store.ReadClient().Chapter.Query().
-				Where(chapter.SeriesIDEQ(seriesID), chapter.MonitoredEQ(true)).
-				Count(ctx)
-			if err != nil {
-				return "", err
-			}
-			if monCount == 0 {
-				return "Skipped series search: no monitored chapters.", nil
-			}
-		}
-
-		resp, err := acqSvc.InteractiveSearch(ctx, req)
+		res, err := acqSvc.AutoSearchAndGrab(ctx, req)
 		if err != nil {
 			return "", err
 		}
-
-		for _, cand := range resp.Candidates {
-			if !cand.Score.Accepted {
-				continue
-			}
-			var idxUUID *uuid.UUID
-			if parsedIdx, pErr := uuid.Parse(cand.Release.IndexerID); pErr == nil {
-				idxUUID = &parsedIdx
-			}
-			if gErr := acqSvc.GrabRelease(ctx, acquisition.GrabInput{
-				SeriesID:       seriesID,
-				ChapterID:      req.ChapterID,
-				VolumeID:       req.VolumeID,
-				IndexerID:      idxUUID,
-				ReleaseTitle:   cand.Release.Title,
-				IndexerName:    cand.Release.IndexerName,
-				Protocol:       cand.Release.Protocol,
-				DownloadURL:    cand.Release.DownloadURL,
-				QualityTier:    string(cand.Parsed.QualityTier),
-				LanguageCode:   cand.Parsed.LanguageCode,
-				ScanlatorGroup: cand.Parsed.ScanlatorGroup,
-			}); gErr != nil {
-				return "", gErr
-			}
-			return fmt.Sprintf("Grabbed top candidate: %s (%s).", cand.Release.Title, cand.Release.IndexerName), nil
-		}
-
-		return fmt.Sprintf("Searched %s (%d candidate(s), none accepted by profile).", resp.TargetLabel, len(resp.Candidates)), nil
+		return res.FormatSummary(), nil
 	}
 }
 
