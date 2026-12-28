@@ -24,8 +24,8 @@ func TestIconSpriteCoverageAndLucideUniformity(t *testing.T) {
 	defined := parseAndValidateIconSprite(t)
 	referenced := collectTemplateIconRefs(t)
 
-	// Symbols referenced dynamically via Go helpers (queueStatusIconID, historyEventIconID) or brand mark.
-	for _, dyn := range []string{"logo", "cloud", "cloud-download", "pause"} {
+	// Symbols referenced dynamically via Go helpers (queueStatusIconID, historyEventIconID).
+	for _, dyn := range []string{"cloud", "cloud-download", "pause"} {
 		referenced[dyn] = true
 	}
 
@@ -72,9 +72,6 @@ func parseAndValidateIconSprite(t *testing.T) map[string]string {
 
 func validateLucideSymbolAttrs(t *testing.T, id, attrs string) {
 	t.Helper()
-	if id == "logo" {
-		return
-	}
 	if !strings.Contains(attrs, `stroke-width="2"`) {
 		t.Errorf("symbol %q must use Lucide uniform stroke-width=\"2\": %s", id, attrs)
 	}
