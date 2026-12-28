@@ -16,224 +16,207 @@ templ ProfilesPage(meta view.PageMeta, data view.ProfilesPageView) {
 			@components.SettingsAdvancedToggle(meta.ShowAdvanced, "/settings/profiles")
 		</div>
 		<section class="flex w-full flex-col gap-8 p-4 md:p-6">
-			<div class="surface rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
-				<p class="eyebrow text-ink">Settings</p>
-				<h1 class="mt-1 font-display text-3xl font-black text-ink">Quality &amp; Release Profiles</h1>
-				<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
-					Rank preferred quality tiers, set upgrade cutoffs, and filter release groups, languages, and keywords.
-				</p>
-			</div>
 			<div class="flex flex-col gap-4">
-				<div class="flex flex-wrap items-center justify-between gap-3">
-					<h2 class="font-display text-2xl font-black text-ink">Quality Profiles</h2>
-					<button type="button" popovertarget="add-quality-profile-dialog" class="cap min-h-9 bg-leaf px-4 text-xs text-ink">
-						+ Add Quality Profile
-					</button>
-				</div>
-				if len(data.QualityProfiles) > 0 {
-					<div class="grid gap-4 lg:grid-cols-2">
-						for _, qp := range data.QualityProfiles {
-							<article class="surface flex flex-col gap-4 rounded-2xl border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
-								<div class="flex flex-col gap-4">
-									<div class="flex items-start justify-between gap-2">
-										<div class="min-w-0">
-											<h3 class="font-display text-lg font-black text-ink">{ qp.Name }</h3>
-											<p class="mt-0.5 text-xs font-bold text-muted">
-												Cutoff: <span class="text-ink">{ qp.CutoffLabel }</span>
-												if qp.UpgradeAllowed {
-													· Upgrades Enabled
-												} else {
-													· Upgrades Disabled
-												}
-												if qp.UpgradeVolumeOverChapters {
-													· Prefer Volume Packs
-												}
-											</p>
-										</div>
-										<div class="flex shrink-0 items-center gap-0.5">
-											<button
-												type="button"
-												popovertarget={ "edit-qp-" + qp.ID }
-												class="icon-action"
-												title={ "Edit " + qp.Name }
-												aria-label={ "Edit " + qp.Name }
-											>
-												<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#edit"></use></svg>
-											</button>
-											<form method="post" action={ templ.SafeURL("/settings/profiles/quality/" + qp.ID + "/delete") } class="inline-flex">
-												<button
-													type="submit"
-													class="icon-action icon-action--danger"
-													title={ "Delete " + qp.Name }
-													aria-label={ "Delete " + qp.Name }
-												>
-													<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#trash"></use></svg>
-												</button>
-											</form>
-										</div>
+				<h2 class="font-display text-2xl font-black text-ink">Quality Profiles</h2>
+				<div class="grid gap-4 lg:grid-cols-2">
+					for _, qp := range data.QualityProfiles {
+						<article class="surface flex flex-col gap-4 rounded-2xl border-2 border-ink bg-paper-soft p-5">
+							<div class="flex flex-col gap-4">
+								<div class="flex items-start justify-between gap-2">
+									<div class="min-w-0">
+										<h3 class="font-display text-lg font-black text-ink">{ qp.Name }</h3>
+										<p class="mt-0.5 text-xs font-bold text-muted">
+											Cutoff: <span class="text-ink">{ qp.CutoffLabel }</span>
+											if qp.UpgradeAllowed {
+												· Upgrades Enabled
+											} else {
+												· Upgrades Disabled
+											}
+											if qp.UpgradeVolumeOverChapters {
+												· Prefer Volume Packs
+											}
+										</p>
 									</div>
-									<ol class="m-0 flex list-none flex-col gap-1.5 p-0">
-										for _, tier := range qp.Tiers {
-											<li class="flex items-center justify-between gap-2 rounded-xl border border-line bg-paper px-3 py-2 text-xs font-bold text-ink">
-												<span class="flex items-center gap-2">
-													if tier.Enabled {
-														<span class="inline-block size-2.5 rounded-full border border-ink bg-leaf" aria-hidden="true"></span>
-													} else {
-														<span class="inline-block size-2.5 rounded-full border border-line bg-paper-deep" aria-hidden="true"></span>
-													}
-													<span>{ tier.Label }</span>
-												</span>
-												<span class="flex items-center gap-0.5">
-													<form method="post" action={ templ.SafeURL("/settings/profiles/quality/" + qp.ID + "/move") } class="inline-flex">
-														<input type="hidden" name="tier" value={ tier.Tier }/>
-														<input type="hidden" name="direction" value="up"/>
-														<button
-															type="submit"
-															disabled?={ tier.IsFirst }
-															class="icon-action"
-															title={ "Move " + tier.Label + " up" }
-															aria-label={ "Move " + tier.Label + " up" }
-														>
-															<svg class="size-4" aria-hidden="true"><use href="/static/icons.svg#arrow-up"></use></svg>
-														</button>
-													</form>
-													<form method="post" action={ templ.SafeURL("/settings/profiles/quality/" + qp.ID + "/move") } class="inline-flex">
-														<input type="hidden" name="tier" value={ tier.Tier }/>
-														<input type="hidden" name="direction" value="down"/>
-														<button
-															type="submit"
-															disabled?={ tier.IsLast }
-															class="icon-action"
-															title={ "Move " + tier.Label + " down" }
-															aria-label={ "Move " + tier.Label + " down" }
-														>
-															<svg class="size-4" aria-hidden="true"><use href="/static/icons.svg#arrow-down"></use></svg>
-														</button>
-													</form>
-												</span>
-											</li>
-										}
-									</ol>
+									<div class="flex shrink-0 items-center gap-0.5">
+										<button
+											type="button"
+											popovertarget={ "edit-qp-" + qp.ID }
+											class="icon-action"
+											title={ "Edit " + qp.Name }
+											aria-label={ "Edit " + qp.Name }
+										>
+											<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#edit"></use></svg>
+										</button>
+										<form method="post" action={ templ.SafeURL("/settings/profiles/quality/" + qp.ID + "/delete") } class="inline-flex">
+											<button
+												type="submit"
+												class="icon-action icon-action--danger"
+												title={ "Delete " + qp.Name }
+												aria-label={ "Delete " + qp.Name }
+											>
+												<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#trash"></use></svg>
+											</button>
+										</form>
+									</div>
 								</div>
-							</article>
-							@qualityProfileFormModal("edit-qp-"+qp.ID, "Edit — "+qp.Name, "/settings/profiles/quality/"+qp.ID, qp, data, true)
-						}
-					</div>
-				} else {
-					<div class="surface flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-line bg-paper-soft p-8 text-center">
-						<p class="font-display text-lg font-black text-ink">No quality profiles configured yet</p>
-						<p class="max-w-md text-xs font-semibold text-muted">Create a quality profile to define accepted release formats and upgrade cutoffs.</p>
-						<button type="button" popovertarget="add-quality-profile-dialog" class="cap mt-1 min-h-9 bg-leaf px-4 text-xs text-ink">
-							+ Add Quality Profile
-						</button>
-					</div>
-				}
-			</div>
-			<div class="flex flex-col gap-4">
-				<div class="flex flex-wrap items-center justify-between gap-3">
-					<h2 class="font-display text-2xl font-black text-ink">Release Profiles</h2>
-					<button type="button" popovertarget="add-release-profile-dialog" class="cap min-h-9 bg-leaf px-4 text-xs text-ink">
-						+ Add Release Profile
+								<ol class="m-0 flex list-none flex-col gap-1.5 p-0">
+									for _, tier := range qp.Tiers {
+										<li class="flex items-center justify-between gap-2 rounded-xl border border-line bg-paper px-3 py-2 text-xs font-bold text-ink">
+											<span class="flex items-center gap-2">
+												if tier.Enabled {
+													<span class="inline-block size-2.5 rounded-full border border-ink bg-leaf" aria-hidden="true"></span>
+												} else {
+													<span class="inline-block size-2.5 rounded-full border border-line bg-paper-deep" aria-hidden="true"></span>
+												}
+												<span>{ tier.Label }</span>
+											</span>
+											<span class="flex items-center gap-0.5">
+												<form method="post" action={ templ.SafeURL("/settings/profiles/quality/" + qp.ID + "/move") } class="inline-flex">
+													<input type="hidden" name="tier" value={ tier.Tier }/>
+													<input type="hidden" name="direction" value="up"/>
+													<button
+														type="submit"
+														disabled?={ tier.IsFirst }
+														class="icon-action"
+														title={ "Move " + tier.Label + " up" }
+														aria-label={ "Move " + tier.Label + " up" }
+													>
+														<svg class="size-4" aria-hidden="true"><use href="/static/icons.svg#arrow-up"></use></svg>
+													</button>
+												</form>
+												<form method="post" action={ templ.SafeURL("/settings/profiles/quality/" + qp.ID + "/move") } class="inline-flex">
+													<input type="hidden" name="tier" value={ tier.Tier }/>
+													<input type="hidden" name="direction" value="down"/>
+													<button
+														type="submit"
+														disabled?={ tier.IsLast }
+														class="icon-action"
+														title={ "Move " + tier.Label + " down" }
+														aria-label={ "Move " + tier.Label + " down" }
+													>
+														<svg class="size-4" aria-hidden="true"><use href="/static/icons.svg#arrow-down"></use></svg>
+													</button>
+												</form>
+											</span>
+										</li>
+									}
+								</ol>
+							</div>
+						</article>
+						@qualityProfileFormModal("edit-qp-"+qp.ID, "Edit — "+qp.Name, "/settings/profiles/quality/"+qp.ID, qp, data, true)
+					}
+					<button
+						type="button"
+						popovertarget="add-quality-profile-dialog"
+						class="add-tile-card"
+						title="Add Quality Profile"
+						aria-label="Add Quality Profile"
+					>
+						<svg class="size-8" width="32" height="32" aria-hidden="true"><use href="/static/icons.svg#plus"></use></svg>
+						<span>Add Quality Profile</span>
 					</button>
 				</div>
-				if len(data.ReleaseProfiles) > 0 {
-					<div class="grid gap-4 lg:grid-cols-2">
-						for _, rp := range data.ReleaseProfiles {
-							<article class="surface flex flex-col gap-4 rounded-2xl border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
-								<div class="flex flex-col gap-3">
-									<div class="flex items-start justify-between gap-2">
-										<div class="min-w-0">
-											<h3 class="font-display text-lg font-black text-ink">{ rp.Name }</h3>
-											<p class="text-xs font-bold text-muted">Preferred source protocol: <span class="text-ink uppercase">{ rp.PreferProtocol }</span></p>
-										</div>
-										<div class="flex shrink-0 items-center gap-0.5">
-											<button
-												type="button"
-												popovertarget={ "edit-rp-" + rp.ID }
-												class="icon-action"
-												title={ "Edit " + rp.Name }
-												aria-label={ "Edit " + rp.Name }
-											>
-												<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#edit"></use></svg>
-											</button>
-											<form method="post" action={ templ.SafeURL("/settings/profiles/release/" + rp.ID + "/delete") } class="inline-flex">
-												<button
-													type="submit"
-													class="icon-action icon-action--danger"
-													title={ "Delete " + rp.Name }
-													aria-label={ "Delete " + rp.Name }
-												>
-													<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#trash"></use></svg>
-												</button>
-											</form>
-										</div>
+			</div>
+			<div class="flex flex-col gap-4">
+				<h2 class="font-display text-2xl font-black text-ink">Release Profiles</h2>
+				<div class="grid gap-4 lg:grid-cols-2">
+					for _, rp := range data.ReleaseProfiles {
+						<article class="surface flex flex-col gap-4 rounded-2xl border-2 border-ink bg-paper-soft p-5">
+							<div class="flex flex-col gap-3">
+								<div class="flex items-start justify-between gap-2">
+									<div class="min-w-0">
+										<h3 class="font-display text-lg font-black text-ink">{ rp.Name }</h3>
+										<p class="text-xs font-bold text-muted">Preferred source protocol: <span class="text-ink uppercase">{ rp.PreferProtocol }</span></p>
 									</div>
-									<dl class="grid gap-2 text-xs">
+									<div class="flex shrink-0 items-center gap-0.5">
+										<button
+											type="button"
+											popovertarget={ "edit-rp-" + rp.ID }
+											class="icon-action"
+											title={ "Edit " + rp.Name }
+											aria-label={ "Edit " + rp.Name }
+										>
+											<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#edit"></use></svg>
+										</button>
+										<form method="post" action={ templ.SafeURL("/settings/profiles/release/" + rp.ID + "/delete") } class="inline-flex">
+											<button
+												type="submit"
+												class="icon-action icon-action--danger"
+												title={ "Delete " + rp.Name }
+												aria-label={ "Delete " + rp.Name }
+											>
+												<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#trash"></use></svg>
+											</button>
+										</form>
+									</div>
+								</div>
+								<dl class="grid gap-2 text-xs">
+									<div>
+										<dt class="font-extrabold text-muted uppercase">Languages</dt>
+										<dd class="mt-0.5 font-bold text-ink">
+											if len(rp.PreferredLanguages) > 0 {
+												{ strings.Join(rp.PreferredLanguages, ", ") }
+											} else {
+												Any
+											}
+										</dd>
+									</div>
+									if len(rp.PreferredGroups) > 0 {
 										<div>
-											<dt class="font-extrabold text-muted uppercase">Languages</dt>
-											<dd class="mt-0.5 font-bold text-ink">
-												if len(rp.PreferredLanguages) > 0 {
-													{ strings.Join(rp.PreferredLanguages, ", ") }
-												} else {
-													Any
+											<dt class="font-extrabold text-muted uppercase">Preferred Groups</dt>
+											<dd class="mt-0.5 font-bold text-ink">{ strings.Join(rp.PreferredGroups, ", ") }</dd>
+										</div>
+									}
+									if len(rp.IgnoredGroups) > 0 {
+										<div>
+											<dt class="font-extrabold text-muted uppercase">Ignored Groups</dt>
+											<dd class="mt-0.5 font-bold text-danger">{ strings.Join(rp.IgnoredGroups, ", ") }</dd>
+										</div>
+									}
+									if len(rp.MustContain) > 0 {
+										<div>
+											<dt class="font-extrabold text-muted uppercase">Must Contain</dt>
+											<dd class="mt-0.5 font-bold text-ink">{ strings.Join(rp.MustContain, ", ") }</dd>
+										</div>
+									}
+									if len(rp.MustNotContain) > 0 {
+										<div>
+											<dt class="font-extrabold text-muted uppercase">Must Not Contain</dt>
+											<dd class="mt-0.5 font-bold text-danger">{ strings.Join(rp.MustNotContain, ", ") }</dd>
+										</div>
+									}
+									if rp.MinSizeMB > 0 || rp.MaxSizeMB > 0 {
+										<div>
+											<dt class="font-extrabold text-muted uppercase">Size Limits</dt>
+											<dd class="mt-0.5 font-bold tabular-nums text-ink">
+												if rp.MinSizeMB > 0 {
+													Min { fmt.Sprintf("%d MiB", rp.MinSizeMB) }
+												}
+												if rp.MinSizeMB > 0 && rp.MaxSizeMB > 0 {
+													·
+												}
+												if rp.MaxSizeMB > 0 {
+													Max { fmt.Sprintf("%d MiB", rp.MaxSizeMB) }
 												}
 											</dd>
 										</div>
-										if len(rp.PreferredGroups) > 0 {
-											<div>
-												<dt class="font-extrabold text-muted uppercase">Preferred Groups</dt>
-												<dd class="mt-0.5 font-bold text-ink">{ strings.Join(rp.PreferredGroups, ", ") }</dd>
-											</div>
-										}
-										if len(rp.IgnoredGroups) > 0 {
-											<div>
-												<dt class="font-extrabold text-muted uppercase">Ignored Groups</dt>
-												<dd class="mt-0.5 font-bold text-danger">{ strings.Join(rp.IgnoredGroups, ", ") }</dd>
-											</div>
-										}
-										if len(rp.MustContain) > 0 {
-											<div>
-												<dt class="font-extrabold text-muted uppercase">Must Contain</dt>
-												<dd class="mt-0.5 font-bold text-ink">{ strings.Join(rp.MustContain, ", ") }</dd>
-											</div>
-										}
-										if len(rp.MustNotContain) > 0 {
-											<div>
-												<dt class="font-extrabold text-muted uppercase">Must Not Contain</dt>
-												<dd class="mt-0.5 font-bold text-danger">{ strings.Join(rp.MustNotContain, ", ") }</dd>
-											</div>
-										}
-										if rp.MinSizeMB > 0 || rp.MaxSizeMB > 0 {
-											<div>
-												<dt class="font-extrabold text-muted uppercase">Size Limits</dt>
-												<dd class="mt-0.5 font-bold tabular-nums text-ink">
-													if rp.MinSizeMB > 0 {
-														Min { fmt.Sprintf("%d MiB", rp.MinSizeMB) }
-													}
-													if rp.MinSizeMB > 0 && rp.MaxSizeMB > 0 {
-														·
-													}
-													if rp.MaxSizeMB > 0 {
-														Max { fmt.Sprintf("%d MiB", rp.MaxSizeMB) }
-													}
-												</dd>
-											</div>
-										}
-									</dl>
-								</div>
-							</article>
-							@releaseProfileFormModal("edit-rp-"+rp.ID, "Edit — "+rp.Name, "/settings/profiles/release/"+rp.ID, rp, true, meta.ShowAdvanced)
-						}
-					</div>
-				} else {
-					<div class="surface flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-line bg-paper-soft p-8 text-center">
-						<p class="font-display text-lg font-black text-ink">No release profiles configured yet</p>
-						<p class="max-w-md text-xs font-semibold text-muted">Create a release profile to score preferred languages, boost or block scanlator groups, and filter keywords.</p>
-						<button type="button" popovertarget="add-release-profile-dialog" class="cap mt-1 min-h-9 bg-leaf px-4 text-xs text-ink">
-							+ Add Release Profile
-						</button>
-					</div>
-				}
+									}
+								</dl>
+							</div>
+						</article>
+						@releaseProfileFormModal("edit-rp-"+rp.ID, "Edit — "+rp.Name, "/settings/profiles/release/"+rp.ID, rp, true, meta.ShowAdvanced)
+					}
+					<button
+						type="button"
+						popovertarget="add-release-profile-dialog"
+						class="add-tile-card"
+						title="Add Release Profile"
+						aria-label="Add Release Profile"
+					>
+						<svg class="size-8" width="32" height="32" aria-hidden="true"><use href="/static/icons.svg#plus"></use></svg>
+						<span>Add Release Profile</span>
+					</button>
+				</div>
 			</div>
 			@qualityProfileFormModal("add-quality-profile-dialog", "Add Quality Profile", "/settings/profiles/quality", defaultNewQualityProfile(data.AllTiers), data, false)
 			@releaseProfileFormModal("add-release-profile-dialog", "Add Release Profile", "/settings/profiles/release", view.ReleaseProfileView{
