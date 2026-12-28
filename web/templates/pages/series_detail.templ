@@ -25,15 +25,10 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 			>
 				<button type="submit" class="toolbar-action">
 					<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#refresh"></use></svg>
-					<span>Refresh &amp; Scan</span>
+					<span>Refresh &amp;<br/>Scan</span>
 				</button>
 			</form>
-			<form method="post" action={ templ.SafeURL("/series/" + data.ID + "/search/auto") } hx-post={ "/series/" + data.ID + "/search/auto" } hx-swap="none">
-				<button type="submit" class="toolbar-action">
-					<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
-					<span>Search Monitored</span>
-				</button>
-			</form>
+			@SeriesSearchMonitoredButton(data.ID, data.HasMonitoredTargets, false)
 			<span class="mx-1.5 hidden h-7 w-0.5 bg-line sm:block" aria-hidden="true"></span>
 			<button
 				type="button"
@@ -42,15 +37,10 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 				hx-target="#manage-files-dialog-body"
 				hx-indicator="#manage-files-dialog"
 				class={ toolbarFilesLinkClass(data.UnmatchedFiles) }
+				title={ manageFilesToolbarTitle(data.TotalMediaFiles, data.UnmatchedFiles) }
 			>
 				<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#file"></use></svg>
-				if data.UnmatchedFiles > 0 {
-					<span>Manage Files ({ fmt.Sprintf("%d", data.UnmatchedFiles) })</span>
-				} else if data.TotalMediaFiles > 0 {
-					<span>Manage Files ({ fmt.Sprintf("%d", data.TotalMediaFiles) })</span>
-				} else {
-					<span>Manage Files</span>
-				}
+				<span>Manage<br/>Files</span>
 			</button>
 			<button
 				type="button"
@@ -271,6 +261,42 @@ templ SeriesDetailPage(meta view.PageMeta, data view.SeriesDetailView) {
 	}
 }
 
+// SeriesSearchMonitoredButton renders the top-bar Search Monitored action, disabled & dimmed when
+// neither chapters nor volumes are monitored in this series (supports live HTMX OOB updates).
+templ SeriesSearchMonitoredButton(seriesID string, hasMonitoredTargets, oob bool) {
+	if !hasMonitoredTargets {
+		<span
+			id="series-search-monitored"
+			if oob {
+				hx-swap-oob="outerHTML"
+			}
+			class="inline-flex"
+			title="No monitored chapters or volumes in this series"
+		>
+			<button type="button" disabled class="toolbar-action" aria-label="No monitored chapters or volumes in this series">
+				<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
+				<span>Search Monitored</span>
+			</button>
+		</span>
+	} else {
+		<form
+			id="series-search-monitored"
+			if oob {
+				hx-swap-oob="outerHTML"
+			}
+			method="post"
+			action={ templ.SafeURL("/series/" + seriesID + "/search/auto") }
+			hx-post={ "/series/" + seriesID + "/search/auto" }
+			hx-swap="none"
+		>
+			<button type="submit" class="toolbar-action">
+				<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
+				<span>Search Monitored</span>
+			</button>
+		</form>
+	}
+}
+
 // SeriesExpandToggleButton renders the right-aligned Expand All / Collapse All toolbar control.
 templ SeriesExpandToggleButton(data view.SeriesDetailView, oob bool) {
 	<div
@@ -322,6 +348,7 @@ templ SeriesExpandToggleResponse(data view.SeriesDetailView) {
 templ SeriesTabPanel(data view.SeriesDetailView, oob bool) {
 	@SeriesChaptersBlock(data, false)
 	if oob {
+		@SeriesSearchMonitoredButton(data.ID, data.HasMonitoredTargets, true)
 		@SeriesExpandToggleButton(data, true)
 	}
 }
@@ -1100,7 +1127,15 @@ templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view
 				<svg class="volume-group-chev size-5" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#circle-chevron-down"></use></svg>
 			</span>
 			<div class="section-header-interactive flex items-center justify-self-end gap-0.5">
-				@sectionHeaderActions(seriesID, grp.Heading, sectionScopeForGroup(grp), grp.VolumeID)
+				@sectionHeaderActions(
+					seriesID,
+					sectionAutoSearchID(grp.VolumeID),
+					grp.Heading,
+					sectionScopeForGroup(grp),
+					grp.VolumeID,
+					groupAutoSearchDisabled(grp),
+					groupAutoSearchTitle(grp),
+				)
 			</div>
 		</summary>
 		if len(grp.VolumeFiles) > 0 {
@@ -1288,7 +1323,15 @@ templ ConsolidatedVolumesCard(seriesID string, volumes []view.VolumeGroupView, v
 				<svg class="volume-group-chev size-5" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#circle-chevron-down"></use></svg>
 			</span>
 			<div class="section-header-interactive flex items-center justify-self-end gap-0.5">
-				@sectionHeaderActions(seriesID, "Volumes", "volumes", "")
+				@sectionHeaderActions(
+					seriesID,
+					"section-auto-search-volumes",
+					"Volumes",
+					"volumes",
+					"",
+					volumesAutoSearchDisabled(volumes),
+					volumesAutoSearchTitle(volumes),
+				)
 			</div>
 		</summary>
 		<div class="overflow-x-auto rounded-b-[14px] bg-paper">
@@ -1470,10 +1513,11 @@ templ volumeColumnCell(key string, grp view.VolumeGroupView) {
 	}
 }
 
-// VolumeRowSwapResponse swaps a single consolidated volume table row plus OOB Wanted badge and toast.
+// VolumeRowSwapResponse swaps a single consolidated volume table row plus OOB Wanted badge, search state, and toast.
 templ VolumeRowSwapResponse(seriesID string, grp view.VolumeGroupView, cols []view.TableColumnView, oob view.ChapterSwapOOB) {
 	@VolumeTableRow(seriesID, grp, cols)
 	@components.NavBadgeWantedOOB(oob.WantedCount)
+	@seriesSearchStateOOB(seriesID, oob)
 	if oob.ToastMsg != "" {
 		@components.ToastOOB(oob.ToastMsg)
 	}
@@ -1507,24 +1551,55 @@ templ sectionCountPillWithInfo(infoTitle string, total, monitored, withFiles int
 	</span>
 }
 
+// sectionAutoSearchControl renders one section header's Automatic Search button (dimmed & disabled when
+// the series is unmonitored or the section has no monitored targets; supports live HTMX OOB swaps).
+templ sectionAutoSearchControl(seriesID, controlID, heading, scope, volumeID string, disabled bool, title string, oob bool) {
+	if disabled {
+		<span
+			id={ controlID }
+			if oob {
+				hx-swap-oob="outerHTML"
+			}
+			class="inline-flex"
+			title={ title }
+		>
+			<button type="button" disabled class="icon-action" aria-label={ title }>
+				<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
+			</button>
+		</span>
+	} else {
+		<form
+			id={ controlID }
+			if oob {
+				hx-swap-oob="outerHTML"
+			}
+			method="post"
+			action={ templ.SafeURL("/series/" + seriesID + "/search/auto") }
+			hx-post={ "/series/" + seriesID + "/search/auto" }
+			hx-swap="none"
+			class="inline-flex"
+		>
+			if volumeID != "" {
+				<input type="hidden" name="volume_id" value={ volumeID }/>
+			} else if scope != "" {
+				<input type="hidden" name="scope" value={ scope }/>
+			}
+			<button
+				type="submit"
+				class="icon-action icon-action--spin"
+				title={ title }
+				aria-label={ "Automatic search for " + heading }
+			>
+				<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
+			</button>
+		</form>
+	}
+}
+
 // sectionHeaderActions renders the 4 Sonarr-style section controls: Automatic Search, Interactive Search,
 // scoped Manage Files, and scoped History modal.
-templ sectionHeaderActions(seriesID, heading, scope, volumeID string) {
-	<form method="post" action={ templ.SafeURL("/series/" + seriesID + "/search/auto") } hx-post={ "/series/" + seriesID + "/search/auto" } hx-swap="none" class="inline-flex">
-		if volumeID != "" {
-			<input type="hidden" name="volume_id" value={ volumeID }/>
-		} else if scope != "" {
-			<input type="hidden" name="scope" value={ scope }/>
-		}
-		<button
-			type="submit"
-			class="icon-action icon-action--spin"
-			title={ "Automatic Search — " + heading }
-			aria-label={ "Automatic search for " + heading }
-		>
-			<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
-		</button>
-	</form>
+templ sectionHeaderActions(seriesID, autoSearchID, heading, scope, volumeID string, autoSearchDisabled bool, autoSearchTitle string) {
+	@sectionAutoSearchControl(seriesID, autoSearchID, heading, scope, volumeID, autoSearchDisabled, autoSearchTitle, false)
 	<button
 		type="button"
 		popovertarget="interactive-search-dialog"
@@ -1874,10 +1949,29 @@ templ SeriesOwnedSummaryOOB(ownedVols, totalVols, ownedCh, totalCh int) {
 	</span>
 }
 
+templ seriesSearchStateOOB(seriesID string, oob view.ChapterSwapOOB) {
+	if oob.UpdateSearchState {
+		@SeriesSearchMonitoredButton(seriesID, oob.HasMonitoredTargets, true)
+	}
+	if oob.SectionSearch != nil {
+		@sectionAutoSearchControl(
+			seriesID,
+			oob.SectionSearch.ID,
+			oob.SectionSearch.Heading,
+			oob.SectionSearch.Scope,
+			oob.SectionSearch.VolumeID,
+			oob.SectionSearch.Disabled,
+			oob.SectionSearch.Title,
+			true,
+		)
+	}
+}
+
 // ChapterRowSwapResponse renders an updated chapter row plus OOB counter and optional toast updates.
 templ ChapterRowSwapResponse(seriesID string, ch view.ChapterRowView, cols []view.TableColumnView, oob view.ChapterSwapOOB) {
 	@ChapterRow(seriesID, ch, cols)
 	@components.NavBadgeWantedOOB(oob.WantedCount)
+	@seriesSearchStateOOB(seriesID, oob)
 	if oob.UpdateOwned {
 		@SeriesOwnedSummaryOOB(oob.OwnedVolumes, oob.TotalVolumes, oob.Owned, oob.Total)
 	}
@@ -1890,6 +1984,7 @@ templ ChapterRowSwapResponse(seriesID string, ch view.ChapterRowView, cols []vie
 templ VolumeGroupSwapResponse(seriesID string, grp view.VolumeGroupView, tablePrefs view.TablePrefsView, oob view.ChapterSwapOOB) {
 	@VolumeGroupCard(seriesID, grp, tablePrefs)
 	@components.NavBadgeWantedOOB(oob.WantedCount)
+	@seriesSearchStateOOB(seriesID, oob)
 	if oob.UpdateOwned {
 		@SeriesOwnedSummaryOOB(oob.OwnedVolumes, oob.TotalVolumes, oob.Owned, oob.Total)
 	}
@@ -2532,7 +2627,7 @@ templ InteractiveSearchResults(v view.InteractiveSearchView) {
 
 // SeriesRefreshSwapResponse renders the refreshed tab panel plus OOB hero owned count, Wanted badge, reset dialogs, and toast.
 templ SeriesRefreshSwapResponse(data view.SeriesDetailView, wantedCount int, toastMsg string) {
-	@SeriesTabPanel(data, false)
+	@SeriesTabPanel(data, true)
 	@SeriesOwnedSummaryOOB(data.OwnedVolumes, data.TotalVolumes, data.OwnedChapters, data.TotalChapters)
 	@components.NavBadgeWantedOOB(wantedCount)
 	@SeriesMonitoringDialog(data, true)
@@ -2853,6 +2948,54 @@ func countMonitoredVolumeGroups(volumes []view.VolumeGroupView) int {
 		}
 	}
 	return n
+}
+
+func sectionAutoSearchID(volumeID string) string {
+	if volumeID == "" {
+		return "section-auto-search-chapters"
+	}
+	return "section-auto-search-vol-" + volumeID
+}
+
+func groupAutoSearchDisabled(grp view.VolumeGroupView) bool {
+	if grp.VolumeID == "" {
+		return grp.MonitoredCount == 0
+	}
+	return !grp.Monitored && grp.MonitoredCount == 0
+}
+
+func groupAutoSearchTitle(grp view.VolumeGroupView) string {
+	if grp.VolumeID == "" {
+		if grp.MonitoredCount == 0 {
+			return "No monitored chapters in this section"
+		}
+		return "Automatic Search — " + grp.Heading
+	}
+	if !grp.Monitored && grp.MonitoredCount == 0 {
+		return "No monitored chapters or volume in this section"
+	}
+	return "Automatic Search — " + grp.Heading
+}
+
+func volumesAutoSearchDisabled(volumes []view.VolumeGroupView) bool {
+	return countMonitoredVolumeGroups(volumes) == 0
+}
+
+func manageFilesToolbarTitle(totalFiles, unmatchedFiles int) string {
+	if unmatchedFiles > 0 {
+		return fmt.Sprintf("Manage Files (%d)", unmatchedFiles)
+	}
+	if totalFiles > 0 {
+		return fmt.Sprintf("Manage Files (%d)", totalFiles)
+	}
+	return "Manage Files"
+}
+
+func volumesAutoSearchTitle(volumes []view.VolumeGroupView) string {
+	if countMonitoredVolumeGroups(volumes) == 0 {
+		return "No monitored volumes in this section"
+	}
+	return "Automatic Search — Volumes"
 }
 
 func sectionActionURL(base, scope, volumeID string) string {

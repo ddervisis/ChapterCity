@@ -347,15 +347,28 @@ type ImportExistingPageView struct {
 	ScanError           string
 }
 
+// SectionSearchOOB describes an out-of-band update for one section header's Automatic Search control.
+type SectionSearchOOB struct {
+	ID       string
+	Heading  string
+	Scope    string
+	VolumeID string
+	Disabled bool
+	Title    string
+}
+
 // ChapterSwapOOB bundles out-of-band counter and toast updates for HTMX chapter/volume swaps.
 type ChapterSwapOOB struct {
-	WantedCount  int
-	OwnedVolumes int
-	TotalVolumes int
-	Owned        int
-	Total        int
-	UpdateOwned  bool
-	ToastMsg     string
+	WantedCount         int
+	OwnedVolumes        int
+	TotalVolumes        int
+	Owned               int
+	Total               int
+	UpdateOwned         bool
+	UpdateSearchState   bool
+	HasMonitoredTargets bool
+	SectionSearch       *SectionSearchOOB
+	ToastMsg            string
 }
 
 // ManageFilesBulkSwapView bundles OOB cell & nested-dialog updates after per-row or bulk Manage Files edits.
@@ -476,6 +489,7 @@ type SeriesDetailView struct {
 	VolumeTablePrefs                 TablePrefsView
 	VolumesCardOpen                  bool
 	AllSectionsExpanded              bool
+	HasMonitoredTargets              bool
 	MediaFiles                       []MediaFileRowView
 	TotalMediaFiles                  int
 	FilesPage                        int

@@ -471,16 +471,25 @@ func findVolumeGroupView(groups []view.VolumeGroupView, volumeID string) (view.V
 	return view.VolumeGroupView{}, false
 }
 
-func findChapterRowView(groups []view.VolumeGroupView, chapterID string) (view.ChapterRowView, bool) {
+func findChapterRowWithGroup(groups []view.VolumeGroupView, chapterID string) (view.ChapterRowView, view.VolumeGroupView, bool) {
 	for _, g := range groups {
 		for _, ch := range g.Chapters {
 			if ch.ID == chapterID {
-				return ch, true
+				return ch, g, true
 			}
 		}
 	}
 
-	return view.ChapterRowView{}, false
+	return view.ChapterRowView{}, view.VolumeGroupView{}, false
+}
+
+func hasAnyMonitoredTargets(groups []view.VolumeGroupView) bool {
+	for _, g := range groups {
+		if g.MonitoredCount > 0 || (g.VolumeID != "" && g.Monitored) {
+			return true
+		}
+	}
+	return false
 }
 
 func mapSearchHitsToView(hits []library.ExternalSearchHit, coverProxy *coverPreviewCache) []view.SearchResultView {
@@ -584,6 +593,8 @@ func mapSeriesDetailToView(d *library.SeriesDetail, activeTab string, tablePrefs
 		langOpts = toLanguageOptions()
 	}
 
+	volumeGroups := mapVolumeGroupsWithActivity(d)
+
 	return view.SeriesDetailView{
 		ID:                               s.ID.String(),
 		ActiveTab:                        activeTab,
@@ -618,7 +629,8 @@ func mapSeriesDetailToView(d *library.SeriesDetail, activeTab string, tablePrefs
 		MangaUpdatesURL:                  muURL,
 		AniListScore:                     scoreStr,
 		Aliases:                          mapAliasesToView(d.Aliases),
-		VolumeGroups:                     mapVolumeGroupsWithActivity(d),
+		VolumeGroups:                     volumeGroups,
+		HasMonitoredTargets:              hasAnyMonitoredTargets(volumeGroups),
 		ChapterTablePrefs:                tablePrefs,
 		MediaFiles:                       mediaFiles,
 		TotalMediaFiles:                  len(d.MediaFiles),

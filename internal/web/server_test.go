@@ -855,11 +855,48 @@ func assertScopedSeriesDialogs(t *testing.T, srv *web.Server, seriesID string) {
 
 	assertSeriesExpandToggle(t, srv, seriesID)
 
-	// Top toolbar omits series-level Interactive Search (section & row interactive search buttons handle it).
+	// Top toolbar omits series-level Interactive Search and wraps Refresh & Scan on 2 lines.
 	pageRec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(pageRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/series/"+seriesID, nil))
-	if pageRec.Code != http.StatusOK || strings.Contains(pageRec.Body.String(), `<span>Interactive Search</span>`) {
-		t.Fatalf("series detail top toolbar should not render Interactive Search button (code=%d)", pageRec.Code)
+	pageBody := pageRec.Body.String()
+	if pageRec.Code != http.StatusOK ||
+		strings.Contains(pageBody, `<span>Interactive Search</span>`) ||
+		!strings.Contains(pageBody, `<span>Refresh &amp;<br>Scan</span>`) ||
+		!strings.Contains(pageBody, `<span>Manage<br>Files</span>`) ||
+		!strings.Contains(pageBody, `id="series-search-monitored"`) {
+		t.Fatalf("series detail top toolbar contract failed (code=%d)", pageRec.Code)
+	}
+
+	assertDisabledSearchStates(t, srv, seriesID)
+}
+
+func assertDisabledSearchStates(t *testing.T, srv *web.Server, seriesID string) {
+	t.Helper()
+
+	// Unmonitoring the series itself must NOT disable Search Monitored or section #search while chapters/volumes remain monitored.
+	unmonRec := postHTMXMonitor(t, srv, "/series/"+seriesID+"/monitor", nil)
+	if unmonRec.Code != http.StatusOK || strings.Contains(unmonRec.Body.String(), `No monitored volumes in this section`) {
+		t.Fatalf("series unmonitor must not disable section search while chapters/volumes are monitored: code=%d", unmonRec.Code)
+	}
+	remonRec := postHTMXMonitor(t, srv, "/series/"+seriesID+"/monitor", nil)
+	if remonRec.Code != http.StatusOK {
+		t.Fatalf("series re-monitor failed: code=%d", remonRec.Code)
+	}
+
+	// Applying bulk preset "none" unmonitors all chapters & volumes, disabling both top-bar Search Monitored
+	// (via OOB #series-search-monitored) and section-level #search icons.
+	noneRec := postHTMXMonitor(t, srv, "/series/"+seriesID+"/monitoring", url.Values{"preset": {string(domain.BulkMonitorNone)}})
+	noneBody := noneRec.Body.String()
+	if noneRec.Code != http.StatusOK ||
+		!strings.Contains(noneBody, `id="series-search-monitored" hx-swap-oob="outerHTML"`) ||
+		!strings.Contains(noneBody, `No monitored chapters or volumes in this series`) ||
+		!strings.Contains(noneBody, `No monitored volumes in this section`) {
+		t.Fatalf("bulk preset=none should disable Search Monitored & section search: code=%d", noneRec.Code)
+	}
+	// Restore monitoring so subsequent assertions in caller see monitored targets again.
+	allRec := postHTMXMonitor(t, srv, "/series/"+seriesID+"/monitoring", url.Values{"preset": {string(domain.BulkMonitorAll)}})
+	if allRec.Code != http.StatusOK || strings.Contains(allRec.Body.String(), `No monitored chapters or volumes in this series`) {
+		t.Fatalf("bulk preset=all should re-enable Search Monitored: code=%d", allRec.Code)
 	}
 }
 
