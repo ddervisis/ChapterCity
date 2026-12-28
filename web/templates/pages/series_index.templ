@@ -296,15 +296,41 @@ templ posterOptionCheckbox(name, label, help string, checked bool) {
 templ SeriesResultsFragment(data view.SeriesIndexView) {
 	if len(data.Series) == 0 {
 		<div class="surface rounded-[22px] border-2 border-dashed border-line bg-paper-soft p-10 text-center">
-			<p class="font-display text-xl font-black text-ink">No series match this view</p>
-			<p class="mt-1 text-sm font-semibold text-muted">
-				Add a Root Folder in Settings → Media Management, then search AniList, MangaDex, and MangaUpdates or adjust your active filters.
-			</p>
-			<div class="mt-5 flex flex-wrap justify-center gap-3">
-				<a href="/settings/media#root-folders" class="cap min-h-10 bg-paper px-4 text-sm text-ink">Settings → Media Management</a>
-				<a href="/add/import" class="cap min-h-10 bg-powder px-4 text-sm text-ink">Library Import</a>
-				<a href="/add" class="cap min-h-10 bg-candy px-4 text-sm text-ink">Add New Series</a>
-			</div>
+			if hasActiveSeriesFilter(data) {
+				<p class="font-display text-xl font-black text-ink">No series match the current filter</p>
+				<p class="mt-1 text-sm font-semibold text-muted">
+					Adjust your active filter or clear it to show all tracked series.
+				</p>
+				<div class="mt-5 flex flex-wrap justify-center gap-3">
+					<a
+						href={ templ.SafeURL(seriesIndexURL(data, "", "", "", data.Sort, data.SortDir, data.ViewMode)) }
+						hx-get={ seriesIndexURL(data, "", "", "", data.Sort, data.SortDir, data.ViewMode) }
+						hx-target="#series-index-shell"
+						hx-swap="outerHTML"
+						hx-push-url="true"
+						class="cap min-h-10 bg-powder px-4 text-sm text-ink no-underline"
+					>
+						Clear Filters
+					</a>
+				</div>
+			} else if len(data.Libraries) == 0 {
+				<p class="font-display text-xl font-black text-ink">No root folders configured yet</p>
+				<p class="mt-1 text-sm font-semibold text-muted">
+					Add a Root Folder in Settings → Media Management, then search AniList, MangaDex, and MangaUpdates or import existing folders from disk.
+				</p>
+				<div class="mt-5 flex flex-wrap justify-center gap-3">
+					<a href="/settings/media#root-folders" class="cap min-h-10 bg-paper px-4 text-sm text-ink">Settings → Media Management</a>
+				</div>
+			} else {
+				<p class="font-display text-xl font-black text-ink">No series in your library yet</p>
+				<p class="mt-1 text-sm font-semibold text-muted">
+					Search AniList, MangaDex, and MangaUpdates to add a series, or import existing folders from disk.
+				</p>
+				<div class="mt-5 flex flex-wrap justify-center gap-3">
+					<a href="/add/import" class="cap min-h-10 bg-powder px-4 text-sm text-ink">Library Import</a>
+					<a href="/add" class="cap min-h-10 bg-candy px-4 text-sm text-ink">Add New Series</a>
+				</div>
+			}
 		</div>
 	} else if data.ViewMode == "table" {
 		@seriesTableView(data)
@@ -542,6 +568,10 @@ func seriesIndexURL(data view.SeriesIndexView, q, libID, status, sortCol, sortDi
 		return "/?" + encoded
 	}
 	return "/"
+}
+
+func hasActiveSeriesFilter(data view.SeriesIndexView) bool {
+	return data.Query != "" || data.Status != "" || data.LibraryID != ""
 }
 
 func isActiveSortCol(active, col string) bool {

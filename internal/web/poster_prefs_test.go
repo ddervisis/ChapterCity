@@ -57,7 +57,15 @@ func TestSeriesIndexToolbarDropdownsOverviewAndPosterOptions(t *testing.T) {
 		`Search Monitored — Starlight Almanac: Paper Moon`,
 	)
 
-	assertGETContains(t, srv, "/?status=unmonitored", "No series match this view")
+	unmonRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(unmonRec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/?status=unmonitored", nil))
+	unmonBody := unmonRec.Body.String()
+	if unmonRec.Code != http.StatusOK || !strings.Contains(unmonBody, "No series match the current filter") || !strings.Contains(unmonBody, "Clear Filters") {
+		t.Fatalf("GET /?status=unmonitored = %d, expected filtered empty state with Clear Filters", unmonRec.Code)
+	}
+	if strings.Contains(unmonBody, "Add a Root Folder") {
+		t.Fatal("filtered empty state must not prompt to add a root folder")
+	}
 
 	assertPosterPrefsSaveAndReset(t, srv, qps[0].Name)
 }
