@@ -1940,8 +1940,36 @@ func assertM3SearchAndGrab(t *testing.T, srv *web.Server, libSvc *library.Servic
 	// M4: Settings -> Download Clients & Activity triad (Queue, History, Blocklist).
 	assertGETContains(t, srv, "/settings/downloaders", "Download Clients", "Built-in CBZ Downloader")
 	assertGETContains(t, srv, "/activity/queue", "Download Queue", "Starlight Almanac Ch.1 [Test Direct]")
-	assertGETContains(t, srv, "/activity/history", "History", "Starlight Almanac Ch.1 [Test Direct]", "grabbed")
-	assertGETContains(t, srv, "/activity/blocklist", "Blocklist")
+	assertGETContains(t, srv, "/activity/history", "History", "Starlight Almanac Ch.1 [Test Direct]", "grabbed", "Total records:")
+	assertHistoryDetailsAndMarkFailed(t, srv)
+	assertGETContains(t, srv, "/activity/blocklist", "Blocklist", "Starlight Almanac Ch.1 [Test Direct]")
+}
+
+func assertHistoryDetailsAndMarkFailed(t *testing.T, srv *web.Server) {
+	t.Helper()
+
+	histRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(histRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/activity/history", nil))
+	if histRec.Code != http.StatusOK {
+		t.Fatalf("GET /activity/history = %d, want 200", histRec.Code)
+	}
+	const prefix = `hx-get="/activity/history/`
+	body := histRec.Body.String()
+	_, after, ok := strings.Cut(body, prefix)
+	if !ok {
+		t.Fatal("GET /activity/history missing details button hx-get")
+	}
+	evID, _, ok := strings.Cut(after, `"`)
+	if !ok || evID == "" {
+		t.Fatal("GET /activity/history failed to parse history event ID")
+	}
+
+	assertGETContains(t, srv, "/activity/history/"+evID, "Grabbed", "Starlight Almanac Ch.1 [Test Direct]", "Mark as Failed")
+
+	failRec := postHTMXForm(t, srv, "/activity/history/"+evID+"/failed", url.Values{})
+	if failRec.Code != http.StatusOK || !strings.Contains(failRec.Body.String(), "Marked release as failed and added to Blocklist.") {
+		t.Fatalf("POST /activity/history/%s/failed = %d, unexpected body", evID, failRec.Code)
+	}
 }
 
 func TestM5WantedCalendarConnectionsAndOPDS(t *testing.T) {

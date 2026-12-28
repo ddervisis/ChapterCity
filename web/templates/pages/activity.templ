@@ -421,104 +421,406 @@ templ QueueMutationSwapResponse(data view.QueuePageView, queueCount int, toastMs
 	}
 }
 
-// HistoryPage renders Activity -> History (/activity/history) with event-type filters.
+// HistoryPage renders Activity -> History (/activity/history) with a flush sticky Servarr toolbar,
+// Table Options modal, Toonkit Filter dropdown, Details modal, and SVG pagination.
 templ HistoryPage(meta view.PageMeta, data view.HistoryPageView) {
 	@layouts.AppShell(meta) {
-		<section class="flex w-full flex-col gap-6 p-4 md:p-6">
-			<div class="surface rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
-				<p class="eyebrow text-ink">Activity</p>
-				<h1 class="mt-1 font-display text-3xl font-black text-ink">History</h1>
-				<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
-					Audit trail of grabbed, imported, upgraded, failed, and deleted chapters and volumes.
-				</p>
-			</div>
-			@HistoryShellFragment(data)
-		</section>
+		@HistoryShellFragment(data)
+		@HistoryDetailsDialog()
 	}
 }
 
-// HistoryShellFragment wraps filter chips and the live-polling history table for instant HTMX filtering.
+// HistoryShellFragment wraps the sticky toolbar, live-polling history table, and Table Options modal
+// so Filter dropdown changes update everything and close the menu in one HTMX swap.
 templ HistoryShellFragment(data view.HistoryPageView) {
-	<div id="activity-history-shell" class="flex flex-col gap-6">
-		<div class="flex flex-wrap items-center gap-1.5">
-			@historyFilterChip("", "All", data.ActiveFilter)
-			@historyFilterChip("grabbed", "Grabbed", data.ActiveFilter)
-			@historyFilterChip("imported", "Imported", data.ActiveFilter)
-			@historyFilterChip("upgraded", "Upgraded", data.ActiveFilter)
-			@historyFilterChip("failed", "Failed", data.ActiveFilter)
-			@historyFilterChip("deleted", "Deleted", data.ActiveFilter)
+	<div id="activity-history-shell" class="flex w-full flex-1 flex-col">
+		<div class="surface sticky top-16 z-30 flex flex-wrap items-center gap-1 border-b-2 border-ink bg-paper-soft px-4 py-1 md:px-6" role="toolbar" aria-label="History">
+			<div class="flex items-center gap-1">
+				<button
+					type="button"
+					hx-get={ historyPageURL(data, data.Page) }
+					hx-target="#activity-history-panel"
+					hx-swap="outerHTML"
+					class="toolbar-action"
+					title="Refresh History"
+				>
+					<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#refresh"></use></svg>
+					<span>Refresh</span>
+				</button>
+			</div>
+			<div class="ml-auto flex items-center gap-1">
+				<button
+					type="button"
+					popovertarget={ data.TablePrefs.DialogID }
+					class="toolbar-action"
+					title="Configure History columns and page size"
+				>
+					<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#grid"></use></svg>
+					<span>Options</span>
+				</button>
+				@historyFilterDropdown(data)
+			</div>
 		</div>
-		@HistoryContentFragment(data)
+		<section class="flex w-full flex-1 flex-col gap-4 p-4 md:p-6">
+			@HistoryContentFragment(data)
+			@components.TableOptionsDialog(data.TablePrefs)
+		</section>
 	</div>
 }
 
-// HistoryContentFragment renders the live-polling History table (5s when downloads active, 10s when idle).
+templ historyFilterDropdown(data view.HistoryPageView) {
+	<details name="history-toolbar-menu" class={ "toolbar-dropdown", templ.KV("toolbar-dropdown--active", data.ActiveFilter != "") }>
+		<summary class="toolbar-action" aria-label="Filter history events">
+			<svg class="size-5 shrink-0" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#filter"></use></svg>
+			<span class="inline-flex items-center gap-0.5">
+				<span>Filter</span>
+				<span class="toolbar-dropdown-caret text-[9px] text-muted" aria-hidden="true">▾</span>
+			</span>
+		</summary>
+		<div class="toolbar-dropdown-panel" role="menu" aria-label="Filter history events">
+			<p class="toolbar-menu-heading">Event Type</p>
+			@historyDropdownLink("All", historyFilterURL(data, ""), data.ActiveFilter == "")
+			@historyDropdownLink("Grabbed", historyFilterURL(data, "grabbed"), data.ActiveFilter == "grabbed")
+			@historyDropdownLink("Imported", historyFilterURL(data, "imported"), data.ActiveFilter == "imported")
+			@historyDropdownLink("Upgraded", historyFilterURL(data, "upgraded"), data.ActiveFilter == "upgraded")
+			@historyDropdownLink("Failed", historyFilterURL(data, "failed"), data.ActiveFilter == "failed")
+			@historyDropdownLink("Deleted", historyFilterURL(data, "deleted"), data.ActiveFilter == "deleted")
+		</div>
+	</details>
+}
+
+templ historyDropdownLink(label, href string, active bool) {
+	<a
+		href={ templ.SafeURL(href) }
+		hx-get={ href }
+		hx-target="#activity-history-shell"
+		hx-swap="outerHTML"
+		hx-push-url="true"
+		role="menuitem"
+		class={ "toolbar-menu-item", templ.KV("toolbar-menu-item--active", active) }
+	>
+		<span>{ label }</span>
+		if active {
+			<svg class="size-3.5 shrink-0" width="14" height="14" aria-hidden="true"><use href="/static/icons.svg#check"></use></svg>
+		}
+	</a>
+}
+
+// HistoryContentFragment renders the dense Servarr History table and SVG pagination footer (5s active / 10s idle).
 templ HistoryContentFragment(data view.HistoryPageView) {
 	<section
 		id="activity-history-panel"
-		hx-get={ view.QueryURL("/activity/history", [][2]string{{"event", data.ActiveFilter}, {"sort", data.SortCol}, {"dir", data.SortDir}}) }
+		hx-get={ historyPageURL(data, data.Page) }
 		if data.HasActiveDownloads {
 			hx-trigger="every 5s"
 		} else {
 			hx-trigger="every 10s"
 		}
 		hx-swap="outerHTML"
-		class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm"
+		class="surface rounded-[22px] border-2 border-ink bg-paper-soft shadow-key-sm"
+		aria-label="History events"
 	>
-		if len(data.Items) == 0 {
-			<p class="py-6 text-center text-xs font-semibold text-muted">No history events recorded yet.</p>
+		if data.TotalCount == 0 {
+			<div class="p-10 text-center">
+				<p class="font-display text-lg font-black text-ink">No history events recorded</p>
+				<p class="mt-1 text-xs font-semibold text-muted">
+					Grabbed, imported, upgraded, failed, and deleted releases will appear here automatically.
+				</p>
+			</div>
 		} else {
-			<div class="overflow-x-auto rounded-xl border-2 border-ink bg-paper">
-				<table class="w-full border-collapse text-left text-xs">
+			<div class="overflow-x-auto rounded-t-[20px]">
+				<table class="w-full border-collapse text-left text-sm">
 					<thead>
 						<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
-							@components.SortHeaderCell(historySortHeader(data, "Event", "event", "asc", "px-3.5 py-2.5"))
-							@components.SortHeaderCell(historySortHeader(data, "Series", "series", "asc", "px-3 py-2.5"))
-							@components.SortHeaderCell(historySortHeader(data, "Release", "release", "asc", "px-3 py-2.5"))
-							@components.SortHeaderCell(historySortHeader(data, "Quality", "quality", "asc", "px-3 py-2.5"))
-							@components.SortHeaderCell(historySortHeader(data, "Language", "language", "asc", "px-3 py-2.5"))
-							@components.SortHeaderCell(historySortHeader(data, "Date", "date", "desc", "px-3.5 py-2.5 whitespace-nowrap"))
+							<th class="w-10 px-3 py-2.5 text-center" aria-label="Event Type"></th>
+							for _, col := range data.TablePrefs.Columns {
+								if col.Visible {
+									@historyColumnHeader(data, col.Key, col.Label)
+								}
+							}
+							<th class="w-12 px-3 py-2 text-right">
+								<button
+									type="button"
+									popovertarget={ data.TablePrefs.DialogID }
+									class="icon-action"
+									title="Table Options"
+									aria-label="Configure History table columns"
+								>
+									<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
+								</button>
+							</th>
 						</tr>
 					</thead>
-					<tbody class="divide-y divide-line">
+					<tbody class="divide-y divide-line bg-paper">
 						for _, ev := range data.Items {
-							<tr>
-								<td class="px-3.5 py-2.5 whitespace-nowrap">
-									<div class="inline-flex flex-wrap items-center gap-1">
-										<span class={ historyEventClass(ev.EventType) }>{ ev.EventType }</span>
-										if ev.VerifiedLabel != "" {
-											<span class="rounded-full border border-ink bg-lilac-soft px-2 py-0.5 font-display text-[10px] font-black text-ink" title="Archive image integrity verified">{ ev.VerifiedLabel }</span>
-										}
-									</div>
+							<tr class="hover:bg-paper-soft/60">
+								<td class="w-10 px-3 py-2.5 text-center">
+									@historyEventIcon(ev)
 								</td>
-								<td class="px-3 py-2.5 whitespace-nowrap">
-									<a href={ templ.SafeURL("/series/" + ev.SeriesID) } class="font-display font-black text-ink no-underline transition-colors hover:text-[var(--color-accent)] hover:underline">{ ev.SeriesTitle }</a>
-								</td>
-								<td class="max-w-md px-3 py-2.5 font-mono text-[11px] font-semibold break-all text-ink-soft">
-									{ ev.ReleaseTitle }
-									if ev.SourceName != "" {
-										<span class="block text-[10px] text-muted">{ ev.SourceName }</span>
+								for _, col := range data.TablePrefs.Columns {
+									if col.Visible {
+										@historyColumnCell(col.Key, ev)
 									}
-								</td>
-								<td class="px-3 py-2.5 whitespace-nowrap"><span class="chip">{ ev.QualityLabel }</span></td>
-								<td class="px-3 py-2.5 whitespace-nowrap font-bold text-ink-soft">{ ev.Language }</td>
-								<td class="px-3.5 py-2.5 text-xs font-semibold whitespace-nowrap text-muted">
-									@components.RelativeTime(ev.OccurredAt)
+								}
+								<td class="w-12 px-3 py-1.5 text-right whitespace-nowrap">
+									<button
+										type="button"
+										popovertarget="history-details-dialog"
+										hx-get={ "/activity/history/" + ev.ID }
+										hx-target="#history-details-body"
+										hx-swap="innerHTML"
+										class="icon-action"
+										title="View event details"
+										aria-label={ "View details for " + ev.TargetLabel }
+									>
+										<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#info"></use></svg>
+									</button>
 								</td>
 							</tr>
 						}
 					</tbody>
 				</table>
 			</div>
+			<div class="flex flex-wrap items-center justify-between gap-2 border-t-2 border-line px-4 py-2.5 text-xs font-bold text-muted">
+				<span class="hidden sm:inline"></span>
+				<div class="inline-flex items-center gap-1.5 font-mono text-sm font-black text-ink tabular-nums">
+					if data.Page > 1 {
+						<a href={ templ.SafeURL(historyPageURL(data, 1)) } hx-get={ historyPageURL(data, 1) } hx-target="#activity-history-panel" hx-swap="outerHTML" hx-push-url="true" class="icon-action" title="First page" aria-label="First page">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevrons-left"></use></svg>
+						</a>
+						<a href={ templ.SafeURL(historyPageURL(data, data.Page-1)) } hx-get={ historyPageURL(data, data.Page-1) } hx-target="#activity-history-panel" hx-swap="outerHTML" hx-push-url="true" class="icon-action" title="Previous page" aria-label="Previous page">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevron-left"></use></svg>
+						</a>
+					} else {
+						<span class="icon-action opacity-35" aria-hidden="true">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevrons-left"></use></svg>
+						</span>
+						<span class="icon-action opacity-35" aria-hidden="true">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevron-left"></use></svg>
+						</span>
+					}
+					<span class="px-1">{ fmt.Sprintf("%d / %d", data.Page, data.TotalPages) }</span>
+					if data.Page < data.TotalPages {
+						<a href={ templ.SafeURL(historyPageURL(data, data.Page+1)) } hx-get={ historyPageURL(data, data.Page+1) } hx-target="#activity-history-panel" hx-swap="outerHTML" hx-push-url="true" class="icon-action" title="Next page" aria-label="Next page">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevron-right"></use></svg>
+						</a>
+						<a href={ templ.SafeURL(historyPageURL(data, data.TotalPages)) } hx-get={ historyPageURL(data, data.TotalPages) } hx-target="#activity-history-panel" hx-swap="outerHTML" hx-push-url="true" class="icon-action" title="Last page" aria-label="Last page">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevrons-right"></use></svg>
+						</a>
+					} else {
+						<span class="icon-action opacity-35" aria-hidden="true">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevron-right"></use></svg>
+						</span>
+						<span class="icon-action opacity-35" aria-hidden="true">
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#chevrons-right"></use></svg>
+						</span>
+					}
+				</div>
+				<span class="tabular-nums">Total records: { fmt.Sprintf("%d", data.TotalCount) }</span>
+			</div>
 		}
 	</section>
 }
 
-templ historyFilterChip(val, label, active string) {
-	if val == "" {
-		<a href="/activity/history" hx-get="/activity/history" hx-target="#activity-history-shell" hx-swap="outerHTML" hx-push-url="true" class={ seriesTabClass(active == "") }>{ label }</a>
-	} else {
-		<a href={ templ.SafeURL("/activity/history?event=" + val) } hx-get={ "/activity/history?event=" + val } hx-target="#activity-history-shell" hx-swap="outerHTML" hx-push-url="true" class={ seriesTabClass(active == val) }>{ label }</a>
+templ historyEventIcon(ev view.HistoryRowView) {
+	<span class={ historyEventIconClass(ev.EventType) } title={ historyEventTooltip(ev) } aria-label={ historyEventLabel(ev.EventType) }>
+		<svg class="size-4" width="16" height="16" aria-hidden="true"><use href={ "/static/icons.svg#" + historyEventIconID(ev.EventType) }></use></svg>
+	</span>
+}
+
+templ historyColumnHeader(data view.HistoryPageView, key, label string) {
+	switch key {
+		case "series":
+			@components.SortHeaderCell(historySortHeader(data, label, "series", "asc", "px-3 py-2.5"))
+		case "chapter":
+			@components.SortHeaderCell(historySortHeader(data, label, "chapter", "asc", "px-3 py-2.5"))
+		case "release":
+			@components.SortHeaderCell(historySortHeader(data, label, "release", "asc", "px-3 py-2.5"))
+		case "quality":
+			@components.SortHeaderCell(historySortHeader(data, label, "quality", "asc", "px-3 py-2.5 whitespace-nowrap"))
+		case "language":
+			@components.SortHeaderCell(historySortHeader(data, label, "language", "asc", "px-3 py-2.5 whitespace-nowrap"))
+		case "date":
+			@components.SortHeaderCell(historySortHeader(data, label, "date", "desc", "px-3 py-2.5 whitespace-nowrap"))
+		case "indexer":
+			@components.SortHeaderCell(historySortHeader(data, label, "indexer", "asc", "px-3 py-2.5 whitespace-nowrap"))
+		default:
+			<th class="px-3 py-2.5 whitespace-nowrap">{ label }</th>
+	}
+}
+
+templ historyColumnCell(key string, ev view.HistoryRowView) {
+	switch key {
+		case "series":
+			<td class="px-3 py-2.5 whitespace-nowrap">
+				<a href={ templ.SafeURL("/series/" + ev.SeriesID) } class="font-normal text-ink no-underline transition-colors hover:text-[var(--color-accent)] hover:underline">{ ev.SeriesTitle }</a>
+			</td>
+		case "chapter":
+			<td class="max-w-md truncate px-3 py-2.5 font-normal text-ink-soft" title={ ev.ReleaseTitle }>
+				{ ev.TargetLabel }
+			</td>
+		case "release":
+			<td class="max-w-lg truncate px-3 py-2.5 font-normal text-ink-soft" title={ ev.ReleaseTitle }>
+				{ ev.ReleaseTitle }
+			</td>
+		case "quality":
+			<td class="px-3 py-2.5 whitespace-nowrap">
+				if ev.QualityLabel != "" {
+					<span class="chip">{ ev.QualityLabel }</span>
+				} else {
+					<span class="text-muted">—</span>
+				}
+			</td>
+		case "language":
+			<td class="px-3 py-2.5 whitespace-nowrap font-normal text-ink-soft">
+				{ ev.Language }
+			</td>
+		case "date":
+			<td class="px-3 py-2.5 whitespace-nowrap font-normal text-muted">
+				@components.RelativeTime(ev.OccurredAt)
+			</td>
+		case "indexer":
+			<td class="px-3 py-2.5 whitespace-nowrap font-normal text-ink-soft">
+				if ev.SourceName != "" {
+					{ ev.SourceName }
+				} else {
+					<span class="text-muted">—</span>
+				}
+			</td>
+		case "group":
+			<td class="px-3 py-2.5 whitespace-nowrap font-normal text-ink-soft">
+				if ev.ReleaseGroup != "" {
+					{ ev.ReleaseGroup }
+				} else {
+					<span class="text-muted">—</span>
+				}
+			</td>
+		case "protocol":
+			<td class="px-3 py-2.5 whitespace-nowrap font-normal text-ink-soft uppercase">
+				if ev.Protocol != "" {
+					{ ev.Protocol }
+				} else {
+					<span class="text-muted">—</span>
+				}
+			</td>
+		case "verified":
+			<td class="px-3 py-2.5 whitespace-nowrap font-normal text-ink-soft">
+				if ev.VerifiedLabel != "" {
+					{ ev.VerifiedLabel }
+				} else {
+					<span class="text-muted">—</span>
+				}
+			</td>
+	}
+}
+
+// HistoryDetailsDialog hosts the HTMX-loaded Servarr-style History Event Details popover modal.
+templ HistoryDetailsDialog() {
+	<div
+		id="history-details-dialog"
+		popover="auto"
+		class="site-dialog surface w-full max-w-2xl rounded-2xl border-2 border-ink bg-paper-soft p-0 shadow-key-lg"
+		role="dialog"
+		aria-label="History event details"
+	>
+		<div id="history-details-body">
+			<div class="flex items-center justify-between gap-2 border-b-2 border-line px-6 py-4">
+				<h2 class="font-display text-lg font-black text-ink">Event Details</h2>
+				<button type="button" popovertarget="history-details-dialog" popovertargetaction="hide" class="icon-action" aria-label="Close">
+					<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+				</button>
+			</div>
+			<p class="px-6 py-8 text-center text-xs font-semibold text-muted">Select an info icon to inspect event details.</p>
+		</div>
+	</div>
+}
+
+// HistoryDetailsFragment renders the Servarr-style header, right-aligned detail rows, and footer for one HistoryEvent.
+templ HistoryDetailsFragment(ev view.HistoryRowView) {
+	<div class="flex items-center justify-between gap-2 border-b-2 border-line px-6 py-4">
+		<h2 class="inline-flex items-center gap-2 font-display text-lg font-black text-ink">
+			@historyEventIcon(ev)
+			<span>{ historyEventTitle(ev.EventType) }</span>
+		</h2>
+		<button type="button" popovertarget="history-details-dialog" popovertargetaction="hide" class="icon-action" aria-label="Close">
+			<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+		</button>
+	</div>
+	<dl class="grid grid-cols-1 gap-x-5 gap-y-2.5 px-6 py-5 text-sm sm:grid-cols-[10rem_1fr]">
+		<dt class="font-semibold text-muted sm:text-right">Name</dt>
+		<dd class="break-all font-normal text-ink">{ ev.ReleaseTitle }</dd>
+		<dt class="font-semibold text-muted sm:text-right">Series</dt>
+		<dd class="font-normal">
+			<a href={ templ.SafeURL("/series/" + ev.SeriesID) } class="text-ink no-underline transition-colors hover:text-[var(--color-accent)] hover:underline">{ ev.SeriesTitle }</a>
+		</dd>
+		if ev.TargetLabel != "" && ev.TargetLabel != ev.ReleaseTitle {
+			<dt class="font-semibold text-muted sm:text-right">Chapter / Vol</dt>
+			<dd class="font-normal text-ink-soft">{ ev.TargetLabel }</dd>
+		}
+		if ev.SourceName != "" {
+			<dt class="font-semibold text-muted sm:text-right">Indexer</dt>
+			<dd class="font-normal text-ink-soft">{ ev.SourceName }</dd>
+		}
+		if ev.Protocol != "" {
+			<dt class="font-semibold text-muted sm:text-right">Protocol</dt>
+			<dd class="font-normal text-ink-soft uppercase">{ ev.Protocol }</dd>
+		}
+		if ev.QualityLabel != "" {
+			<dt class="font-semibold text-muted sm:text-right">Quality</dt>
+			<dd><span class="chip">{ ev.QualityLabel }</span></dd>
+		}
+		if ev.Language != "" {
+			<dt class="font-semibold text-muted sm:text-right">Language</dt>
+			<dd class="font-normal text-ink-soft">{ ev.Language }</dd>
+		}
+		if ev.ReleaseGroup != "" {
+			<dt class="font-semibold text-muted sm:text-right">Release Group</dt>
+			<dd class="font-normal text-ink-soft">{ ev.ReleaseGroup }</dd>
+		}
+		if ev.VerifiedLabel != "" {
+			<dt class="font-semibold text-muted sm:text-right">Verification</dt>
+			<dd class="font-normal text-ink-soft">{ ev.VerifiedLabel }</dd>
+		}
+		if ev.RelativePath != "" {
+			<dt class="font-semibold text-muted sm:text-right">Library File</dt>
+			<dd class="break-all font-normal text-ink-soft">{ ev.RelativePath }</dd>
+		}
+		if ev.Message != "" {
+			<dt class="font-semibold text-muted sm:text-right">Message</dt>
+			<dd class="font-normal text-ink-soft">{ ev.Message }</dd>
+		}
+		<dt class="font-semibold text-muted sm:text-right">Date</dt>
+		<dd class="font-normal text-ink-soft">{ ev.OccurredAt.Exact } ({ ev.OccurredAt.Relative })</dd>
+	</dl>
+	<div class="flex items-center justify-between gap-2 border-t-2 border-line px-6 py-3.5">
+		<div>
+			if ev.EventType == "grabbed" {
+				<form method="post" action={ templ.SafeURL("/activity/history/" + ev.ID + "/failed") }>
+					<button
+						type="submit"
+						popovertarget="history-details-dialog"
+						popovertargetaction="hide"
+						hx-post={ "/activity/history/" + ev.ID + "/failed" }
+						hx-target="#activity-history-panel"
+						hx-swap="outerHTML"
+						class="cap min-h-9 border-danger bg-danger px-4 text-xs text-white"
+					>
+						Mark as Failed
+					</button>
+				</form>
+			}
+		</div>
+		<button type="button" popovertarget="history-details-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">
+			Close
+		</button>
+	</div>
+}
+
+// HistoryMutationResponse refreshes #activity-history-panel and emits an OOB toast after marking a release failed.
+templ HistoryMutationResponse(data view.HistoryPageView, toastMsg string) {
+	@HistoryContentFragment(data)
+	if toastMsg != "" {
+		@components.ToastOOB(toastMsg)
 	}
 }
 
@@ -670,17 +972,93 @@ func queueStateLabel(state string) string {
 	}
 }
 
-func historyEventClass(ev string) string {
+func historyEventIconID(ev string) string {
 	switch ev {
-	case "imported", "upgraded":
-		return "rounded-full border border-ink bg-leaf-soft px-2.5 py-0.5 font-display text-[10px] font-black text-ink uppercase"
-	case "grabbed", "downloaded":
-		return "rounded-full border border-ink bg-powder-soft px-2.5 py-0.5 font-display text-[10px] font-black text-ink uppercase"
-	case "failed", "deleted":
-		return "rounded-full border border-ink bg-candy-soft px-2.5 py-0.5 font-display text-[10px] font-black text-danger uppercase"
+	case "grabbed":
+		return "cloud-download"
+	case "imported":
+		return "download"
+	case "upgraded":
+		return "arrow-up"
+	case "downloaded":
+		return "check"
+	case "deleted":
+		return "trash"
 	default:
-		return "chip uppercase"
+		return "cloud"
 	}
+}
+
+func historyEventIconClass(ev string) string {
+	const base = "inline-flex items-center justify-center"
+	switch ev {
+	case "grabbed":
+		return base + " text-sky-500"
+	case "imported", "downloaded":
+		return base + " text-emerald-500"
+	case "upgraded":
+		return base + " text-violet-400"
+	case "failed":
+		return base + " text-rose-500"
+	case "deleted":
+		return base + " text-amber-500"
+	default:
+		return base + " text-muted"
+	}
+}
+
+func historyEventLabel(ev string) string {
+	switch ev {
+	case "grabbed":
+		return "Grabbed"
+	case "downloaded":
+		return "Downloaded"
+	case "imported":
+		return "Imported"
+	case "upgraded":
+		return "Upgraded"
+	case "failed":
+		return "Failed"
+	case "deleted":
+		return "Deleted"
+	default:
+		return ev
+	}
+}
+
+func historyEventTitle(ev string) string {
+	if ev == "failed" {
+		return "Download Failed"
+	}
+	return historyEventLabel(ev)
+}
+
+func historyEventTooltip(ev view.HistoryRowView) string {
+	label := historyEventLabel(ev.EventType)
+	if ev.VerifiedLabel != "" {
+		return label + " — " + ev.VerifiedLabel
+	}
+	return label
+}
+
+func historyFilterURL(data view.HistoryPageView, event string) string {
+	return view.QueryURL("/activity/history", [][2]string{
+		{"event", event},
+		{"sort", data.SortCol},
+		{"dir", data.SortDir},
+	})
+}
+
+func historyPageURL(data view.HistoryPageView, page int) string {
+	params := [][2]string{
+		{"event", data.ActiveFilter},
+		{"sort", data.SortCol},
+		{"dir", data.SortDir},
+	}
+	if page > 1 {
+		params = append(params, [2]string{"page", fmt.Sprintf("%d", page)})
+	}
+	return view.QueryURL("/activity/history", params)
 }
 
 func queueSortHeader(data view.QueuePageView, label, col, defaultDir, class string) view.SortHeader {
@@ -705,6 +1083,9 @@ func historySortHeader(data view.HistoryPageView, label, col, defaultDir, class 
 		ActiveDir: data.SortDir,
 		Href:      view.SortURL("/activity/history", [][2]string{{"event", data.ActiveFilter}}, col, data.SortCol, data.SortDir, defaultDir),
 		Class:     class,
+		HXTarget:  "#activity-history-panel",
+		HXSwap:    "outerHTML",
+		HXPushURL: true,
 	}
 }
 

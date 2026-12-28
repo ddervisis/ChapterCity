@@ -759,10 +759,15 @@ type HistoryRowView struct {
 	SeriesID      string
 	SeriesTitle   string
 	EventType     string
+	TargetLabel   string
 	ReleaseTitle  string
 	SourceName    string
 	QualityLabel  string
 	Language      string
+	Protocol      string
+	ReleaseGroup  string
+	RelativePath  string
+	Message       string
 	VerifiedLabel string
 	OccurredAt    TimestampView
 }
@@ -772,7 +777,12 @@ type HistoryPageView struct {
 	ActiveFilter       string
 	SortCol            string
 	SortDir            string
+	Page               int
+	TotalPages         int
+	TotalCount         int
+	PageSize           int
 	HasActiveDownloads bool
+	TablePrefs         TablePrefsView
 	Items              []HistoryRowView
 }
 

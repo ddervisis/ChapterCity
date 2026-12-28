@@ -214,53 +214,11 @@ func handleActivityQueueManualImport(acq AcquisitionService) echo.HandlerFunc {
 func handleActivityHistoryGet(authSvc AuthService, libSvc LibraryService, acq AcquisitionService) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		SetVaryHTMX(c)
-		filter := strings.ToLower(strings.TrimSpace(c.QueryParam("event")))
-
-		now := time.Now()
-		var (
-			items     []view.HistoryRowView
-			hasActive bool
-		)
-		if acq != nil {
-			rows, err := acq.ListHistory(c.Request().Context(), filter, 100)
-			if err != nil {
-				return err
-			}
-			for _, r := range rows {
-				e := r.Entity
-				qLabel := e.QualityTier
-				if qt, qErr := domain.ParseQualityTier(e.QualityTier); qErr == nil {
-					qLabel = qt.Label()
-				}
-				occ := e.OccurredAt
-				items = append(items, view.HistoryRowView{
-					ID:            e.ID.String(),
-					SeriesID:      e.SeriesID.String(),
-					SeriesTitle:   r.SeriesName,
-					EventType:     string(e.EventType),
-					ReleaseTitle:  e.ReleaseTitle,
-					SourceName:    e.SourceName,
-					QualityLabel:  qLabel,
-					Language:      domain.LanguageLabel(e.LanguageCode),
-					VerifiedLabel: formatHistoryVerifiedLabel(e.DetailsJSON),
-					OccurredAt:    toTimestampView(now, &occ, "—"),
-				})
-			}
-			if qCount, qErr := acq.CountActiveQueue(c.Request().Context()); qErr == nil && qCount > 0 {
-				hasActive = true
-			}
+		data, err := buildHistoryPageView(c, acq)
+		if err != nil {
+			return err
 		}
 
-		sortCol, sortDir := parseTableSort(c, "date", sortDirDesc, "date", "event", "series", "release", "quality", "language")
-		sortHistoryRows(items, sortCol, sortDir)
-
-		data := view.HistoryPageView{
-			ActiveFilter:       filter,
-			SortCol:            sortCol,
-			SortDir:            sortDir,
-			HasActiveDownloads: hasActive,
-			Items:              items,
-		}
 		if IsHTMXPartial(c.Request()) {
 			if c.Request().Header.Get("HX-Target") == "activity-history-shell" {
 				return Render(c, http.StatusOK, pages.HistoryShellFragment(data))
@@ -271,6 +229,166 @@ func handleActivityHistoryGet(authSvc AuthService, libSvc LibraryService, acq Ac
 		meta := buildPageMeta(c, authSvc, libSvc, "Activity — History", "activity", "history")
 		return Render(c, http.StatusOK, pages.HistoryPage(meta, data))
 	}
+}
+
+func handleActivityHistoryDetailsGet(acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		if acq == nil {
+			return echo.NewHTTPError(http.StatusServiceUnavailable, "acquisition service unavailable")
+		}
+		id, err := uuid.Parse(strings.TrimSpace(c.Param("id")))
+		if err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, "invalid history event id")
+		}
+		item, err := acq.GetHistoryEvent(c.Request().Context(), id)
+		if err != nil {
+			return err
+		}
+		row := mapHistoryRowView(time.Now(), *item)
+		return Render(c, http.StatusOK, pages.HistoryDetailsFragment(row))
+	}
+}
+
+func handleActivityHistoryMarkFailedPost(acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		if acq == nil {
+			return redirectWithError(c, "/activity/history", "Acquisition service unavailable.")
+		}
+		id, err := uuid.Parse(strings.TrimSpace(c.Param("id")))
+		if err != nil {
+			return redirectWithError(c, "/activity/history", "Invalid history event ID.")
+		}
+		if err := acq.MarkHistoryFailed(c.Request().Context(), id); err != nil {
+			return redirectWithError(c, "/activity/history", err.Error())
+		}
+		if IsHTMXPartial(c.Request()) {
+			data, bErr := buildHistoryPageView(c, acq)
+			if bErr != nil {
+				return bErr
+			}
+			return Render(c, http.StatusOK, pages.HistoryMutationResponse(data, "Marked release as failed and added to Blocklist."))
+		}
+		return redirectWithNotice(c, "/activity/history", "Marked release as failed and added to Blocklist.")
+	}
+}
+
+func buildHistoryPageView(c echo.Context, acq AcquisitionService) (view.HistoryPageView, error) {
+	ctx := c.Request().Context()
+	returnTo := c.Request().URL.RequestURI()
+	if !strings.HasPrefix(returnTo, "/activity/history") {
+		returnTo = "/activity/history"
+	}
+	tablePrefs := ReadTablePrefs(c.Request(), tableKeyHistory, historyTableDialogID, returnTo)
+	pageSize := tablePrefs.PageSize
+	if pageSize <= 0 {
+		pageSize = defaultQueuePageSize
+	}
+
+	page := 1
+	if raw := strings.TrimSpace(c.QueryParam("page")); raw != "" {
+		if p, err := strconv.Atoi(raw); err == nil && p > 0 {
+			page = p
+		}
+	}
+
+	filter := strings.ToLower(strings.TrimSpace(c.QueryParam("event")))
+	sortCol, sortDir := parseTableSort(c, "date", sortDirDesc, "date", "event", colKeySeries, colKeyChapter, colKeyRelease, colKeyQuality, colKeyLanguage, "indexer")
+
+	now := time.Now()
+	var (
+		items      []view.HistoryRowView
+		totalCount int
+		hasActive  bool
+	)
+	if acq != nil {
+		rows, total, err := acq.ListHistoryPage(ctx, filter, page, pageSize, sortCol, sortDir)
+		if err != nil {
+			return view.HistoryPageView{}, err
+		}
+		totalCount = total
+		items = make([]view.HistoryRowView, 0, len(rows))
+		for _, r := range rows {
+			items = append(items, mapHistoryRowView(now, r))
+		}
+		if qCount, qErr := acq.CountActiveQueue(ctx); qErr == nil && qCount > 0 {
+			hasActive = true
+		}
+	}
+
+	totalPages := max(1, (totalCount+pageSize-1)/pageSize)
+	return view.HistoryPageView{
+		ActiveFilter:       filter,
+		SortCol:            sortCol,
+		SortDir:            sortDir,
+		Page:               min(page, totalPages),
+		TotalPages:         totalPages,
+		TotalCount:         totalCount,
+		PageSize:           pageSize,
+		HasActiveDownloads: hasActive,
+		TablePrefs:         tablePrefs,
+		Items:              items,
+	}, nil
+}
+
+func mapHistoryRowView(now time.Time, r acquisition.HistoryItem) view.HistoryRowView {
+	e := r.Entity
+	qLabel := e.QualityTier
+	if qt, qErr := domain.ParseQualityTier(e.QualityTier); qErr == nil {
+		qLabel = qt.Label()
+	}
+	occ := e.OccurredAt
+
+	return view.HistoryRowView{
+		ID:            e.ID.String(),
+		SeriesID:      e.SeriesID.String(),
+		SeriesTitle:   r.SeriesName,
+		EventType:     string(e.EventType),
+		TargetLabel:   formatHistoryTargetLabel(r),
+		ReleaseTitle:  e.ReleaseTitle,
+		SourceName:    e.SourceName,
+		QualityLabel:  qLabel,
+		Language:      domain.LanguageLabel(e.LanguageCode),
+		Protocol:      historyDetailString(e.DetailsJSON, colKeyProtocol),
+		ReleaseGroup:  historyDetailString(e.DetailsJSON, "scanlator_group"),
+		RelativePath:  historyDetailString(e.DetailsJSON, "relative_path"),
+		Message:       historyDetailMessage(e.DetailsJSON),
+		VerifiedLabel: formatHistoryVerifiedLabel(e.DetailsJSON),
+		OccurredAt:    toTimestampView(now, &occ, "—"),
+	}
+}
+
+func formatHistoryTargetLabel(r acquisition.HistoryItem) string {
+	switch {
+	case r.VolumeDisplay != "" && r.ChapterDisplay != "":
+		return fmt.Sprintf("Vol. %s · Ch. %s", r.VolumeDisplay, r.ChapterDisplay)
+	case r.ChapterDisplay != "":
+		return "Ch. " + r.ChapterDisplay
+	case r.VolumeDisplay != "":
+		return "Vol. " + r.VolumeDisplay
+	default:
+		return r.Entity.ReleaseTitle
+	}
+}
+
+func historyDetailString(details map[string]any, key string) string {
+	if details == nil {
+		return ""
+	}
+	if s, ok := details[key].(string); ok {
+		return strings.TrimSpace(s)
+	}
+	return ""
+}
+
+func historyDetailMessage(details map[string]any) string {
+	for _, key := range []string{"message", "error", "reason"} {
+		if msg := historyDetailString(details, key); msg != "" {
+			return msg
+		}
+	}
+	return ""
 }
 
 func handleActivityBlocklistGet(authSvc AuthService, libSvc LibraryService, acq AcquisitionService) echo.HandlerFunc {

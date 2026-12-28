@@ -16,11 +16,13 @@ import (
 const (
 	tableKeyChapters      = "chapters"
 	tableKeyQueue         = "queue"
+	tableKeyHistory       = "history"
 	tableKeyWanted        = "wanted"
 	tableCookiePrefix     = "chaptercity_table_"
 	tableCookieMaxAge     = 365 * 24 * 60 * 60
 	chaptersTableDialogID = "table-options-chapters"
 	queueTableDialogID    = "table-options-queue"
+	historyTableDialogID  = "table-options-history"
 	wantedTableDialogID   = "table-options-wanted"
 	defaultQueuePageSize  = 20
 )
@@ -47,7 +49,7 @@ var tableDefinitions = map[string][]tableColumnDef{
 		{key: colKeySeries, label: "Series", defaultVisible: true},
 		{key: colKeyRelease, label: "Release / Chapter", defaultVisible: true},
 		{key: colKeyQuality, label: "Quality", defaultVisible: true},
-		{key: "protocol", label: "Protocol", defaultVisible: false},
+		{key: colKeyProtocol, label: "Protocol", defaultVisible: false},
 		{key: "indexer", label: "Indexer", defaultVisible: false},
 		{key: "client", label: "Download Client", defaultVisible: false},
 		{key: colKeySize, label: "Size", defaultVisible: false},
@@ -61,16 +63,30 @@ var tableDefinitions = map[string][]tableColumnDef{
 		{key: colKeyReleased, label: "Release Date", defaultVisible: true},
 		{key: jsonKeyStatus, label: "Status / Cutoff", defaultVisible: true},
 	},
+	tableKeyHistory: {
+		{key: colKeySeries, label: "Series", defaultVisible: true},
+		{key: colKeyChapter, label: "Chapter / Vol", defaultVisible: true},
+		{key: colKeyRelease, label: "Source Title", defaultVisible: false},
+		{key: colKeyQuality, label: "Quality", defaultVisible: true},
+		{key: colKeyLanguage, label: "Language", defaultVisible: true},
+		{key: "date", label: "Date", defaultVisible: true},
+		{key: "indexer", label: "Indexer", defaultVisible: false},
+		{key: colKeyGroup, label: "Release Group", defaultVisible: false},
+		{key: colKeyProtocol, label: "Protocol", defaultVisible: false},
+		{key: "verified", label: "Verification", defaultVisible: false},
+	},
 }
 
 var tablePageSizeOptions = map[string][]int{
-	tableKeyQueue:  {20, 50, 100},
-	tableKeyWanted: {20, 50, 100},
+	tableKeyQueue:   {20, 50, 100},
+	tableKeyHistory: {20, 50, 100},
+	tableKeyWanted:  {20, 50, 100},
 }
 
 var tablePinnedFirstLabels = map[string]string{
 	tableKeyChapters: "Monitored",
 	tableKeyQueue:    "Status",
+	tableKeyHistory:  "Event Type",
 	tableKeyWanted:   "Select",
 }
 

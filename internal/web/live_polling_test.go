@@ -100,7 +100,14 @@ func assertLivePollingEndpoints(t *testing.T, srv *web.Server, seriesID, chID st
 
 	assertGETContains(t, srv, "/", `id="nav-badges-poller"`, `hx-get="/partials/nav-badges"`, `hx-trigger="every 10s"`)
 	assertGETContains(t, srv, "/activity/queue", `id="activity-queue-panel"`, `id="queue-poll-sentinel"`, `hx-trigger="every 5s"`, `id="table-options-queue"`)
-	assertGETContains(t, srv, "/activity/history", `id="activity-history-shell"`, `id="activity-history-panel"`, `hx-trigger="every 10s"`)
+	assertGETContains(t, srv, "/activity/history",
+		`id="activity-history-shell"`,
+		`id="activity-history-panel"`,
+		`id="table-options-history"`,
+		`id="history-details-dialog"`,
+		`name="history-toolbar-menu"`,
+		`hx-trigger="every 10s"`,
+	)
 	assertGETContains(t, srv, "/system/tasks", `id="tasks-panel"`, `hx-trigger="every 10s"`)
 	assertGETContains(t, srv, "/system/status", `id="system-status-panel"`, `hx-trigger="every 15s"`)
 	assertGETContains(t, srv, "/partials/nav-badges", `id="nav-badge-wanted"`, `id="nav-badge-queue"`, `id="nav-badge-health"`)

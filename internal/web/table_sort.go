@@ -28,6 +28,7 @@ const (
 	colKeyRelease  = "release"
 	colKeyReleased = "released"
 	colKeyLibrary  = "library"
+	colKeyProtocol = "protocol"
 	colKeyScore    = "score"
 )
 
@@ -215,7 +216,7 @@ func sortQueueRows(rows []view.QueueRowView, col, dir string) {
 			}
 		case colKeyRelease:
 			order = cmpFold(a.ReleaseTitle, b.ReleaseTitle)
-		case "protocol":
+		case colKeyProtocol:
 			order = cmpFold(a.Protocol, b.Protocol)
 		case "indexer":
 			order = cmpFold(a.IndexerName, b.IndexerName)
@@ -239,28 +240,6 @@ func sortQueueRows(rows []view.QueueRowView, col, dir string) {
 	})
 }
 
-// sortHistoryRows sorts audit entries in Activity -> History.
-func sortHistoryRows(rows []view.HistoryRowView, col, dir string) {
-	slices.SortStableFunc(rows, func(a, b view.HistoryRowView) int {
-		var order int
-		switch col {
-		case "event":
-			order = cmpFold(a.EventType, b.EventType)
-		case colKeySeries:
-			order = cmpFold(a.SeriesTitle, b.SeriesTitle)
-		case colKeyRelease:
-			order = cmpFold(a.ReleaseTitle, b.ReleaseTitle)
-		case colKeyQuality:
-			order = cmpFold(a.QualityLabel, b.QualityLabel)
-		case colKeyLanguage:
-			order = cmpFold(a.Language, b.Language)
-		default: // "date"
-			order = cmp.Compare(a.OccurredAt.Unix, b.OccurredAt.Unix)
-		}
-		return applySortDir(order, dir)
-	})
-}
-
 // sortBlocklistRows sorts blocked releases in Activity -> Blocklist.
 func sortBlocklistRows(rows []view.BlocklistItemView, col, dir string) {
 	slices.SortStableFunc(rows, func(a, b view.BlocklistItemView) int {
@@ -270,7 +249,7 @@ func sortBlocklistRows(rows []view.BlocklistItemView, col, dir string) {
 			order = cmpFold(a.SeriesTitle, b.SeriesTitle)
 		case colKeyRelease:
 			order = cmpFold(a.ReleaseTitle, b.ReleaseTitle)
-		case "protocol":
+		case colKeyProtocol:
 			order = cmpFold(a.Protocol, b.Protocol)
 			if order == 0 {
 				order = cmpFold(a.IndexerName, b.IndexerName)
