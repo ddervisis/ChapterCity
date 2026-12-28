@@ -140,7 +140,7 @@ templ WantedSearchSelectedButton(selectedCount int, oob bool) {
 		name="action"
 		value="selected"
 		hx-post="/wanted/search"
-		hx-include="#wanted-bulk-form"
+		hx-include="[form='wanted-bulk-form']"
 		hx-vals='{"action":"selected"}'
 		hx-target="#wanted-panel"
 		hx-swap="outerHTML"
@@ -168,7 +168,7 @@ templ WantedUnmonitorSelectedButton(selectedCount int, oob bool) {
 		form="wanted-bulk-form"
 		formaction="/wanted/unmonitor"
 		hx-post="/wanted/unmonitor"
-		hx-include="#wanted-bulk-form"
+		hx-include="[form='wanted-bulk-form']"
 		hx-target="#wanted-panel"
 		hx-swap="outerHTML"
 		if oob {
@@ -196,7 +196,7 @@ templ WantedSearchAllButton(totalCount int, oob bool) {
 		name="action"
 		value="all"
 		hx-post="/wanted/search"
-		hx-include="#wanted-bulk-form"
+		hx-include="[form='wanted-bulk-form']"
 		hx-vals='{"action":"all"}'
 		hx-target="#wanted-panel"
 		hx-swap="outerHTML"
@@ -235,50 +235,51 @@ templ WantedContentFragment(data view.WantedPageView) {
 				</p>
 			</div>
 		} else {
-			<form id="wanted-bulk-form" method="post" action="/wanted/search">
-				<input type="hidden" name="tab" value={ data.Tab }/>
-				<input type="hidden" name="filter" value={ data.Filter }/>
-				<input type="hidden" name="library_id" value={ data.LibraryID }/>
-				<input type="hidden" name="sort" value={ data.SortCol }/>
-				<input type="hidden" name="dir" value={ data.SortDir }/>
-				<input type="hidden" name="page" value={ fmt.Sprintf("%d", data.Page) }/>
-				<div class="overflow-x-auto rounded-t-[20px]">
-					<table class="w-full border-collapse text-left text-sm">
-						<thead>
-							<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
-								<th class="w-10 px-3 py-2.5 text-center" aria-label="Select"></th>
-								for _, col := range data.TablePrefs.Columns {
-									if col.Visible {
-										@wantedColumnHeader(data, col.Key, col.Label)
-									}
+			<form id="wanted-bulk-form" method="post" action="/wanted/search" hidden></form>
+			<input type="hidden" form="wanted-bulk-form" name="tab" value={ data.Tab }/>
+			<input type="hidden" form="wanted-bulk-form" name="filter" value={ data.Filter }/>
+			<input type="hidden" form="wanted-bulk-form" name="library_id" value={ data.LibraryID }/>
+			<input type="hidden" form="wanted-bulk-form" name="sort" value={ data.SortCol }/>
+			<input type="hidden" form="wanted-bulk-form" name="dir" value={ data.SortDir }/>
+			<input type="hidden" form="wanted-bulk-form" name="page" value={ fmt.Sprintf("%d", data.Page) }/>
+			<div class="overflow-x-auto rounded-t-[20px]">
+				<table class="w-full border-collapse text-left text-sm">
+					<thead>
+						<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
+							<th class="w-10 px-3 py-2.5 text-center" aria-label="Select"></th>
+							for _, col := range data.TablePrefs.Columns {
+								if col.Visible {
+									@wantedColumnHeader(data, col.Key, col.Label)
 								}
-								<th class="w-20 px-3 py-2 text-right">
-									<button
-										type="button"
-										popovertarget={ data.TablePrefs.DialogID }
-										class="icon-action"
-										title="Table Options"
-										aria-label="Configure Wanted table columns"
-									>
-										<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
-									</button>
-								</th>
-							</tr>
-						</thead>
-						<tbody class="divide-y divide-line bg-paper">
-							for _, row := range data.Items {
-								<tr class="hover:bg-paper-soft/60">
-									<td class="w-10 px-3 py-2.5 text-center">
-										<input
-											type="checkbox"
-											name="chapter_targets"
-											value={ row.SeriesID + ":" + row.ChapterID }
-											hx-post="/wanted/selection"
-											hx-include="#wanted-bulk-form"
-											hx-swap="none"
-											aria-label={ fmt.Sprintf("Select %s Ch. %s", row.SeriesTitle, row.NumberDisplay) }
-										/>
-									</td>
+							}
+							<th class="w-20 px-3 py-2 text-right">
+								<button
+									type="button"
+									popovertarget={ data.TablePrefs.DialogID }
+									class="icon-action"
+									title="Table Options"
+									aria-label="Configure Wanted table columns"
+								>
+									<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
+								</button>
+							</th>
+						</tr>
+					</thead>
+					<tbody class="divide-y divide-line bg-paper">
+						for _, row := range data.Items {
+							<tr class="hover:bg-paper-soft/60">
+								<td class="w-10 px-3 py-2.5 text-center">
+									<input
+										type="checkbox"
+										form="wanted-bulk-form"
+										name="chapter_targets"
+										value={ row.SeriesID + ":" + row.ChapterID }
+										hx-post="/wanted/selection"
+										hx-include="[form='wanted-bulk-form']"
+										hx-swap="none"
+										aria-label={ fmt.Sprintf("Select %s Ch. %s", row.SeriesTitle, row.NumberDisplay) }
+									/>
+								</td>
 									for _, col := range data.TablePrefs.Columns {
 										if col.Visible {
 											@wantedColumnCell(data.Tab, col.Key, row)
@@ -316,7 +317,6 @@ templ WantedContentFragment(data view.WantedPageView) {
 						</tbody>
 					</table>
 				</div>
-			</form>
 			<div class="flex flex-wrap items-center justify-between gap-2 border-t-2 border-line px-4 py-2.5 text-xs font-bold text-muted">
 				<span class="hidden sm:inline"></span>
 				<div class="inline-flex items-center gap-1.5 font-mono text-sm font-black text-ink tabular-nums">

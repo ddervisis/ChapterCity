@@ -735,7 +735,7 @@ func mapQueueRow(ctx context.Context, r acquisition.QueueItem, libSvc LibrarySer
 	stateStr := string(e.State)
 	switch {
 	case (e.State == trackeddownload.StateDownloading || e.State == trackeddownload.StateImporting) && isVerifyingStatus(e.StatusMessage):
-		stateStr = "verifying"
+		stateStr = queueStateVerifying
 	case e.State == trackeddownload.StateFailed && isIntegrityFailure(e.StatusMessage):
 		stateStr = "check_failed"
 	}
@@ -756,6 +756,7 @@ func mapQueueRow(ctx context.Context, r acquisition.QueueItem, libSvc LibrarySer
 		SizeLabel:     sizeLabel,
 		StatusMessage: e.StatusMessage,
 		GrabbedAt:     e.GrabbedAt.UTC().Format("2006-01-02 15:04 UTC"),
+		GrabbedAtUnix: e.GrabbedAt.UnixNano(),
 	}
 
 	if (e.State == trackeddownload.StateImportPending || e.State == trackeddownload.StateFailed) && libSvc != nil {

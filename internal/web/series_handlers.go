@@ -1005,7 +1005,7 @@ func applyDownloadToChapterRow(row *view.ChapterRowView, td *ent.TrackedDownload
 	case trackeddownload.StateDownloading:
 		switch {
 		case isVerifyingStatus(td.StatusMessage):
-			row.DownloadState = "verifying"
+			row.DownloadState = queueStateVerifying
 			row.DownloadLabel = "Verifying…"
 		case td.PagesTotal > 0:
 			row.DownloadLabel = fmt.Sprintf("Downloading %d/%d", td.PagesDone, td.PagesTotal)
@@ -1016,7 +1016,7 @@ func applyDownloadToChapterRow(row *view.ChapterRowView, td *ent.TrackedDownload
 		}
 	case trackeddownload.StateCompleted, trackeddownload.StateImporting:
 		if isVerifyingStatus(td.StatusMessage) {
-			row.DownloadState = "verifying"
+			row.DownloadState = queueStateVerifying
 			row.DownloadLabel = "Verifying…"
 		} else {
 			row.DownloadLabel = "Importing…"

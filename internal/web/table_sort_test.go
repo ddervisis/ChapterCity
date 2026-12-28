@@ -429,6 +429,38 @@ func TestInteractiveSearchSorting(t *testing.T) {
 	}
 }
 
+func TestSortQueueRowsDefaultFloatsActiveAndFIFO(t *testing.T) {
+	t.Parallel()
+
+	const (
+		stDownloading = "downloading"
+		stFailed      = "failed"
+	)
+
+	rows := []view.QueueRowView{
+		{ID: "q-new", SeriesTitle: "Zeta", State: "queued", GrabbedAtUnix: 500},
+		{ID: "q-old", SeriesTitle: "Alpha", State: "queued", GrabbedAtUnix: 200},
+		{ID: "imp-pend", SeriesTitle: "Beta", State: "import_pending", GrabbedAtUnix: 300},
+		{ID: "dl-low", SeriesTitle: "Gamma", State: stDownloading, ProgressPct: 25, GrabbedAtUnix: 100},
+		{ID: "dl-high", SeriesTitle: "Delta", State: stDownloading, ProgressPct: 80, GrabbedAtUnix: 150},
+		{ID: "fail-1", SeriesTitle: "Epsilon", State: stFailed, GrabbedAtUnix: 250},
+	}
+
+	sortQueueRows(rows, "grabbed", sortDirDesc)
+
+	want := []string{"dl-high", "dl-low", "fail-1", "imp-pend", "q-old", "q-new"}
+	for i, w := range want {
+		if rows[i].ID != w {
+			t.Fatalf("default queue sort[%d] = %q, want %q (full order: %v)", i, rows[i].ID, w, rows)
+		}
+	}
+
+	sortQueueRows(rows, colKeySeries, sortDirAsc)
+	if rows[0].SeriesTitle != "Alpha" || rows[len(rows)-1].SeriesTitle != "Zeta" {
+		t.Fatalf("explicit series asc sort failed: first=%q last=%q", rows[0].SeriesTitle, rows[len(rows)-1].SeriesTitle)
+	}
+}
+
 func TestInteractiveSearchCacheSortImmutability(t *testing.T) {
 	t.Parallel()
 

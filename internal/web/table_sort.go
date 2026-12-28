@@ -12,27 +12,28 @@ import (
 )
 
 const (
-	sortDirAsc     = "asc"
-	sortDirDesc    = "desc"
-	sortColTitle   = "title"
-	sortColAdded   = "added"
-	colKeyChapter  = "chapter"
-	colKeySource   = "source"
-	colKeySize     = "size"
-	colKeyCoverage = "coverage"
-	colKeyAge      = "age"
-	colKeyLanguage = "language"
-	colKeyQuality  = "quality"
-	colKeyGroup    = "group"
-	colKeySeries   = "series"
-	colKeyRelease  = "release"
-	colKeyReleased = "released"
-	colKeyLibrary  = "library"
-	colKeyProtocol = "protocol"
-	colKeyIndexer  = "indexer"
-	colKeyDate     = "date"
-	colKeyReason   = "reason"
-	colKeyScore    = "score"
+	sortDirAsc          = "asc"
+	sortDirDesc         = "desc"
+	sortColTitle        = "title"
+	sortColAdded        = "added"
+	colKeyChapter       = "chapter"
+	colKeySource        = "source"
+	colKeySize          = "size"
+	colKeyCoverage      = "coverage"
+	colKeyAge           = "age"
+	colKeyLanguage      = "language"
+	colKeyQuality       = "quality"
+	colKeyGroup         = "group"
+	colKeySeries        = "series"
+	colKeyRelease       = "release"
+	colKeyReleased      = "released"
+	colKeyLibrary       = "library"
+	colKeyProtocol      = "protocol"
+	colKeyIndexer       = "indexer"
+	colKeyDate          = "date"
+	colKeyReason        = "reason"
+	colKeyScore         = "score"
+	queueStateVerifying = "verifying"
 )
 
 // parseChapterTableSort parses the Chapter table's allowed sort columns with default chapter asc.
@@ -208,39 +209,77 @@ func sortMediaFileRows(rows []view.MediaFileRowView, col, dir string) {
 }
 
 // sortQueueRows sorts active queue items in Activity -> Queue.
+// Default ("grabbed") floats actively downloading/verifying/importing items to the top of page 1,
+// followed by attention/ready states (completed/import_pending/failed), then queued items in FIFO order.
 func sortQueueRows(rows []view.QueueRowView, col, dir string) {
 	slices.SortStableFunc(rows, func(a, b view.QueueRowView) int {
-		var order int
-		switch col {
-		case colKeySeries:
-			order = cmpFold(a.SeriesTitle, b.SeriesTitle)
-			if order == 0 {
-				order = cmpFold(a.ReleaseTitle, b.ReleaseTitle)
-			}
-		case colKeyRelease:
-			order = cmpFold(a.ReleaseTitle, b.ReleaseTitle)
-		case colKeyProtocol:
-			order = cmpFold(a.Protocol, b.Protocol)
-		case colKeyIndexer:
-			order = cmpFold(a.IndexerName, b.IndexerName)
-		case colKeySize:
-			order = cmp.Compare(a.SizeBytes, b.SizeBytes)
-		case "client":
-			order = cmpFold(a.ClientName, b.ClientName)
-			if order == 0 {
-				order = cmpFold(a.Protocol, b.Protocol)
-			}
-		case colKeyQuality:
-			order = cmpFold(a.QualityLabel, b.QualityLabel)
-		case "progress":
-			order = cmp.Compare(a.ProgressPct, b.ProgressPct)
-		case "state":
-			order = cmpFold(a.State, b.State)
-		default: // "grabbed"
-			order = cmp.Compare(a.GrabbedAt, b.GrabbedAt)
+		if col == "" || col == "grabbed" {
+			return compareQueueDefault(a, b)
+		}
+		order, ok := compareQueueColumn(a, b, col)
+		if !ok {
+			return compareQueueDefault(a, b)
 		}
 		return applySortDir(order, dir)
 	})
+}
+
+func compareQueueColumn(a, b view.QueueRowView, col string) (int, bool) {
+	switch col {
+	case colKeySeries:
+		if order := cmpFold(a.SeriesTitle, b.SeriesTitle); order != 0 {
+			return order, true
+		}
+		return cmpFold(a.ReleaseTitle, b.ReleaseTitle), true
+	case colKeyRelease:
+		return cmpFold(a.ReleaseTitle, b.ReleaseTitle), true
+	case colKeyProtocol:
+		return cmpFold(a.Protocol, b.Protocol), true
+	case colKeyIndexer:
+		return cmpFold(a.IndexerName, b.IndexerName), true
+	case colKeySize:
+		return cmp.Compare(a.SizeBytes, b.SizeBytes), true
+	case "client":
+		if order := cmpFold(a.ClientName, b.ClientName); order != 0 {
+			return order, true
+		}
+		return cmpFold(a.Protocol, b.Protocol), true
+	case colKeyQuality:
+		return cmpFold(a.QualityLabel, b.QualityLabel), true
+	case "progress":
+		return cmp.Compare(a.ProgressPct, b.ProgressPct), true
+	case "state":
+		return cmpFold(a.State, b.State), true
+	default:
+		return 0, false
+	}
+}
+
+func compareQueueDefault(a, b view.QueueRowView) int {
+	ra, rb := queueStateSortRank(a.State), queueStateSortRank(b.State)
+	if c := cmp.Compare(ra, rb); c != 0 {
+		return c
+	}
+	if ra == 0 {
+		if c := cmp.Compare(b.ProgressPct, a.ProgressPct); c != 0 {
+			return c
+		}
+	}
+	if c := cmp.Compare(a.GrabbedAtUnix, b.GrabbedAtUnix); c != 0 {
+		return c
+	}
+	return cmp.Compare(a.ID, b.ID)
+}
+
+func queueStateSortRank(state string) int {
+	switch state {
+	case "importing", queueStateVerifying, "downloading":
+		return 0
+	case "completed", "import_pending", "failed", "check_failed":
+		return 1
+	default: // queued, paused
+		return 2
+	}
 }
 
 // sortBlocklistRows sorts blocked releases in Activity -> Blocklist.
