@@ -759,10 +759,11 @@ type HistoryRowView struct {
 
 // HistoryPageView backs Activity -> History (/activity/history).
 type HistoryPageView struct {
-	ActiveFilter string
-	SortCol      string
-	SortDir      string
-	Items        []HistoryRowView
+	ActiveFilter       string
+	SortCol            string
+	SortDir            string
+	HasActiveDownloads bool
+	Items              []HistoryRowView
 }
 
 // BlocklistItemView represents one blocked release on Activity -> Blocklist.
@@ -804,14 +805,15 @@ type WantedRowView struct {
 
 // WantedPageView backs Wanted -> Missing (/wanted/missing) and Wanted -> Cutoff Unmet (/wanted/cutoff).
 type WantedPageView struct {
-	Tab        string // "missing" | "cutoff"
-	Filter     string // "monitored" | "all"
-	SortCol    string
-	SortDir    string
-	Page       int
-	TotalPages int
-	TotalCount int
-	Items      []WantedRowView
+	Tab                string // "missing" | "cutoff"
+	Filter             string // "monitored" | "all"
+	SortCol            string
+	SortDir            string
+	Page               int
+	TotalPages         int
+	TotalCount         int
+	HasActiveDownloads bool
+	Items              []WantedRowView
 }
 
 // CalendarItemView represents one chapter drop or estimated upcoming drop inside a Calendar day cell.

@@ -84,22 +84,42 @@ func handleWantedGet(authSvc AuthService, libSvc LibraryService, tab string) ech
 		}
 
 		totalPages := max(1, (total+wantedPageSize-1)/wantedPageSize)
+		queueCount, _ := libSvc.CountActiveDownloads(ctx)
+		data := view.WantedPageView{
+			Tab:                tab,
+			Filter:             filter,
+			SortCol:            sortCol,
+			SortDir:            sortDir,
+			Page:               page,
+			TotalPages:         totalPages,
+			TotalCount:         total,
+			HasActiveDownloads: wantedHasActive(rows, queueCount),
+			Items:              rows,
+		}
+		if IsHTMXPartial(c.Request()) {
+			wantedCount, _ := libSvc.CountMissingMonitored(ctx)
+			return Render(c, http.StatusOK, pages.WantedPollResponse(data, wantedCount, queueCount))
+		}
+
 		title := "Wanted — Missing"
 		if tab == wantedTabCutoff {
 			title = "Wanted — Cutoff Unmet"
 		}
 		meta := buildPageMeta(c, authSvc, libSvc, title, "wanted", tab)
-		return Render(c, http.StatusOK, pages.WantedPage(meta, view.WantedPageView{
-			Tab:        tab,
-			Filter:     filter,
-			SortCol:    sortCol,
-			SortDir:    sortDir,
-			Page:       page,
-			TotalPages: totalPages,
-			TotalCount: total,
-			Items:      rows,
-		}))
+		return Render(c, http.StatusOK, pages.WantedPage(meta, data))
 	}
+}
+
+func wantedHasActive(rows []view.WantedRowView, queueCount int) bool {
+	if queueCount > 0 {
+		return true
+	}
+	for _, r := range rows {
+		if r.DownloadState != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func handleWantedSearchPost(libSvc LibraryService, tasks TaskQueueService) echo.HandlerFunc {

@@ -10,9 +10,34 @@ import (
 	"github.com/labstack/echo/v4"
 
 	"github.com/ddervisis/ChapterCity/internal/version"
+	"github.com/ddervisis/ChapterCity/web/templates/components"
 	"github.com/ddervisis/ChapterCity/web/templates/pages"
 	"github.com/ddervisis/ChapterCity/web/templates/view"
 )
+
+func handleNavBadgesGet(authSvc AuthService, libSvc LibraryService, sysSvc SystemOpsService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		ctx := c.Request().Context()
+		var (
+			wantedCount   int
+			queueCount    int
+			healthIssues  int
+			publicWarning bool
+		)
+		if libSvc != nil {
+			wantedCount, _ = libSvc.CountMissingMonitored(ctx)
+			queueCount, _ = libSvc.CountActiveDownloads(ctx)
+		}
+		if authSvc != nil {
+			publicWarning = authSvc.IsLikelyPublicExposure(c.Request().Host, c.Request().Header.Get("X-Forwarded-For"))
+		}
+		if sysSvc != nil {
+			healthIssues = sysSvc.CountHealthIssues(ctx, authSvc, c.Request().Host, c.Request().Header.Get("X-Forwarded-For"))
+		}
+		return Render(c, http.StatusOK, components.NavBadgesPollOOB(wantedCount, queueCount, healthIssues, publicWarning))
+	}
+}
 
 func handleSystemStatusGet(authSvc AuthService, libSvc LibraryService, sysSvc SystemOpsService) echo.HandlerFunc {
 	return func(c echo.Context) error {
@@ -50,6 +75,11 @@ func handleSystemStatusGet(authSvc AuthService, libSvc LibraryService, sysSvc Sy
 					Message:  h.Message,
 				})
 			}
+		}
+
+		if IsHTMXPartial(c.Request()) {
+			pubWarn := authSvc != nil && authSvc.IsLikelyPublicExposure(c.Request().Host, c.Request().Header.Get("X-Forwarded-For"))
+			return Render(c, http.StatusOK, pages.SystemStatusPollResponse(data, len(data.HealthIssues), pubWarn))
 		}
 
 		meta := buildPageMeta(c, authSvc, libSvc, "System — Status", "system", "status")

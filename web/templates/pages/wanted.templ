@@ -33,161 +33,7 @@ templ WantedPage(meta view.PageMeta, data view.WantedPageView) {
 					<a href={ templ.SafeURL("/wanted/" + data.Tab + "?filter=all") } class={ wantedFilterClass(data.Filter == "all") }>Incl. Unmonitored</a>
 				</div>
 			</div>
-			<div class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm">
-				if len(data.Items) == 0 {
-					<div class="rounded-xl border-2 border-dashed border-line bg-paper p-8 text-center">
-						if data.Tab == "cutoff" {
-							<p class="font-display text-lg font-black text-ink">Every monitored chapter meets its Quality Profile cutoff</p>
-						} else {
-							<p class="font-display text-lg font-black text-ink">No missing monitored chapters</p>
-						}
-						<p class="mt-1 text-xs font-semibold text-muted">
-							All caught up! New chapters discovered on metadata refresh or RSS sync will appear here automatically.
-						</p>
-					</div>
-				} else {
-					<form method="post" action="/wanted/search" class="wanted-bulk-form flex flex-col gap-4">
-						<input type="hidden" name="tab" value={ data.Tab }/>
-						<input type="hidden" name="filter" value={ data.Filter }/>
-						<div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-line pb-3">
-							<div class="flex flex-wrap items-center gap-2">
-								<button
-									type="submit"
-									name="action"
-									value="selected"
-									class="wanted-bulk-selected cap min-h-9 bg-powder px-4 text-xs text-ink"
-								>
-									Search Selected
-								</button>
-								<button
-									type="submit"
-									name="action"
-									value="all"
-									class="cap min-h-9 bg-leaf px-4 text-xs text-ink"
-								>
-									Search All
-								</button>
-							</div>
-							<span class="text-xs font-bold tabular-nums text-muted">
-								Page { fmt.Sprintf("%d / %d", data.Page, data.TotalPages) } · { fmt.Sprintf("%d total", data.TotalCount) }
-							</span>
-						</div>
-						<div class="overflow-x-auto rounded-xl border-2 border-ink bg-paper">
-							<table class="w-full border-collapse text-left text-xs">
-								<thead>
-									<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
-										<th class="w-10 px-3 py-2.5 text-center" title="Select for bulk search">Sel.</th>
-										@components.SortHeaderCell(wantedSortHeader(data, "Series", "series", "asc", "px-3 py-2.5"))
-										@components.SortHeaderCell(wantedSortHeader(data, "Chapter", "chapter", "asc", "px-3 py-2.5"))
-										@components.SortHeaderCell(wantedSortHeader(data, "Released", "released", "desc", "px-3 py-2.5 whitespace-nowrap"))
-										if data.Tab == "cutoff" {
-											@components.SortHeaderCell(wantedSortHeader(data, "Current / Cutoff", "quality", "asc", "px-3 py-2.5 whitespace-nowrap"))
-										} else {
-											<th class="px-3 py-2.5 whitespace-nowrap">Status</th>
-										}
-										<th class="w-20 px-3 py-2.5 text-right"><span class="sr-only">Actions</span></th>
-									</tr>
-								</thead>
-								<tbody class="divide-y divide-line">
-									for _, row := range data.Items {
-										<tr>
-											<td class="px-3 py-2 text-center">
-												<input
-													type="checkbox"
-													name="chapter_targets"
-													value={ row.SeriesID + ":" + row.ChapterID }
-													aria-label={ fmt.Sprintf("Select %s Ch. %s", row.SeriesTitle, row.NumberDisplay) }
-												/>
-											</td>
-											<td class="px-3 py-2 font-display font-black text-ink">
-												<a href={ templ.SafeURL("/series/" + row.SeriesID) } class="text-ink no-underline hover:underline">{ row.SeriesTitle }</a>
-												<div class="mt-0.5 flex flex-wrap items-center gap-1">
-													if row.LibraryName != "" {
-														<span class="font-sans text-[10px] font-bold text-muted">{ row.LibraryName }</span>
-													}
-													if !row.SeriesMonitored {
-														<span class="chip text-[10px]">Unmonitored Series</span>
-													}
-												</div>
-											</td>
-											<td class="px-3 py-2 font-bold text-ink">
-												<span>Ch. { row.NumberDisplay }</span>
-												if row.VolumeDisplay != "" {
-													<span class="ml-1.5 chip">Vol. { row.VolumeDisplay }</span>
-												}
-												if row.ChapterTitle != "" {
-													<span class="ml-1 font-semibold text-ink-soft">— { row.ChapterTitle }</span>
-												}
-											</td>
-											<td class="px-3 py-2 font-mono text-[11px] whitespace-nowrap text-muted">
-												if row.ReleasedAt != "" {
-													{ row.ReleasedAt }
-												} else {
-													—
-												}
-											</td>
-											if data.Tab == "cutoff" {
-												<td class="px-3 py-2 whitespace-nowrap">
-													<span class="chip">{ row.CurrentQuality }</span>
-													<span class="mx-1 text-muted">→</span>
-													<span class="rounded-full border border-ink bg-butter-soft px-2 py-0.5 font-display text-[10px] font-black text-ink">{ row.CutoffQuality }</span>
-												</td>
-											} else {
-												<td class="px-3 py-2 whitespace-nowrap">
-													if row.DownloadState != "" {
-														<span class="rounded-full border border-ink bg-powder-soft px-2 py-0.5 font-display text-[10px] font-black text-ink uppercase">{ row.DownloadLabel }</span>
-													} else {
-														<span class="rounded-full border border-ink bg-butter-soft px-2 py-0.5 font-display text-[10px] font-black text-ink">Missing</span>
-													}
-												</td>
-											}
-											<td class="px-3 py-1.5 text-right whitespace-nowrap">
-												<div class="inline-flex items-center justify-end gap-0.5">
-													<button
-														type="button"
-														hx-post={ "/series/" + row.SeriesID + "/search/auto" }
-														hx-vals={ fmt.Sprintf(`{"chapter_id":%q}`, row.ChapterID) }
-														hx-swap="none"
-														class="icon-action icon-action--spin"
-														title={ "Automatic Search — Ch. " + row.NumberDisplay }
-														aria-label={ "Automatic search for chapter " + row.NumberDisplay }
-													>
-														<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
-													</button>
-													<button
-														type="button"
-														popovertarget="interactive-search-dialog"
-														hx-get={ "/series/" + row.SeriesID + "/search?chapter_id=" + row.ChapterID }
-														hx-target="#interactive-search-body"
-														hx-indicator="#interactive-search-dialog"
-														class="icon-action"
-														title={ "Interactive Search — Ch. " + row.NumberDisplay }
-														aria-label={ "Interactive search for chapter " + row.NumberDisplay }
-													>
-														<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#user"></use></svg>
-													</button>
-												</div>
-											</td>
-										</tr>
-									}
-								</tbody>
-							</table>
-						</div>
-						if data.TotalPages > 1 {
-							<div class="flex items-center justify-between gap-2 pt-1">
-								if data.Page > 1 {
-									<a href={ templ.SafeURL(wantedPageURL(data, data.Page-1)) } class="cap min-h-8 bg-paper px-3 text-xs text-ink">← Previous</a>
-								} else {
-									<span></span>
-								}
-								if data.Page < data.TotalPages {
-									<a href={ templ.SafeURL(wantedPageURL(data, data.Page+1)) } class="cap min-h-8 bg-paper px-3 text-xs text-ink">Next →</a>
-								}
-							</div>
-						}
-					</form>
-				}
-			</div>
+			@WantedContentFragment(data)
 			<div
 				id="interactive-search-dialog"
 				popover="auto"
@@ -215,6 +61,178 @@ templ WantedPage(meta view.PageMeta, data view.WantedPageView) {
 			@CompareCandidatesDialog()
 		</section>
 	}
+}
+
+// WantedContentFragment renders the Wanted chapters table with live 5s polling while downloads are active.
+templ WantedContentFragment(data view.WantedPageView) {
+	<div
+		id="wanted-panel"
+		if data.HasActiveDownloads {
+			hx-get={ wantedPageURL(data, data.Page) }
+			hx-trigger="every 5s"
+			hx-swap="outerHTML"
+		}
+		class="surface rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm"
+	>
+		if len(data.Items) == 0 {
+			<div class="rounded-xl border-2 border-dashed border-line bg-paper p-8 text-center">
+				if data.Tab == "cutoff" {
+					<p class="font-display text-lg font-black text-ink">Every monitored chapter meets its Quality Profile cutoff</p>
+				} else {
+					<p class="font-display text-lg font-black text-ink">No missing monitored chapters</p>
+				}
+				<p class="mt-1 text-xs font-semibold text-muted">
+					All caught up! New chapters discovered on metadata refresh or RSS sync will appear here automatically.
+				</p>
+			</div>
+		} else {
+			<form method="post" action="/wanted/search" class="wanted-bulk-form flex flex-col gap-4">
+				<input type="hidden" name="tab" value={ data.Tab }/>
+				<input type="hidden" name="filter" value={ data.Filter }/>
+				<div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-line pb-3">
+					<div class="flex flex-wrap items-center gap-2">
+						<button
+							type="submit"
+							name="action"
+							value="selected"
+							class="wanted-bulk-selected cap min-h-9 bg-powder px-4 text-xs text-ink"
+						>
+							Search Selected
+						</button>
+						<button
+							type="submit"
+							name="action"
+							value="all"
+							class="cap min-h-9 bg-leaf px-4 text-xs text-ink"
+						>
+							Search All
+						</button>
+					</div>
+					<span class="text-xs font-bold tabular-nums text-muted">
+						Page { fmt.Sprintf("%d / %d", data.Page, data.TotalPages) } · { fmt.Sprintf("%d total", data.TotalCount) }
+					</span>
+				</div>
+				<div class="overflow-x-auto rounded-xl border-2 border-ink bg-paper">
+					<table class="w-full border-collapse text-left text-xs">
+						<thead>
+							<tr class="border-b-2 border-ink bg-paper-deep font-display text-[11px] font-black text-ink uppercase">
+								<th class="w-10 px-3 py-2.5 text-center" title="Select for bulk search">Sel.</th>
+								@components.SortHeaderCell(wantedSortHeader(data, "Series", "series", "asc", "px-3 py-2.5"))
+								@components.SortHeaderCell(wantedSortHeader(data, "Chapter", "chapter", "asc", "px-3 py-2.5"))
+								@components.SortHeaderCell(wantedSortHeader(data, "Released", "released", "desc", "px-3 py-2.5 whitespace-nowrap"))
+								if data.Tab == "cutoff" {
+									@components.SortHeaderCell(wantedSortHeader(data, "Current / Cutoff", "quality", "asc", "px-3 py-2.5 whitespace-nowrap"))
+								} else {
+									<th class="px-3 py-2.5 whitespace-nowrap">Status</th>
+								}
+								<th class="w-20 px-3 py-2.5 text-right"><span class="sr-only">Actions</span></th>
+							</tr>
+						</thead>
+						<tbody class="divide-y divide-line">
+							for _, row := range data.Items {
+								<tr>
+									<td class="px-3 py-2 text-center">
+										<input
+											type="checkbox"
+											name="chapter_targets"
+											value={ row.SeriesID + ":" + row.ChapterID }
+											aria-label={ fmt.Sprintf("Select %s Ch. %s", row.SeriesTitle, row.NumberDisplay) }
+										/>
+									</td>
+									<td class="px-3 py-2 font-display font-black text-ink">
+										<a href={ templ.SafeURL("/series/" + row.SeriesID) } class="text-ink no-underline hover:underline">{ row.SeriesTitle }</a>
+										<div class="mt-0.5 flex flex-wrap items-center gap-1">
+											if row.LibraryName != "" {
+												<span class="font-sans text-[10px] font-bold text-muted">{ row.LibraryName }</span>
+											}
+											if !row.SeriesMonitored {
+												<span class="chip text-[10px]">Unmonitored Series</span>
+											}
+										</div>
+									</td>
+									<td class="px-3 py-2">
+										<span class="font-bold tabular-nums text-ink">
+											if row.VolumeDisplay != "" {
+												Vol. { row.VolumeDisplay } · 
+											}
+											Ch. { row.NumberDisplay }
+										</span>
+										if row.ChapterTitle != "" {
+											<span class="ml-1.5 text-muted">— { row.ChapterTitle }</span>
+										}
+									</td>
+									<td class="px-3 py-2 font-mono text-[11px] font-semibold whitespace-nowrap text-muted">
+										if row.ReleasedAt != "" {
+											{ row.ReleasedAt }
+										} else {
+											—
+										}
+									</td>
+									<td class="px-3 py-2 whitespace-nowrap">
+										if row.DownloadState != "" {
+											<span class="rounded-full border border-ink bg-powder-soft px-2 py-0.5 font-display text-[10px] font-black text-ink">{ row.DownloadLabel }</span>
+										} else if data.Tab == "cutoff" {
+											<span class="chip">{ row.CurrentQuality }</span>
+											<span class="mx-1 text-muted">→</span>
+											<span class="rounded-full border border-ink bg-butter-soft px-2 py-0.5 font-display text-[10px] font-black text-ink">{ row.CutoffQuality }</span>
+										} else {
+											<span class="chip">Missing</span>
+										}
+									</td>
+									<td class="px-3 py-1.5 text-right whitespace-nowrap">
+										<div class="inline-flex items-center justify-end gap-0.5">
+											<button
+												type="button"
+												hx-post={ "/series/" + row.SeriesID + "/search/auto" }
+												hx-vals={ fmt.Sprintf(`{"chapter_id":%q}`, row.ChapterID) }
+												hx-swap="none"
+												class="icon-action icon-action--spin"
+												title={ "Automatic Search — Ch. " + row.NumberDisplay }
+												aria-label={ "Automatic search for chapter " + row.NumberDisplay }
+											>
+												<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#search"></use></svg>
+											</button>
+											<button
+												type="button"
+												popovertarget="interactive-search-dialog"
+												hx-get={ "/series/" + row.SeriesID + "/search?chapter_id=" + row.ChapterID }
+												hx-target="#interactive-search-body"
+												hx-indicator="#interactive-search-dialog"
+												class="icon-action"
+												title={ "Interactive Search — Ch. " + row.NumberDisplay }
+												aria-label={ "Interactive search for chapter " + row.NumberDisplay }
+											>
+												<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#user"></use></svg>
+											</button>
+										</div>
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+				if data.TotalPages > 1 {
+					<div class="flex items-center justify-between gap-2 pt-1">
+						if data.Page > 1 {
+							<a href={ templ.SafeURL(wantedPageURL(data, data.Page-1)) } class="cap min-h-8 bg-paper px-3 text-xs text-ink">← Previous</a>
+						} else {
+							<span></span>
+						}
+						if data.Page < data.TotalPages {
+							<a href={ templ.SafeURL(wantedPageURL(data, data.Page+1)) } class="cap min-h-8 bg-paper px-3 text-xs text-ink">Next →</a>
+						}
+					</div>
+				}
+			</form>
+		}
+	</div>
+}
+
+// WantedPollResponse refreshes #wanted-panel and syncs sidebar counters via HTMX OOB.
+templ WantedPollResponse(data view.WantedPageView, wantedCount, queueCount int) {
+	@WantedContentFragment(data)
+	@components.NavBadgeWantedOOB(wantedCount)
+	@components.NavBadgeQueueOOB(queueCount)
 }
 
 func wantedFilterClass(active bool) string {

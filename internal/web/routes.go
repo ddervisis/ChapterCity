@@ -207,6 +207,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 
 func registerShellRoutes(g *echo.Group, cfg *config.Config, logLevelVar *slog.LevelVar, authSvc AuthService, libSvc LibraryService, publicHTTP *http.Client, tasks TaskQueueService, acq AcquisitionService, notifySvc NotifyService, sysSvc SystemOpsService, scraperTests *scraperTestTracker, searchRuns *interactiveSearchTracker) {
 	g.POST("/preferences/posters", handlePosterPrefsPost(cfg, libSvc))
+	g.GET("/partials/nav-badges", handleNavBadgesGet(authSvc, libSvc, sysSvc))
 	registerConsoleRoutes(g, authSvc, libSvc, publicHTTP, tasks, acq, searchRuns)
 	registerSettingsRoutes(g, cfg, logLevelVar, authSvc, libSvc, acq, notifySvc, scraperTests)
 	registerSystemRoutes(g, authSvc, libSvc, tasks, sysSvc)

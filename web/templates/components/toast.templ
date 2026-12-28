@@ -80,3 +80,19 @@ templ NavBadgeQueueOOB(count int) {
 		}
 	</span>
 }
+
+// NavBadgeHealthOOB updates the sidebar #nav-badge-health warning dot out-of-band.
+templ NavBadgeHealthOOB(healthIssues int, publicWarning bool) {
+	<span id="nav-badge-health" hx-swap-oob="outerHTML">
+		if healthIssues > 0 || publicWarning {
+			<span class="inline-flex size-5 items-center justify-center rounded-full border border-ink bg-butter font-display text-xs font-black text-ink">!</span>
+		}
+	</span>
+}
+
+// NavBadgesPollOOB refreshes all live sidebar badges in a single lightweight OOB response.
+templ NavBadgesPollOOB(wantedCount, queueCount, healthIssues int, publicWarning bool) {
+	@NavBadgeWantedOOB(wantedCount)
+	@NavBadgeQueueOOB(queueCount)
+	@NavBadgeHealthOOB(healthIssues, publicWarning)
+}
