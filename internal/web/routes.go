@@ -211,6 +211,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 
 func registerShellRoutes(g *echo.Group, cfg *config.Config, logLevelVar *slog.LevelVar, authSvc AuthService, libSvc LibraryService, publicHTTP *http.Client, tasks TaskQueueService, acq AcquisitionService, notifySvc NotifyService, sysSvc SystemOpsService, scraperTests *scraperTestTracker, searchRuns *interactiveSearchTracker) {
 	g.POST("/preferences/posters", handlePosterPrefsPost(cfg, libSvc))
+	g.POST("/preferences/calendar", handleCalendarPrefsPost(cfg))
 	g.GET("/partials/nav-badges", handleNavBadgesGet(authSvc, libSvc, sysSvc))
 	registerConsoleRoutes(g, authSvc, libSvc, publicHTTP, tasks, acq, searchRuns)
 	registerSettingsRoutes(g, cfg, logLevelVar, authSvc, libSvc, acq, notifySvc, scraperTests)
@@ -274,6 +275,9 @@ func registerConsoleRoutes(g *echo.Group, authSvc AuthService, libSvc LibrarySer
 	g.POST("/activity/blocklist/:id/delete", handleActivityBlocklistDelete(acq))
 
 	g.GET("/calendar", handleCalendarGet(authSvc, libSvc))
+	g.GET("/calendar.ics", handleCalendarICalGet(libSvc))
+	g.GET("/calendar/ical-url", handleCalendarICalURLGet())
+	g.POST("/calendar/search-missing", handleCalendarSearchMissingPost(libSvc, tasks))
 }
 
 func registerSettingsRoutes(g *echo.Group, cfg *config.Config, logLevelVar *slog.LevelVar, authSvc AuthService, libSvc LibraryService, acq AcquisitionService, notifySvc NotifyService, scraperTests *scraperTestTracker) {

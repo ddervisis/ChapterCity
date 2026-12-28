@@ -138,7 +138,7 @@ func normalizeSeriesViewMode(raw string) string {
 func parseSeriesIndexSort(params url.Values) (col, dir string) {
 	col = strings.ToLower(strings.TrimSpace(params.Get("sort")))
 	switch col {
-	case sortColTitle, colKeyLibrary, "format", "status", "monitored", "missing", sortColAdded, tableKeyChapters:
+	case sortColTitle, colKeyLibrary, "format", "status", "monitored", wantedTabMissing, sortColAdded, tableKeyChapters:
 	default:
 		col = sortColTitle
 	}

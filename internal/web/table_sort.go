@@ -107,7 +107,7 @@ func sortSeriesCards(items []view.SeriesCardView, col, dir string) {
 			if order == 0 {
 				order = cmpFold(a.PublicationStatus, b.PublicationStatus)
 			}
-		case "missing":
+		case wantedTabMissing:
 			order = cmp.Compare(a.MissingMonitored, b.MissingMonitored)
 		case sortColAdded:
 			order = strings.Compare(a.ID, b.ID)

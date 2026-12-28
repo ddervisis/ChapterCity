@@ -2136,9 +2136,63 @@ func assertM5ToolbarWantedAndCalendar(t *testing.T, srv *web.Server) {
 		t.Fatalf("POST /wanted/search = %d (%q)", searchRec.Code, searchRec.Header().Get("Location"))
 	}
 
-	// Calendar month & 7-day week views.
-	assertGETContains(t, srv, "/calendar", "Release Schedule", "7-Day Week")
-	assertGETContains(t, srv, "/calendar?view=week", "Release Schedule", "Month View")
+	// Servarr 5-view Calendar (Month, Week, Forecast, Day, Agenda), iCal feed, Options cookie, and Search for Missing.
+	assertServarrCalendarFlows(t, srv)
+}
+
+func assertServarrCalendarFlows(t *testing.T, srv *web.Server) {
+	t.Helper()
+
+	assertGETContains(t, srv, "/calendar",
+		`id="calendar-shell"`,
+		`id="calendar-options-dialog"`,
+		`id="calendar-ical-dialog"`,
+		`name="calendar-toolbar-menu"`,
+		"iCal Link",
+		"Search for Missing",
+		"Month",
+		"Week",
+		"Forecast",
+		"Day",
+		"Agenda",
+	)
+	monthRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(monthRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/calendar", nil))
+	if strings.Contains(monthRec.Body.String(), "Downloading") {
+		t.Fatal("Calendar page must not display download/grab status entries")
+	}
+
+	assertGETContains(t, srv, "/calendar?view=week", `id="calendar-shell"`, "Week")
+	assertGETContains(t, srv, "/calendar?view=forecast", `id="calendar-shell"`, "Yesterday", "Today", "Tomorrow")
+	assertGETContains(t, srv, "/calendar?view=day", `id="calendar-shell"`, "Day")
+	assertGETContains(t, srv, "/calendar?view=agenda", `id="calendar-shell"`, "Agenda")
+
+	icalRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(icalRec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/calendar.ics?pastDays=14&futureDays=60&unmonitored=true", nil))
+	if icalRec.Code != http.StatusOK || !strings.Contains(icalRec.Header().Get("Content-Type"), "text/calendar") || !strings.Contains(icalRec.Body.String(), "BEGIN:VCALENDAR") {
+		t.Fatalf("GET /calendar.ics = %d (%q)", icalRec.Code, icalRec.Header().Get("Content-Type"))
+	}
+	assertGETContains(t, srv, "/calendar/ical-url?pastDays=14&futureDays=60&unmonitored=true",
+		`id="calendar-ical-url-box"`,
+		`pastDays=14`,
+		`futureDays=60`,
+		`unmonitored=true`,
+		`webcal://`,
+	)
+
+	prefRec := postSameOriginForm(t, srv, "/preferences/calendar", url.Values{
+		"collapse_multiple": {"false"},
+		"first_day_of_week": {"sunday"},
+		testFormReturnTo:    {"/calendar?view=month"},
+	})
+	if prefRec.Code != http.StatusSeeOther || prefRec.Header().Get("Location") != "/calendar?view=month" {
+		t.Fatalf("POST /preferences/calendar = %d (%q)", prefRec.Code, prefRec.Header().Get("Location"))
+	}
+
+	searchMissRec := postHTMXForm(t, srv, "/calendar/search-missing", url.Values{"return_to": {"/calendar"}})
+	if searchMissRec.Code != http.StatusOK || !strings.Contains(searchMissRec.Body.String(), "hx-swap-oob") {
+		t.Fatalf("POST /calendar/search-missing = %d, unexpected body", searchMissRec.Code)
+	}
 }
 
 func assertM5ConnectionsFlow(t *testing.T, srv *web.Server) {

@@ -25,7 +25,8 @@ type CalendarEntry struct {
 	ChapterID     uuid.UUID
 	NumberDisplay string // e.g. "Ch. 42" or "Vol. 5"
 	ChapterTitle  string
-	Status        string // "owned" | "downloading" | "missing" | "unmonitored" | "estimated"
+	Status        string // "owned" | "upcoming" | "missing" | "unmonitored"
+	Monitored     bool
 	Estimated     bool
 }
 
@@ -77,19 +78,21 @@ func (s *Service) listCalendarChapters(ctx context.Context, from, to time.Time) 
 		return nil, fmt.Errorf("list calendar chapters: %w", err)
 	}
 
-	activeMap := s.activeDownloadStateByChapter(ctx)
+	nowDay := truncateDayUTC(time.Now().UTC())
 	entries := make([]CalendarEntry, 0, len(rows))
 	for _, ch := range rows {
 		if ch.Edges.Series == nil || ch.ReleasedAt == nil {
 			continue
 		}
+		monitored := ch.Edges.Series.Monitored && ch.Monitored
+		relDay := truncateDayUTC(ch.ReleasedAt.UTC())
 		st := "unmonitored"
 		switch {
-		case activeMap[ch.ID] != "":
-			st = "downloading"
 		case ch.MediaFileID != nil:
 			st = "owned"
-		case ch.Edges.Series.Monitored && ch.Monitored:
+		case monitored && relDay.After(nowDay):
+			st = "upcoming"
+		case monitored:
 			st = "missing"
 		}
 		entries = append(entries, CalendarEntry{
@@ -100,6 +103,7 @@ func (s *Service) listCalendarChapters(ctx context.Context, from, to time.Time) 
 			NumberDisplay: "Ch. " + ch.NumberDisplay,
 			ChapterTitle:  ch.Title,
 			Status:        st,
+			Monitored:     monitored,
 		})
 	}
 	return entries, nil
@@ -120,6 +124,7 @@ func (s *Service) listCalendarVolumes(ctx context.Context, from, to time.Time) (
 		return nil, fmt.Errorf("list calendar volumes: %w", err)
 	}
 
+	nowDay := truncateDayUTC(time.Now().UTC())
 	entries := make([]CalendarEntry, 0, len(vols))
 	for _, vol := range vols {
 		if vol.Edges.Series == nil || vol.ReleaseDate == nil {
@@ -132,11 +137,15 @@ func (s *Service) listCalendarVolumes(ctx context.Context, from, to time.Time) (
 				break
 			}
 		}
+		monitored := vol.Edges.Series.Monitored && vol.Monitored
+		relDay := truncateDayUTC(vol.ReleaseDate.UTC())
 		st := "unmonitored"
 		switch {
 		case ownedAll:
 			st = "owned"
-		case vol.Edges.Series.Monitored && vol.Monitored:
+		case monitored && relDay.After(nowDay):
+			st = "upcoming"
+		case monitored:
 			st = "missing"
 		}
 		entries = append(entries, CalendarEntry{
@@ -146,6 +155,7 @@ func (s *Service) listCalendarVolumes(ctx context.Context, from, to time.Time) (
 			NumberDisplay: "Vol. " + vol.VolumeDisplay,
 			ChapterTitle:  vol.Title,
 			Status:        st,
+			Monitored:     monitored,
 		})
 	}
 	return entries, nil
@@ -190,7 +200,8 @@ func (s *Service) estimateUpcomingReleases(ctx context.Context, from, to time.Ti
 					SeriesTitle:   ser.TitleCanonical,
 					NumberDisplay: "Ch. " + domain.FormatChapterNumber(nextNum),
 					ChapterTitle:  "Estimated release",
-					Status:        "estimated",
+					Status:        "upcoming",
+					Monitored:     true,
 					Estimated:     true,
 				})
 			}
