@@ -118,6 +118,14 @@ func assertPosterPrefsSaveAndReset(t *testing.T, srv *web.Server, qpName string)
 	if resetRec.Code != http.StatusOK || !strings.Contains(resetRec.Body.String(), `minmax(11.5rem,1fr)`) || !strings.Contains(resetRec.Body.String(), "Poster options reset to defaults.") {
 		t.Fatalf("HTMX poster reset = %d, expected Medium grid + reset toast", resetRec.Code)
 	}
+
+	// Non-HTMX redirect rejects open-redirect vectors like /\evil.example and //evil.example.
+	for _, bad := range []string{`/\evil.example`, `//evil.example`, `https://evil.example/path`} {
+		rec := postSameOriginForm(t, srv, "/preferences/posters", url.Values{testFormReturnTo: {bad}})
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" {
+			t.Fatalf("POST /preferences/posters return_to=%q -> %d Location=%q, want 303 /", bad, rec.Code, rec.Header().Get("Location"))
+		}
+	}
 }
 
 func postHTMXForm(t *testing.T, srv *web.Server, path string, form url.Values) *httptest.ResponseRecorder {
