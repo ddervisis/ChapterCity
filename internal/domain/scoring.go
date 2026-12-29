@@ -39,6 +39,7 @@ type ReleaseCandidate struct {
 	BatchCoverage   int // number of chapters covered (1 for single chapter, >1 for batch/volume pack)
 	Blocklisted     bool
 	ExistingTier    *QualityTier
+	ExistingScore   *int // optional existing file base score (excluding batch bonus) for score-aware upgrades
 }
 
 // ScoreComponent records one individual factor contributing to a Decision Engine score.
@@ -51,6 +52,7 @@ type ScoreComponent struct {
 type ScoreResult struct {
 	Accepted   bool
 	Score      int
+	BaseScore  int // Score excluding Batch coverage bonus (used for existing-vs-candidate upgrade checks)
 	Breakdown  []ScoreComponent
 	Rejections []string
 }
@@ -100,10 +102,6 @@ func EvaluateCandidate(c ReleaseCandidate, qp QualityProfileSpec, rp *ReleasePro
 		rejections = append(rejections, "insufficient seeders")
 	}
 
-	if c.ExistingTier != nil {
-		rejections = append(rejections, evaluateUpgrade(c.QualityTier, *c.ExistingTier, qp)...)
-	}
-
 	langRej, langPts, langPart := scoreExplicitLanguage(c.LanguageCode, preferredLanguages(rp))
 	if langRej != "" {
 		rejections = append(rejections, langRej)
@@ -120,6 +118,13 @@ func EvaluateCandidate(c ReleaseCandidate, qp QualityProfileSpec, rp *ReleasePro
 		breakdown = append(breakdown, rpParts...)
 	}
 
+	// BaseScore excludes Batch coverage bonus so multi-chapter batches do not trigger upgrades
+	// over already-owned single chapters of the same tier & group solely from batch points.
+	baseScore := score
+	if c.ExistingTier != nil {
+		rejections = append(rejections, EvaluateUpgrade(c.QualityTier, baseScore, *c.ExistingTier, c.ExistingScore, qp)...)
+	}
+
 	// Batch coverage bonus favors clean volume/season packs over individual grabs.
 	if c.BatchCoverage > 1 {
 		pts := min(c.BatchCoverage, 100) * 5
@@ -133,24 +138,42 @@ func EvaluateCandidate(c ReleaseCandidate, qp QualityProfileSpec, rp *ReleasePro
 	return ScoreResult{
 		Accepted:   len(rejections) == 0,
 		Score:      score,
+		BaseScore:  baseScore,
 		Breakdown:  breakdown,
 		Rejections: rejections,
 	}
 }
 
-func evaluateUpgrade(candidate, existing QualityTier, qp QualityProfileSpec) []string {
+// EvaluateUpgrade determines whether a candidate qualifies as an upgrade over an existing file on disk.
+// Upgrades require UpgradeAllowed, stop once the existing file meets CutoffTier (unless
+// UpgradeVolumeOverChapters promotes single chapters to a higher-tier volume), never downgrade
+// QualityTier rank, and require a strictly higher base score (excluding batch bonus) when
+// existingBaseScore is provided (allowing same-tier Preferred Group/Language upgrades below cutoff
+// while rejecting equal or worse scores).
+func EvaluateUpgrade(candTier QualityTier, candBaseScore int, existingTier QualityTier, existingBaseScore *int, qp QualityProfileSpec) []string {
 	if !qp.UpgradeAllowed {
 		return []string{"upgrades disabled in quality profile"}
 	}
 
-	existingRank, _ := qp.TierRank(existing)
+	existingRank, _ := qp.TierRank(existingTier)
 	cutoffRank, _ := qp.TierRank(qp.CutoffTier)
-	candidateRank, _ := qp.TierRank(candidate)
+	candidateRank, _ := qp.TierRank(candTier)
 
-	volumeUpgrade := qp.UpgradeVolumeOverChapters && candidate.IsVolumeTier() && !existing.IsVolumeTier() && candidateRank > existingRank
+	volumeUpgrade := qp.UpgradeVolumeOverChapters && candTier.IsVolumeTier() && !existingTier.IsVolumeTier() && candidateRank > existingRank
 
 	if existingRank >= cutoffRank && !volumeUpgrade {
 		return []string{"existing file already meets quality cutoff"}
+	}
+
+	if candidateRank < existingRank {
+		return []string{"candidate does not outrank existing quality tier"}
+	}
+
+	if existingBaseScore != nil {
+		if candBaseScore <= *existingBaseScore {
+			return []string{fmt.Sprintf("candidate score (+%d) does not beat existing file (+%d)", candBaseScore, *existingBaseScore)}
+		}
+		return nil
 	}
 
 	if candidateRank <= existingRank {

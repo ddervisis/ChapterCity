@@ -19,6 +19,7 @@ type EvaluationContext struct {
 	TargetChapterVolume *float64 // optional volume number owning TargetChapter (prevents unrelated volume packs matching)
 	TargetVolume        *float64 // non-nil when searching a specific volume
 	ExistingTier        *domain.QualityTier
+	ExistingScore       *int // optional existing file base score (excluding batch bonus)
 	BlocklistedTitles   []string
 	IndexerPriorities   map[string]int // indexerID -> priority (1..50)
 	MinTorrentSeeders   int
@@ -144,6 +145,7 @@ func evaluateOne(rel indexer.Release, ctx EvaluationContext, blockSet map[string
 		BatchCoverage:   batchCov,
 		Blocklisted:     blocked,
 		ExistingTier:    ctx.ExistingTier,
+		ExistingScore:   ctx.ExistingScore,
 	}
 
 	res := domain.EvaluateCandidate(cand, ctx.QualityProfile, ctx.ReleaseProfile)

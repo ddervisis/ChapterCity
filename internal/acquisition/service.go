@@ -26,6 +26,7 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/ent/chapter"
 	"github.com/ddervisis/ChapterCity/internal/ent/historyevent"
 	entindexer "github.com/ddervisis/ChapterCity/internal/ent/indexer"
+	"github.com/ddervisis/ChapterCity/internal/ent/mediafile"
 	"github.com/ddervisis/ChapterCity/internal/ent/series"
 	"github.com/ddervisis/ChapterCity/internal/importer"
 	"github.com/ddervisis/ChapterCity/internal/indexer"
@@ -1000,7 +1001,9 @@ func (s *Service) buildSearchContext(ctx context.Context, ser *ent.Series, req S
 		targetLabel = "Ch. " + ch.NumberDisplay
 		if ch.Edges.MediaFile != nil {
 			t := domain.QualityTier(ch.Edges.MediaFile.QualityTier)
+			sc := scoreMediaFileBase(ch.Edges.MediaFile, evalCtx.QualityProfile, evalCtx.ReleaseProfile)
 			evalCtx.ExistingTier = &t
+			evalCtx.ExistingScore = &sc
 		}
 	case req.VolumeID != nil:
 		for _, v := range ser.Edges.Volumes {
@@ -1009,13 +1012,13 @@ func (s *Service) buildSearchContext(ctx context.Context, ser *ent.Series, req S
 				q.VolumeNumber = &num
 				evalCtx.TargetVolume = &num
 				targetLabel = "Volume " + v.VolumeDisplay
-				evalCtx.ExistingTier = s.lowestOwnedTierForVolume(ctx, ser.ID, v.ID, evalCtx.QualityProfile)
+				evalCtx.ExistingTier, evalCtx.ExistingScore = s.lowestOwnedBaselineForVolume(ctx, ser.ID, v.ID, v.VolumeNumber, evalCtx.QualityProfile, evalCtx.ReleaseProfile)
 				break
 			}
 		}
 	default:
 		targetLabel = seriesScopeTargetLabel(ser.TitleCanonical, req.Scope)
-		evalCtx.ExistingTier = s.lowestOwnedTierForMonitoredSeries(ctx, ser.ID, evalCtx.QualityProfile)
+		evalCtx.ExistingTier, evalCtx.ExistingScore = s.lowestOwnedBaselineForMonitoredSeries(ctx, ser.ID, evalCtx.QualityProfile, evalCtx.ReleaseProfile)
 	}
 
 	blocked, err := s.store.ReadClient().BlocklistItem.Query().
@@ -1151,54 +1154,84 @@ func (s *Service) validateIndexerInput(in IndexerInput) (IndexerInput, error) {
 	return out, nil
 }
 
-func (s *Service) lowestOwnedTierForVolume(ctx context.Context, seriesID, volumeID uuid.UUID, qp domain.QualityProfileSpec) *domain.QualityTier {
+func (s *Service) lowestOwnedBaselineForVolume(
+	ctx context.Context,
+	seriesID, volumeID uuid.UUID,
+	volumeNum float64,
+	qp domain.QualityProfileSpec,
+	rp *domain.ReleaseProfileSpec,
+) (*domain.QualityTier, *int) {
 	chs, err := s.store.ReadClient().Chapter.Query().
 		Where(chapter.SeriesIDEQ(seriesID), chapter.VolumeIDEQ(volumeID)).
 		WithMediaFile().
 		All(ctx)
-	if err != nil || len(chs) == 0 {
-		return nil
+	if err == nil && len(chs) > 0 {
+		return lowestOwnedBaselineAcrossChapters(chs, qp, rp)
 	}
 
-	return lowestOwnedTierAcrossChapters(chs, qp)
+	pack, pErr := s.store.ReadClient().MediaFile.Query().
+		Where(
+			mediafile.SeriesIDEQ(seriesID),
+			mediafile.IsVolumePackEQ(true),
+			mediafile.VolumeNumberEQ(volumeNum),
+		).
+		First(ctx)
+	if pErr != nil || pack == nil {
+		return nil, nil
+	}
+	tier := domain.QualityTier(pack.QualityTier)
+	sc := scoreMediaFileBase(pack, qp, rp)
+	return &tier, &sc
 }
 
-func (s *Service) lowestOwnedTierForMonitoredSeries(ctx context.Context, seriesID uuid.UUID, qp domain.QualityProfileSpec) *domain.QualityTier {
+func (s *Service) lowestOwnedBaselineForMonitoredSeries(
+	ctx context.Context,
+	seriesID uuid.UUID,
+	qp domain.QualityProfileSpec,
+	rp *domain.ReleaseProfileSpec,
+) (*domain.QualityTier, *int) {
 	chs, err := s.store.ReadClient().Chapter.Query().
 		Where(chapter.SeriesIDEQ(seriesID), chapter.MonitoredEQ(true)).
 		WithMediaFile().
 		All(ctx)
 	if err != nil || len(chs) == 0 {
-		return nil
+		return nil, nil
 	}
 
-	return lowestOwnedTierAcrossChapters(chs, qp)
+	return lowestOwnedBaselineAcrossChapters(chs, qp, rp)
 }
 
-func lowestOwnedTierAcrossChapters(chs []*ent.Chapter, qp domain.QualityProfileSpec) *domain.QualityTier {
+func lowestOwnedBaselineAcrossChapters(
+	chs []*ent.Chapter,
+	qp domain.QualityProfileSpec,
+	rp *domain.ReleaseProfileSpec,
+) (*domain.QualityTier, *int) {
 	var (
-		lowestTier domain.QualityTier
-		lowestRank int
-		hasLowest  bool
+		lowestTier  domain.QualityTier
+		lowestRank  int
+		lowestScore int
+		hasLowest   bool
 	)
 	for _, ch := range chs {
 		// If any chapter is missing on disk, upgrades/cutoff don't block grabbing missing content.
 		if ch.Edges.MediaFile == nil {
-			return nil
+			return nil, nil
 		}
 		tier := domain.QualityTier(ch.Edges.MediaFile.QualityTier)
 		rank, _ := qp.TierRank(tier)
-		if !hasLowest || rank < lowestRank {
+		sc := scoreMediaFileBase(ch.Edges.MediaFile, qp, rp)
+		if !hasLowest || rank < lowestRank || (rank == lowestRank && sc < lowestScore) {
 			lowestTier = tier
 			lowestRank = rank
+			lowestScore = sc
 			hasLowest = true
 		}
 	}
 	if !hasLowest {
-		return nil
+		return nil, nil
 	}
 
-	return &lowestTier
+	return &lowestTier, &lowestScore
 }
 
 func (s *Service) validateIndexerKindFields(in IndexerInput) error {

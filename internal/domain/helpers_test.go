@@ -377,6 +377,99 @@ func TestEvaluateCandidateScoringAndRejections(t *testing.T) {
 	}
 }
 
+func TestEvaluateCandidateScoreAwareUpgrades(t *testing.T) {
+	t.Parallel()
+
+	const (
+		ch90Title    = "Iron Lantern Ch. 90"
+		rejNotHigher = "does not beat existing file"
+	)
+
+	qpBelowCutoff := domain.QualityProfileSpec{
+		UpgradeAllowed:            true,
+		UpgradeVolumeOverChapters: true,
+		CutoffTier:                domain.QualityTierOfficialDigitalVolume,
+		Tiers:                     domain.DefaultQualityTierOrder(),
+	}
+	qpAtCutoff := domain.QualityProfileSpec{
+		UpgradeAllowed: true,
+		CutoffTier:     domain.QualityTierDirectWebChapter,
+		Tiers:          domain.DefaultQualityTierOrder(),
+	}
+	rp := &domain.ReleaseProfileSpec{
+		PreferredLanguages: []string{"en", "ja"},
+		PreferredGroups:    []string{testSampleGroup},
+	}
+
+	existingTier := domain.QualityTierDirectWebChapter
+	existingScore := 3300 // Direct Web Chapter (3000) + EN (1st of 2 = 300)
+	highExisting := 4500
+
+	tests := []struct {
+		name         string
+		qp           domain.QualityProfileSpec
+		cand         domain.ReleaseCandidate
+		wantAccepted bool
+		wantRejSub   string
+	}{
+		{
+			name:       "same tier equal score rejected",
+			qp:         qpBelowCutoff,
+			cand:       domain.ReleaseCandidate{Title: ch90Title, QualityTier: domain.QualityTierDirectWebChapter, LanguageCode: "en", BatchCoverage: 1, ExistingTier: &existingTier, ExistingScore: &existingScore},
+			wantRejSub: rejNotHigher,
+		},
+		{
+			name:       "same tier worse score rejected",
+			qp:         qpBelowCutoff,
+			cand:       domain.ReleaseCandidate{Title: ch90Title, QualityTier: domain.QualityTierDirectWebChapter, LanguageCode: "ja", BatchCoverage: 1, ExistingTier: &existingTier, ExistingScore: &existingScore},
+			wantRejSub: rejNotHigher,
+		},
+		{
+			name:         "same tier preferred group higher score accepted below cutoff",
+			qp:           qpBelowCutoff,
+			cand:         domain.ReleaseCandidate{Title: ch90Title, QualityTier: domain.QualityTierDirectWebChapter, LanguageCode: "en", ScanlatorGroup: testSampleGroup, BatchCoverage: 1, ExistingTier: &existingTier, ExistingScore: &existingScore},
+			wantAccepted: true,
+		},
+		{
+			name:       "same tier higher score stopped at cutoff",
+			qp:         qpAtCutoff,
+			cand:       domain.ReleaseCandidate{Title: ch90Title, QualityTier: domain.QualityTierDirectWebChapter, LanguageCode: "en", ScanlatorGroup: testSampleGroup, BatchCoverage: 1, ExistingTier: &existingTier, ExistingScore: &existingScore},
+			wantRejSub: "already meets quality cutoff",
+		},
+		{
+			name:       "same tier batch bonus excluded from upgrade comparison",
+			qp:         qpBelowCutoff,
+			cand:       domain.ReleaseCandidate{Title: "Iron Lantern Ch. 90-95", QualityTier: domain.QualityTierDirectWebChapter, LanguageCode: "en", BatchCoverage: 6, ExistingTier: &existingTier, ExistingScore: &existingScore},
+			wantRejSub: rejNotHigher,
+		},
+		{
+			name:       "higher tier lower base score rejected",
+			qp:         qpBelowCutoff,
+			cand:       domain.ReleaseCandidate{Title: ch90Title, QualityTier: domain.QualityTierOfficialDigitalChapter, BatchCoverage: 1, ExistingTier: &existingTier, ExistingScore: &highExisting},
+			wantRejSub: rejNotHigher,
+		},
+		{
+			name:         "higher tier higher base score accepted",
+			qp:           qpBelowCutoff,
+			cand:         domain.ReleaseCandidate{Title: ch90Title, QualityTier: domain.QualityTierOfficialDigitalChapter, LanguageCode: "en", BatchCoverage: 1, ExistingTier: &existingTier, ExistingScore: &existingScore},
+			wantAccepted: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := domain.EvaluateCandidate(tc.cand, tc.qp, rp)
+			if got.Accepted != tc.wantAccepted {
+				t.Fatalf("Accepted = %t (score=%d base=%d rej=%v), want %t", got.Accepted, got.Score, got.BaseScore, got.Rejections, tc.wantAccepted)
+			}
+			if tc.wantRejSub != "" && !strings.Contains(strings.Join(got.Rejections, "; "), tc.wantRejSub) {
+				t.Fatalf("Rejections = %v, want substring %q", got.Rejections, tc.wantRejSub)
+			}
+		})
+	}
+}
+
 func TestSanitizePathSegmentRuneSafeAndUnbracketedLanguage(t *testing.T) {
 	t.Parallel()
 

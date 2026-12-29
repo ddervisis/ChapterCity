@@ -405,31 +405,21 @@ func buildRSSChapterEvalCtx(st *rssSeriesState, ch *ent.Chapter, priorities map[
 	}
 	if ch.Edges.MediaFile != nil {
 		tier := domain.QualityTier(ch.Edges.MediaFile.QualityTier)
+		sc := scoreMediaFileBase(ch.Edges.MediaFile, st.qp, st.rp)
 		evalCtx.ExistingTier = &tier
+		evalCtx.ExistingScore = &sc
 	}
 	return evalCtx
 }
 
-func (st *rssSeriesState) lowestOwnedTierForVolume(volumeID uuid.UUID) *domain.QualityTier {
-	var lowest *domain.QualityTier
-	lowestRank := 0
+func (st *rssSeriesState) lowestOwnedBaselineForVolume(volumeID uuid.UUID) (*domain.QualityTier, *int) {
+	var monChs []*ent.Chapter
 	for _, ch := range st.series.Edges.Chapters {
-		if ch.VolumeID == nil || *ch.VolumeID != volumeID || !ch.Monitored {
-			continue
-		}
-		if ch.MediaFileID == nil || ch.Edges.MediaFile == nil {
-			// At least one monitored chapter in this volume is missing, so any valid volume pack is eligible.
-			return nil
-		}
-		tier := domain.QualityTier(ch.Edges.MediaFile.QualityTier)
-		rank, _ := st.qp.TierRank(tier)
-		if lowest == nil || rank < lowestRank {
-			t := tier
-			lowest = &t
-			lowestRank = rank
+		if ch.VolumeID != nil && *ch.VolumeID == volumeID && ch.Monitored {
+			monChs = append(monChs, ch)
 		}
 	}
-	return lowest
+	return lowestOwnedBaselineAcrossChapters(monChs, st.qp, st.rp)
 }
 
 func (st *rssSeriesState) markCoveredVolumesActive(grabbed decision.EvaluatedRelease, targetVolID uuid.UUID) {
@@ -467,11 +457,13 @@ func (s *Service) grabRSSVolumes(
 			continue
 		}
 		volNum := vol.VolumeNumber
+		existingTier, existingScore := st.lowestOwnedBaselineForVolume(vol.ID)
 		evalCtx := decision.EvaluationContext{
 			QualityProfile:    st.qp,
 			ReleaseProfile:    st.rp,
 			TargetVolume:      &volNum,
-			ExistingTier:      st.lowestOwnedTierForVolume(vol.ID),
+			ExistingTier:      existingTier,
+			ExistingScore:     existingScore,
 			BlocklistedTitles: st.blocklist,
 			IndexerPriorities: priorities,
 			MinTorrentSeeders: 1,
