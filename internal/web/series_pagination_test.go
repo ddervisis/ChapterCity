@@ -223,6 +223,60 @@ func assertDatalistLabelSaveMapsChapter(t *testing.T, srv *web.Server, libSvc *l
 	}
 }
 
+func TestSeriesDetailSynopsisCollapseAndMarkdownCleanup(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	shortBody := renderSeriesDetailWithSynopsis(t, "ShortLib", "A short lantern tale.")
+	assertHTMLMatches(t, "short synopsis", shortBody,
+		[]string{"A short lantern tale."},
+		[]string{`id="series-synopsis-toggle"`, "Show more"},
+	)
+
+	longPara := strings.Repeat("The guild archivist charts every forgotten harbor across the starlit archipelago with steady ink. ", 8)
+	longRaw := "**Prologue:** " + longPara + "\n\n---\n\n**Official Translations:**\n- [Japanese](https://example.invalid/jp)"
+	longBody := renderSeriesDetailWithSynopsis(t, "LongLib", longRaw)
+	assertHTMLMatches(t, "long synopsis", longBody,
+		[]string{`id="series-synopsis-toggle"`, "Show more", "Show less", "Prologue:", "…"},
+		[]string{"**Prologue:**", "Official Translations", "example.invalid/jp"},
+	)
+	_ = ctx
+}
+
+func renderSeriesDetailWithSynopsis(t *testing.T, libName, synopsis string) string {
+	t.Helper()
+
+	ctx := t.Context()
+	meta := newSampleStubMeta()
+	meta.resolved.SynopsisHTML = synopsis
+	srv, _, _, libSvc := newTestServerWithMeta(t, domain.AuthNone, nil, meta)
+	qps, _ := libSvc.ListQualityProfiles(ctx)
+	lib, err := libSvc.CreateLibrary(ctx, library.CreateInput{
+		Name:                  libName,
+		RootPath:              t.TempDir(),
+		DefaultQualityProfile: qps[0].ID,
+	})
+	if err != nil {
+		t.Fatalf("CreateLibrary(%s): %v", libName, err)
+	}
+	alID := 100001
+	ser, err := libSvc.AddSeries(ctx, library.AddSeriesInput{
+		LibraryID:        lib.ID,
+		QualityProfileID: qps[0].ID,
+		AniListID:        &alID,
+		MonitoringMode:   domain.MonitoringNone,
+	})
+	if err != nil {
+		t.Fatalf("AddSeries(%s): %v", libName, err)
+	}
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/series/"+ser.ID.String(), nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /series/%s = %d, want 200", ser.ID, rec.Code)
+	}
+	return rec.Body.String()
+}
+
 func assertHTMLMatches(t *testing.T, label, body string, want, forbid []string) {
 	t.Helper()
 	for _, needle := range want {

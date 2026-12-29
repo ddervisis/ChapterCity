@@ -1896,6 +1896,25 @@
   .modal-adv-scope:has(> .modal-adv-toggle:checked) .modal-adv-btn-dot {
     background-color: #16a34a;
   }
+
+  /* Pure-CSS collapsible Series Detail synopsis (zero custom JS) */
+  .synopsis-box .synopsis-full,
+  .synopsis-box .synopsis-less-label {
+    display: none;
+  }
+
+  .synopsis-box:has(> .synopsis-toggle:checked) .synopsis-preview,
+  .synopsis-box:has(> .synopsis-toggle:checked) .synopsis-more-label {
+    display: none;
+  }
+
+  .synopsis-box:has(> .synopsis-toggle:checked) .synopsis-full {
+    display: block;
+  }
+
+  .synopsis-box:has(> .synopsis-toggle:checked) .synopsis-less-label {
+    display: inline-flex;
+  }
 }
 
 @layer utilities {

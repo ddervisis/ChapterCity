@@ -304,3 +304,31 @@ func TestMangaDexDiscardsNonEnglishChapterTitles(t *testing.T) {
 		t.Fatalf("expected English chapter to preserve Title and drop MangaDex volume tag, got %+v", chs[1])
 	}
 }
+
+func TestSanitizeSynopsisHTMLMarkdownAndFooterCleanup(t *testing.T) {
+	t.Parallel()
+
+	raw := `A quiet archivist discovers **Starlight Almanac**, an *ancient* ledger from [Harbor Press](https://example.invalid/press).
+
+Her journey across the coast reshapes every guild.
+
+---
+
+**Original Webcomic:**
+- [Digital](https://example.invalid/digital)
+**Official Translations:**
+- [Japanese](https://example.invalid/jp)`
+
+	got := metadata.SanitizeSynopsisHTML(raw)
+	want := "A quiet archivist discovers Starlight Almanac, an ancient ledger from Harbor Press.\n\nHer journey across the coast reshapes every guild."
+	if got != want {
+		t.Fatalf("SanitizeSynopsisHTML =\n%q\nwant:\n%q", got, want)
+	}
+
+	// Normal story prose after a horizontal rule without link dumps is preserved cleanly.
+	story := "First act in the lighthouse.\n\n---\n\nSecond act across the lantern sea."
+	gotStory := metadata.SanitizeSynopsisHTML(story)
+	if gotStory != "First act in the lighthouse.\n\nSecond act across the lantern sea." {
+		t.Fatalf("SanitizeSynopsisHTML(story) = %q", gotStory)
+	}
+}
