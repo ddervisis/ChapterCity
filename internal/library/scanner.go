@@ -92,7 +92,7 @@ func (s *Service) RescanSeriesDisk(ctx context.Context, seriesID uuid.UUID) (*Sc
 	}
 	defer func() { _ = libRoot.Close() }()
 
-	scanned, warnings := scanSeriesFolder(libRoot, row.FolderName)
+	scanned, warnings := scanSeriesFolder(libRoot, row.FolderName, row.ExtraMetaJSON.SeasonOffsets)
 	res := &ScanResult{
 		FilesFound: len(scanned),
 		Warnings:   warnings,
@@ -419,7 +419,22 @@ func (s *Service) deleteSingleMediaFile(ctx context.Context, libRoot *os.Root, s
 	return nil
 }
 
-func scanSeriesFolder(libRoot *os.Root, folderName string) (found []scannedArchive, warnings []string) {
+func applyArchiveSeasonOffsets(season *int, resolved *media.ResolvedArchiveNumbers, seasonOffsets map[int]int) {
+	if resolved.IsVolumePack || resolved.FromComicInfo || resolved.ChapterStart == nil || season == nil || len(seasonOffsets) == 0 {
+		return
+	}
+	absStart := domain.ApplySeasonOffset(season, *resolved.ChapterStart, seasonOffsets)
+	if absStart == *resolved.ChapterStart {
+		return
+	}
+	resolved.ChapterStart = &absStart
+	if resolved.ChapterEnd != nil {
+		absEnd := domain.ApplySeasonOffset(season, *resolved.ChapterEnd, seasonOffsets)
+		resolved.ChapterEnd = &absEnd
+	}
+}
+
+func scanSeriesFolder(libRoot *os.Root, folderName string, seasonOffsets map[int]int) (found []scannedArchive, warnings []string) {
 	cleanFolder, err := media.ValidateArchiveEntryPath(folderName)
 	if err != nil {
 		return nil, []string{fmt.Sprintf("invalid series folder %q: %v", folderName, err)}
@@ -451,16 +466,17 @@ func scanSeriesFolder(libRoot *os.Root, folderName string) (found []scannedArchi
 			return nil
 		}
 
-		found = append(found, buildScannedArchive(relPath, info))
+		found = append(found, buildScannedArchive(relPath, info, seasonOffsets))
 		return nil
 	})
 
 	return found, warnings
 }
 
-func buildScannedArchive(relPath string, info *media.ArchiveInfo) scannedArchive {
+func buildScannedArchive(relPath string, info *media.ArchiveInfo, seasonOffsets map[int]int) scannedArchive {
 	parsed := domain.ParseReleaseTitle(path.Base(relPath))
 	resolved := media.ResolveArchiveNumbers(parsed, info.ComicInfo)
+	applyArchiveSeasonOffsets(parsed.SeasonNumber, &resolved, seasonOffsets)
 	tier := parsed.QualityTier
 	if resolved.IsVolumePack {
 		tier = tier.ToVolumeTier()

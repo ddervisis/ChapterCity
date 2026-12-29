@@ -332,3 +332,49 @@ Her journey across the coast reshapes every guild.
 		t.Fatalf("SanitizeSynopsisHTML(story) = %q", gotStory)
 	}
 }
+
+func TestMangaUpdatesSeasonOffsetsParsing(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/series/47043095526":
+			_, _ = w.Write([]byte(`{
+				"series_id": 47043095526,
+				"title": "Iron Lantern",
+				"type": "Manhwa",
+				"status": "291+ Chapters + 1 Afterword + 1 Preview (Ongoing)\n\nS1: 206 Chapters (1~206) + Afterword\nS2: 85+ Chapters + S2 Preview (207~??)",
+				"latest_chapter": 291
+			}`))
+		case "/series/12345":
+			_, _ = w.Write([]byte(`{
+				"series_id": 12345,
+				"title": "Harbor Tales",
+				"type": "Manhwa",
+				"status": "S1: 100 Chapters\nS2: 50 Chapters\nS3: 20 Chapters",
+				"latest_chapter": 170
+			}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	mu := metadata.NewMangaUpdatesClient(srv.URL, srv.Client())
+
+	s1, err := mu.FetchByID(t.Context(), 47043095526)
+	if err != nil {
+		t.Fatalf("FetchByID(range): %v", err)
+	}
+	if s1.SeasonOffsets[2] != 206 {
+		t.Fatalf("SeasonOffsets(range) = %v, want map[2:206]", s1.SeasonOffsets)
+	}
+
+	s2, err := mu.FetchByID(t.Context(), 12345)
+	if err != nil {
+		t.Fatalf("FetchByID(counts): %v", err)
+	}
+	if s2.SeasonOffsets[2] != 100 || s2.SeasonOffsets[3] != 150 {
+		t.Fatalf("SeasonOffsets(counts) = %v, want map[2:100 3:150]", s2.SeasonOffsets)
+	}
+}

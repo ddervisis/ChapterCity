@@ -959,9 +959,10 @@ func (s *Service) buildSearchContext(ctx context.Context, ser *ent.Series, req S
 	}
 
 	q := indexer.SearchQuery{
-		SeriesTitle: ser.TitleCanonical,
-		Aliases:     aliases,
-		Limit:       50,
+		SeriesTitle:   ser.TitleCanonical,
+		Aliases:       aliases,
+		SeasonOffsets: ser.ExtraMetaJSON.SeasonOffsets,
+		Limit:         50,
 	}
 	if ser.MangadexID != nil {
 		q.MangaDexID = *ser.MangadexID

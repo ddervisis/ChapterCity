@@ -12,6 +12,7 @@ import (
 
 	"github.com/PuerkitoBio/goquery"
 
+	"github.com/ddervisis/ChapterCity/internal/domain"
 	"github.com/ddervisis/ChapterCity/internal/indexer"
 )
 
@@ -44,6 +45,7 @@ func (e *Engine) listChaptersPaginated(
 	def Definition,
 	seriesURL string,
 	targetChapter *float64,
+	seasonOffsets map[int]int,
 	maxPages int,
 	proxies BrowserProxies,
 ) ([]indexer.ChapterEntry, error) {
@@ -80,11 +82,89 @@ func (e *Engine) listChaptersPaginated(
 	if def.Chapters.Reverse {
 		slices.Reverse(pager.allEntries)
 	}
+	normalizeSeasonalChapters(pager.allEntries, seasonOffsets)
 	if def.Chapters.DedupeEnabled() {
 		pager.allEntries = dedupeChapterEntries(pager.allEntries)
 	}
 
 	return pager.allEntries, nil
+}
+
+// normalizeSeasonalChapters converts multi-season resetting episode numbers (e.g. S1 Ep 1..206.5
+// followed by S2 Ep 1..72) into continuous absolute chapter numbers using floor(max(prev season))
+// with optional external hintOffsets (from MangaUpdates) for S2-only or paginated lists.
+func normalizeSeasonalChapters(entries []indexer.ChapterEntry, hintOffsets map[int]int) {
+	seasons, minNum, maxNum := collectSeasonBounds(entries)
+	if len(seasons) == 0 {
+		return
+	}
+
+	offsets := computeSeasonOffsets(seasons, minNum, maxNum, hintOffsets)
+	if len(offsets) == 0 {
+		return
+	}
+
+	for i := range entries {
+		ch := &entries[i]
+		if ch.SeasonNumber == nil || ch.NumberNumeric == nil {
+			continue
+		}
+		abs := domain.ApplySeasonOffset(ch.SeasonNumber, *ch.NumberNumeric, offsets)
+		if abs != *ch.NumberNumeric {
+			v := abs
+			ch.NumberNumeric = &v
+			ch.NumberDisplay = domain.FormatChapterNumber(v)
+		}
+	}
+}
+
+func collectSeasonBounds(entries []indexer.ChapterEntry) (seasons []int, minNum, maxNum map[int]float64) {
+	minNum = make(map[int]float64)
+	maxNum = make(map[int]float64)
+	for _, ch := range entries {
+		if ch.SeasonNumber == nil || ch.NumberNumeric == nil {
+			continue
+		}
+		s := *ch.SeasonNumber
+		n := *ch.NumberNumeric
+		if curMin, ok := minNum[s]; !ok || n < curMin {
+			minNum[s] = n
+		}
+		if curMax, ok := maxNum[s]; !ok || n > curMax {
+			maxNum[s] = n
+		}
+	}
+	seasons = make([]int, 0, len(maxNum))
+	for s := range maxNum {
+		seasons = append(seasons, s)
+	}
+	slices.Sort(seasons)
+	return seasons, minNum, maxNum
+}
+
+func computeSeasonOffsets(seasons []int, minNum, maxNum map[int]float64, hintOffsets map[int]int) map[int]int {
+	offsets := make(map[int]int)
+	running := 0
+	for _, s := range seasons {
+		if s == 1 {
+			running = int(math.Floor(maxNum[s]))
+			continue
+		}
+		if running > 0 {
+			if minNum[s] <= float64(running) {
+				offsets[s] = running
+				running += int(math.Floor(maxNum[s]))
+			} else {
+				running = int(math.Floor(maxNum[s]))
+			}
+			continue
+		}
+		if hint := hintOffsets[s]; hint > 0 && minNum[s] <= float64(hint) {
+			offsets[s] = hint
+			running = hint + int(math.Floor(maxNum[s]))
+		}
+	}
+	return offsets
 }
 
 func (p *chapterPager) appendPage(entries []indexer.ChapterEntry) (added int, hitTarget bool) {

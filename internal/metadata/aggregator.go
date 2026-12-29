@@ -771,6 +771,9 @@ func applyMangaUpdatesMeta(out *ResolvedSeries, mu *MangaUpdatesSeries, addAlias
 	if mu.TotalVolumes > 0 {
 		out.ExtraMeta.TotalVolumes = mu.TotalVolumes
 	}
+	if len(mu.SeasonOffsets) > 0 {
+		out.ExtraMeta.SeasonOffsets = mu.SeasonOffsets
+	}
 
 	addAlias(mu.Title, "mangaupdates")
 	for _, a := range mu.Associated {

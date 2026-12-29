@@ -33,8 +33,11 @@ const (
 )
 
 var (
-	chapterNumFallbackRE = regexp.MustCompile(`(\d+(?:\.\d+)?)`)
-	relativeDateRE       = regexp.MustCompile(`(?i)^(\d+)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|wk|wks|week|weeks|mo|mos|month|months|y|yr|yrs|year|years)(?:\s+ago)?$`)
+	chapterKeywordNumRE   = regexp.MustCompile(`(?i)(?:\b(?:ch(?:apter)?\.?|ep(?:isode)?\.?|c\.?)|#)\s*(\d+(?:\.\d+)?)\b`)
+	chapterPrefixStripRE  = regexp.MustCompile(`(?i)\b(?:season|s|vol(?:ume)?\.?|v|part|pt\.?)\s*\d+\b`)
+	chapterSeasonExtractR = regexp.MustCompile(`(?i)\b(?:season|s)\s*(\d+)\b`)
+	chapterNumFallbackRE  = regexp.MustCompile(`(\d+(?:\.\d+)?)`)
+	relativeDateRE        = regexp.MustCompile(`(?i)^(\d+)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|wk|wks|week|weeks|mo|mos|month|months|y|yr|yrs|year|years)(?:\s+ago)?$`)
 )
 
 // TestReport summarizes a live Test Scraper run against a YAML definition (for Settings -> Indexers UI).
@@ -105,7 +108,7 @@ func (e *Engine) SearchSeriesWithProxies(ctx context.Context, def Definition, qu
 
 // ListChaptersWithProxies runs def.Chapters for seriesURL (single page for smoke tests) using optional proxies.
 func (e *Engine) ListChaptersWithProxies(ctx context.Context, def Definition, seriesURL string, proxies BrowserProxies) ([]indexer.ChapterEntry, error) {
-	return e.listChaptersPaginated(ctx, def, seriesURL, nil, 1, proxies)
+	return e.listChaptersPaginated(ctx, def, seriesURL, nil, nil, 1, proxies)
 }
 
 // ListChaptersForTargetWithProxies runs def.Chapters for seriesURL with optional pagination
@@ -117,11 +120,23 @@ func (e *Engine) ListChaptersForTargetWithProxies(
 	targetChapter *float64,
 	proxies BrowserProxies,
 ) ([]indexer.ChapterEntry, error) {
+	return e.ListChaptersForTargetWithOffsets(ctx, def, seriesURL, targetChapter, nil, proxies)
+}
+
+// ListChaptersForTargetWithOffsets runs def.Chapters with optional pagination and external season offsets.
+func (e *Engine) ListChaptersForTargetWithOffsets(
+	ctx context.Context,
+	def Definition,
+	seriesURL string,
+	targetChapter *float64,
+	seasonOffsets map[int]int,
+	proxies BrowserProxies,
+) ([]indexer.ChapterEntry, error) {
 	maxPages := 1
 	if strings.TrimSpace(def.Chapters.PageParam) != "" && def.Chapters.MaxPages > 1 {
 		maxPages = min(def.Chapters.MaxPages, maxChapterPages)
 	}
-	return e.listChaptersPaginated(ctx, def, seriesURL, targetChapter, maxPages, proxies)
+	return e.listChaptersPaginated(ctx, def, seriesURL, targetChapter, seasonOffsets, maxPages, proxies)
 }
 
 func appendUniqueChapters(
@@ -411,7 +426,7 @@ func (a *Adapter) searchOnActiveDomain(ctx context.Context, q indexer.SearchQuer
 	} else {
 		q.ReportProgress("Matched " + best.Title + ", fetching chapters…")
 	}
-	chapters, err := a.Engine.ListChaptersForTargetWithProxies(ctx, a.Def, best.URL, q.ChapterNumber, a.proxies())
+	chapters, err := a.Engine.ListChaptersForTargetWithOffsets(ctx, a.Def, best.URL, q.ChapterNumber, q.SeasonOffsets, a.proxies())
 	if err != nil {
 		return nil, err
 	}
@@ -887,9 +902,15 @@ func buildChapterEntry(in rawChapterFields) indexer.ChapterEntry {
 		released = &ts
 	}
 
+	var seasonPtr *int
+	if sNum, ok := extractSeasonNumber(in.title, in.numRaw); ok {
+		seasonPtr = &sNum
+	}
+
 	return indexer.ChapterEntry{
 		NumberDisplay: numDisp,
 		NumberNumeric: numPtr,
+		SeasonNumber:  seasonPtr,
 		VolumeNumber:  volPtr,
 		Title:         strings.TrimSpace(in.title),
 		URL:           in.href,
@@ -898,6 +919,31 @@ func buildChapterEntry(in rawChapterFields) indexer.ChapterEntry {
 		Language:      strings.TrimSpace(in.language),
 		ReleasedAt:    released,
 	}
+}
+
+func extractSeasonNumber(candidates ...string) (int, bool) {
+	for _, raw := range candidates {
+		if m := chapterSeasonExtractR.FindStringSubmatch(raw); len(m) > 1 {
+			if n, err := strconv.Atoi(m[1]); err == nil && n > 0 && n <= 50 {
+				return n, true
+			}
+		}
+	}
+	return 0, false
+}
+
+func parseChapterNumberString(val string) string {
+	if m := chapterKeywordNumRE.FindStringSubmatch(val); len(m) > 1 {
+		return m[1]
+	}
+	stripped := chapterPrefixStripRE.ReplaceAllString(val, " ")
+	if m := chapterNumFallbackRE.FindStringSubmatch(stripped); len(m) > 1 {
+		return m[1]
+	}
+	if m := chapterNumFallbackRE.FindStringSubmatch(val); len(m) > 1 {
+		return m[1]
+	}
+	return val
 }
 
 func extractPagesFromHTML(body []byte, spec PagesSpec) ([]string, error) {
@@ -1051,10 +1097,7 @@ func applyFilter(val string, flt FilterSpec, baseURL string) string {
 		}
 		return val
 	case FilterParseChapterNumber:
-		if m := chapterNumFallbackRE.FindStringSubmatch(val); len(m) > 1 {
-			return m[1]
-		}
-		return val
+		return parseChapterNumberString(val)
 	case FilterParseDate:
 		return applyDateFilter(val, flt.Layout)
 	default:

@@ -2691,3 +2691,37 @@ func assertAddNewOOBAndRememberedCookie(t *testing.T, srv *web.Server, hitToken 
 		t.Fatalf("GET /add/modal did not pre-select remembered defaults (code=%d)", nextModalRec.Code)
 	}
 }
+
+func TestMangaUpdatesBase36SeriesLink(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	meta := newSampleStubMeta()
+	muID := int64(47043095526) // base36 == "lm08sti"
+	meta.resolved.MangaUpdatesID = &muID
+	srv, _, _, libSvc := newTestServerWithMeta(t, domain.AuthNone, nil, meta)
+	qps, _ := libSvc.ListQualityProfiles(ctx)
+	lib, err := libSvc.CreateLibrary(ctx, library.CreateInput{
+		Name:                  "MUCheck",
+		RootPath:              t.TempDir(),
+		DefaultQualityProfile: qps[0].ID,
+	})
+	if err != nil {
+		t.Fatalf("CreateLibrary: %v", err)
+	}
+	ser, err := libSvc.AddSeries(ctx, library.AddSeriesInput{
+		LibraryID:        lib.ID,
+		QualityProfileID: qps[0].ID,
+		MangaUpdatesID:   &muID,
+		MonitoringMode:   domain.MonitoringNone,
+	})
+	if err != nil {
+		t.Fatalf("AddSeries: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/series/"+ser.ID.String(), nil))
+	assertHTMLMatches(t, "MangaUpdates base36 link", rec.Body.String(),
+		[]string{`href="https://www.mangaupdates.com/series/lm08sti"`},
+		[]string{`series.html?id=`},
+	)
+}

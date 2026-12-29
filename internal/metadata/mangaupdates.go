@@ -8,6 +8,8 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -38,6 +40,7 @@ type MangaUpdatesSeries struct {
 	IsAdult       bool
 	LatestChapter int
 	TotalVolumes  int
+	SeasonOffsets map[int]int
 	Genres        []string
 	Authors       []string
 	Artists       []string
@@ -357,10 +360,105 @@ func (r muRecord) toDomain() MangaUpdatesSeries {
 		IsAdult:       isAdult,
 		LatestChapter: max(0, r.LatestCh),
 		TotalVolumes:  parseMUVolumeCount(r.Status),
+		SeasonOffsets: parseMUSeasonOffsets(r.Status),
 		Genres:        genres,
 		Authors:       authors,
 		Artists:       artists,
 	}
+}
+
+var (
+	muSeasonLineRE   = regexp.MustCompile(`(?i)^\s*(?:season|s)\s*(\d+)\s*[:\-–—]\s*(.+)$`)
+	muRangeStartRE   = regexp.MustCompile(`\(\s*(\d+)\s*[~\-–—]`)
+	muChapterCountRE = regexp.MustCompile(`(?i)\b(\d+)\+?\s*(?:chapters?|episodes?|ch\.?|ep\.?)\b`)
+)
+
+type muSeasonLine struct {
+	num        int
+	rangeStart int
+	count      int
+}
+
+// parseMUSeasonOffsets extracts season -> absolute chapter offset mappings from MangaUpdates
+// StatusText blocks such as:
+//
+//	S1: 206 Chapters (1~206) + Afterword
+//	S2: 85+ Chapters + S2 Preview (207~??)
+//
+// producing {2: 206} so S2 Ep 1 maps to Ch. 207.
+func parseMUSeasonOffsets(status string) map[int]int {
+	bySeason := collectMUSeasonLines(status)
+	if len(bySeason) < 2 {
+		return nil
+	}
+	return computeMUSeasonOffsets(bySeason)
+}
+
+func collectMUSeasonLines(status string) map[int]muSeasonLine {
+	bySeason := make(map[int]muSeasonLine)
+	for rawLine := range strings.SplitSeq(status, "\n") {
+		if info, ok := parseSingleMUSeasonLine(rawLine); ok {
+			bySeason[info.num] = info
+		}
+	}
+	return bySeason
+}
+
+func parseSingleMUSeasonLine(rawLine string) (muSeasonLine, bool) {
+	m := muSeasonLineRE.FindStringSubmatch(strings.TrimSpace(rawLine))
+	if len(m) < 3 {
+		return muSeasonLine{}, false
+	}
+	sNum, err := strconv.Atoi(m[1])
+	if err != nil || sNum < 1 || sNum > 50 {
+		return muSeasonLine{}, false
+	}
+	info := muSeasonLine{num: sNum}
+	if rm := muRangeStartRE.FindStringSubmatch(m[2]); len(rm) > 1 {
+		if start, sErr := strconv.Atoi(rm[1]); sErr == nil && start > 0 {
+			info.rangeStart = start
+		}
+	}
+	if cm := muChapterCountRE.FindStringSubmatch(m[2]); len(cm) > 1 {
+		if cnt, cErr := strconv.Atoi(cm[1]); cErr == nil && cnt > 0 {
+			info.count = cnt
+		}
+	}
+	return info, true
+}
+
+func computeMUSeasonOffsets(bySeason map[int]muSeasonLine) map[int]int {
+	seasons := make([]int, 0, len(bySeason))
+	for s := range bySeason {
+		seasons = append(seasons, s)
+	}
+	slices.Sort(seasons)
+
+	offsets := make(map[int]int)
+	running := 0
+	for _, s := range seasons {
+		info := bySeason[s]
+		if s == 1 {
+			if info.count > 0 {
+				running = info.count
+			}
+			continue
+		}
+		offset := running
+		if info.rangeStart > 1 {
+			offset = info.rangeStart - 1
+		}
+		if offset > 0 {
+			offsets[s] = offset
+			if info.count > 0 {
+				running = offset + info.count
+			}
+		}
+	}
+	if len(offsets) == 0 {
+		return nil
+	}
+	return offsets
 }
 
 func parseMUVolumeCount(status string) int {
