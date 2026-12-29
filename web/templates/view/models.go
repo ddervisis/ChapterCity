@@ -110,9 +110,13 @@ type ProfilesPageView struct {
 
 // SearchResultView displays one merged metadata search candidate on Add New.
 type SearchResultView struct {
+	CardID          string
+	HitToken        string
 	AniListID       string
 	MangaDexID      string
 	MangaUpdatesID  string
+	ExternalURL     string
+	ExternalLabel   string
 	TitleCanonical  string
 	TitleRomaji     string
 	TitleNative     string
@@ -133,6 +137,24 @@ type SearchResultView struct {
 	TitleCandidates []string
 }
 
+// AddSeriesDefaultsView carries cookie-persisted defaults for the Add New Series modal.
+type AddSeriesDefaultsView struct {
+	LibraryID        string
+	QualityProfileID string
+	ReleaseProfileID string
+	MonitoringMode   string
+	StartSearch      bool
+}
+
+// AddSeriesModalView backs the Add New Series modal body loaded via GET /add/modal.
+type AddSeriesModalView struct {
+	Hit             SearchResultView
+	Libraries       []SelectOption
+	QualityProfiles []SelectOption
+	ReleaseProfiles []SelectOption
+	Defaults        AddSeriesDefaultsView
+}
+
 // AddSeriesPageView backs Add New -> Search & Add Series.
 type AddSeriesPageView struct {
 	Query           string
@@ -144,6 +166,7 @@ type AddSeriesPageView struct {
 	Libraries       []SelectOption
 	QualityProfiles []SelectOption
 	ReleaseProfiles []SelectOption
+	Defaults        AddSeriesDefaultsView
 }
 
 // SeriesCardView represents one tracked Series on the Series Index.

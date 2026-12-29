@@ -617,6 +617,16 @@
     backdrop-filter: blur(3px);
   }
 
+  /* Disable background hover states & pointer cursors behind open modal/drawer popovers
+     while keeping open popovers, toasts, and root light-dismiss clicks active. */
+  body:has(.site-dialog:popover-open, .site-drawer:popover-open) {
+    pointer-events: none;
+  }
+
+  body:has(.site-dialog:popover-open, .site-drawer:popover-open) :is([popover]:popover-open, #toast-region) {
+    pointer-events: auto;
+  }
+
   /* Hide ancestor Type Picker cleanly while a child Add modal is open on top */
   .type-picker-dialog:has(~ .type-form-dialog:popover-open),
   .type-picker-dialog:has(~ .type-form-dialog:popover-open)::backdrop {
@@ -1918,6 +1928,24 @@
 
   .synopsis-box:has(> .synopsis-toggle:checked) .synopsis-less-label {
     display: inline-flex;
+  }
+
+  /* Whole-card stretched trigger for Add New results (allows z-10 top-right external link icon) */
+  .add-result-card {
+    position: relative;
+    transition: border-color 140ms ease, background-color 140ms ease;
+  }
+
+  .add-result-card:hover {
+    border-color: var(--color-accent);
+  }
+
+  .card-stretch-trigger::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: inherit;
   }
 }
 

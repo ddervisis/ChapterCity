@@ -18,8 +18,10 @@ import (
 
 	"github.com/ddervisis/ChapterCity/internal/domain"
 	"github.com/ddervisis/ChapterCity/internal/ent"
+	"github.com/ddervisis/ChapterCity/internal/ent/command"
 	"github.com/ddervisis/ChapterCity/internal/ent/mediafile"
 	"github.com/ddervisis/ChapterCity/internal/ent/trackeddownload"
+	"github.com/ddervisis/ChapterCity/internal/jobs"
 	"github.com/ddervisis/ChapterCity/internal/library"
 	"github.com/ddervisis/ChapterCity/internal/media"
 	"github.com/ddervisis/ChapterCity/internal/metadata"
@@ -180,7 +182,7 @@ func computeSeriesCardProgress(it library.SeriesListItem) (label, hint string, p
 	return label, hint, chPct
 }
 
-func handleAddSeriesGet(authSvc AuthService, libSvc LibraryService, coverProxy *coverPreviewCache) echo.HandlerFunc {
+func handleAddSeriesGet(authSvc AuthService, libSvc LibraryService, coverProxy *coverPreviewCache, hitCache *addSearchHitCache) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		SetVaryHTMX(c)
 		ctx := c.Request().Context()
@@ -190,15 +192,7 @@ func handleAddSeriesGet(authSvc AuthService, libSvc LibraryService, coverProxy *
 			return err
 		}
 
-		libs, err := libSvc.ListLibraries(ctx)
-		if err != nil {
-			return err
-		}
-		qps, err := libSvc.ListQualityProfiles(ctx)
-		if err != nil {
-			return err
-		}
-		rps, err := libSvc.ListReleaseProfiles(ctx)
+		libOpts, qpOpts, rpOpts, err := loadAddSeriesOptions(ctx, libSvc)
 		if err != nil {
 			return err
 		}
@@ -211,9 +205,10 @@ func handleAddSeriesGet(authSvc AuthService, libSvc LibraryService, coverProxy *
 			NSFWAllowed:     nsfwAllowed,
 			IncludeNSFW:     includeNSFW,
 			HasSearched:     query != "",
-			Libraries:       toLibraryOptions(libs),
-			QualityProfiles: toQPOptions(qps),
-			ReleaseProfiles: toRPOptions(rps),
+			Libraries:       libOpts,
+			QualityProfiles: qpOpts,
+			ReleaseProfiles: rpOpts,
+			Defaults:        readAddSeriesDefaults(c.Request(), libOpts, qpOpts, rpOpts),
 		}
 
 		if query != "" {
@@ -221,8 +216,12 @@ func handleAddSeriesGet(authSvc AuthService, libSvc LibraryService, coverProxy *
 			if sErr != nil {
 				data.SearchError = "Metadata lookup failed: " + sErr.Error()
 			} else {
-				data.Results = mapSearchHitsToView(hits, coverProxy)
+				data.Results = mapSearchHitsToView(hits, coverProxy, hitCache)
 			}
+		}
+
+		if IsHTMXPartial(c.Request()) {
+			return Render(c, http.StatusOK, pages.AddSeriesResultsFragment(data))
 		}
 
 		meta := buildPageMeta(c, authSvc, libSvc, "Add New", "add", "")
@@ -230,24 +229,120 @@ func handleAddSeriesGet(authSvc AuthService, libSvc LibraryService, coverProxy *
 	}
 }
 
-func handleAddSeriesPost(libSvc LibraryService) echo.HandlerFunc {
+func handleAddSeriesModalGet(libSvc LibraryService, hitCache *addSearchHitCache) echo.HandlerFunc {
 	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		if hitCache == nil {
+			return domain.ErrNotFound
+		}
+		hit, ok := hitCache.get(c.QueryParam("hit"))
+		if !ok {
+			return Render(c, http.StatusOK, pages.AddSeriesModalExpired())
+		}
+		libOpts, qpOpts, rpOpts, err := loadAddSeriesOptions(c.Request().Context(), libSvc)
+		if err != nil {
+			return err
+		}
+		return Render(c, http.StatusOK, pages.AddSeriesModalBody(view.AddSeriesModalView{
+			Hit:             hit,
+			Libraries:       libOpts,
+			QualityProfiles: qpOpts,
+			ReleaseProfiles: rpOpts,
+			Defaults:        readAddSeriesDefaults(c.Request(), libOpts, qpOpts, rpOpts),
+		}))
+	}
+}
+
+func loadAddSeriesOptions(ctx context.Context, libSvc LibraryService) (libs, qps, rps []view.SelectOption, err error) {
+	libList, err := libSvc.ListLibraries(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	qpList, err := libSvc.ListQualityProfiles(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	rpList, err := libSvc.ListReleaseProfiles(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return toLibraryPathOptions(libList), toQPOptions(qpList), toRPOptions(rpList), nil
+}
+
+func toLibraryPathOptions(libs []library.Summary) []view.SelectOption {
+	out := make([]view.SelectOption, 0, len(libs))
+	for _, l := range libs {
+		label := l.Entity.Name
+		if p := strings.TrimSpace(l.Entity.RootPath); p != "" {
+			label = fmt.Sprintf("[%s] %s", l.Entity.Name, p)
+		}
+		out = append(out, view.SelectOption{ID: l.Entity.ID.String(), Label: label})
+	}
+	return out
+}
+
+func handleAddSeriesPost(libSvc LibraryService, tasks TaskQueueService, hitCache *addSearchHitCache) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
 		in, errMsg := parseAddSeriesForm(c)
 		if errMsg != "" {
-			return redirectWithError(c, "/add", errMsg)
+			return respondAddSeriesError(c, errMsg)
 		}
 
-		created, err := libSvc.AddSeries(c.Request().Context(), in)
+		ctx := c.Request().Context()
+		created, err := libSvc.AddSeries(ctx, in)
 		if err != nil {
 			if errors.Is(err, domain.ErrConflict) || errors.Is(err, domain.ErrInvalidInput) || errors.Is(err, domain.ErrForbidden) {
-				return redirectWithError(c, "/add", err.Error())
+				return respondAddSeriesError(c, err.Error())
 			}
-
 			return err
 		}
 
-		return redirectWithNotice(c, "/series/"+created.ID.String(), "Series added to library.")
+		startSearch := c.FormValue("start_search") == boolTrue
+		rpIDStr := ""
+		if in.ReleaseProfileID != nil {
+			rpIDStr = in.ReleaseProfileID.String()
+		}
+		writeAddSeriesDefaultsCookie(c.Response().Writer, c.Request(), view.AddSeriesDefaultsView{
+			LibraryID:        in.LibraryID.String(),
+			QualityProfileID: in.QualityProfileID.String(),
+			ReleaseProfileID: rpIDStr,
+			MonitoringMode:   string(in.MonitoringMode),
+			StartSearch:      startSearch,
+		})
+
+		toastMsg := fmt.Sprintf("Added %s to library.", created.TitleCanonical)
+		if startSearch && tasks != nil {
+			_, _, _ = tasks.Enqueue(ctx, jobs.EnqueueInput{
+				Name:     command.NameSeriesSearch,
+				DedupKey: "search:series:" + created.ID.String(),
+				Body:     map[string]any{jsonKeySeriesID: created.ID.String()},
+			})
+			toastMsg = fmt.Sprintf("Added %s and queued search for missing chapters.", created.TitleCanonical)
+		}
+
+		if IsHTMXPartial(c.Request()) {
+			c.Response().Header().Set("HX-Reswap", "none")
+			wanted, _ := libSvc.CountMissingMonitored(ctx)
+			var updatedHit *view.SearchResultView
+			if hitCache != nil {
+				if h, ok := hitCache.markExisting(c.FormValue("hit_token"), created.ID.String()); ok {
+					updatedHit = &h
+				}
+			}
+			return Render(c, http.StatusOK, pages.AddSeriesAddedOOBResponse(updatedHit, wanted, toastMsg))
+		}
+
+		return redirectWithNotice(c, "/series/"+created.ID.String(), toastMsg)
 	}
+}
+
+func respondAddSeriesError(c echo.Context, msg string) error {
+	if IsHTMXPartial(c.Request()) {
+		c.Response().Header().Set("HX-Reswap", "none")
+		return Render(c, http.StatusOK, components.ToastErrorOOB(msg))
+	}
+	return redirectWithError(c, "/add", msg)
 }
 
 func parseAddSeriesForm(c echo.Context) (library.AddSeriesInput, string) {
@@ -493,9 +588,9 @@ func hasAnyMonitoredTargets(groups []view.VolumeGroupView) bool {
 	return false
 }
 
-func mapSearchHitsToView(hits []library.ExternalSearchHit, coverProxy *coverPreviewCache) []view.SearchResultView {
+func mapSearchHitsToView(hits []library.ExternalSearchHit, coverProxy *coverPreviewCache, hitCache *addSearchHitCache) []view.SearchResultView {
 	out := make([]view.SearchResultView, 0, len(hits))
-	for _, h := range hits {
+	for idx, h := range hits {
 		r := h.Result
 		alStr := ""
 		if r.AniListID != nil {
@@ -524,11 +619,15 @@ func mapSearchHitsToView(hits []library.ExternalSearchHit, coverProxy *coverPrev
 		if coverProxy != nil {
 			coverURL = coverProxy.register(r.CoverURL)
 		}
+		extURL, extLabel := searchResultExternalLink(alStr, r.MangaDexID, muStr)
 
-		out = append(out, view.SearchResultView{
+		item := view.SearchResultView{
+			CardID:          fmt.Sprintf("add-result-card-%d", idx),
 			AniListID:       alStr,
 			MangaDexID:      r.MangaDexID,
 			MangaUpdatesID:  muStr,
+			ExternalURL:     extURL,
+			ExternalLabel:   extLabel,
 			TitleCanonical:  r.TitleCanonical,
 			TitleRomaji:     r.TitleRomaji,
 			TitleNative:     r.TitleNative,
@@ -547,10 +646,27 @@ func mapSearchHitsToView(hits []library.ExternalSearchHit, coverProxy *coverPrev
 			Sources:         r.Sources,
 			ExistingID:      existingID,
 			TitleCandidates: candidates,
-		})
+		}
+		if hitCache != nil {
+			item.HitToken = hitCache.store(item)
+		}
+		out = append(out, item)
 	}
 
 	return out
+}
+
+func searchResultExternalLink(alID, mdID, muID string) (href, label string) {
+	switch {
+	case alID != "":
+		return "https://anilist.co/manga/" + alID, "AniList"
+	case mdID != "":
+		return "https://mangadex.org/title/" + mdID, "MangaDex"
+	case muID != "":
+		return "https://www.mangaupdates.com/series.html?id=" + muID, "MangaUpdates"
+	default:
+		return "", ""
+	}
 }
 
 func mapSeriesDetailToView(d *library.SeriesDetail, activeTab string, tablePrefs view.TablePrefsView) view.SeriesDetailView {

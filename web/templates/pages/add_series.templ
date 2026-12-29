@@ -3,191 +3,407 @@ package pages
 import (
 	"strings"
 
+	"github.com/ddervisis/ChapterCity/web/templates/components"
 	"github.com/ddervisis/ChapterCity/web/templates/layouts"
 	"github.com/ddervisis/ChapterCity/web/templates/view"
 )
 
-// AddSeriesPage renders Add New -> Search & Add Series across AniList, MangaDex, and MangaUpdates.
+// AddSeriesPage renders Servarr/Mangarr-style Add New (/add) with a clean live debounced HTMX
+// search bar, whole-card clickable results, top-right external metadata link, and an Add modal
+// that remembers last-used defaults via HttpOnly cookie.
 templ AddSeriesPage(meta view.PageMeta, data view.AddSeriesPageView) {
 	@layouts.AppShell(meta) {
-		<section class="flex w-full flex-col gap-6 p-4 md:p-6">
-			<div class="surface rounded-[22px] border-2 border-ink bg-powder-soft p-6 shadow-key-sm">
-				<p class="eyebrow text-ink">Series</p>
-				<h1 class="mt-1 font-display text-3xl font-black text-ink">Add New Series</h1>
-				<p class="mt-2 max-w-2xl text-sm font-semibold text-ink-soft">
-					Search AniList, MangaDex, and MangaUpdates to add a series, choose a root folder and profiles, and load its chapter list.
-				</p>
-				<form method="get" action="/add" class="mt-4 flex flex-wrap items-center gap-3">
-					<label class="sr-only" for="add-search-q">Search manga, manhwa, or manhua</label>
+		<section class="flex w-full flex-col gap-5 p-4 md:p-6">
+			<form method="get" action="/add" class="flex flex-wrap items-center gap-3">
+				<label class="sr-only" for="add-search-q">Search manga, manhwa, manhua, or webtoons</label>
+				<div class="surface flex min-w-64 flex-1 items-center overflow-hidden rounded-xl border-2 border-ink bg-paper-soft focus-within:border-[var(--color-accent)]">
+					<span class="inline-flex h-11 w-11 shrink-0 items-center justify-center border-r border-line text-muted" aria-hidden="true">
+						<svg class="size-4" width="16" height="16"><use href="/static/icons.svg#search"></use></svg>
+					</span>
 					<input
 						id="add-search-q"
 						type="search"
 						name="q"
 						value={ data.Query }
-						placeholder="Search by English, Romaji, or native series title..."
-						class="h-11 min-w-64 flex-1 rounded-xl border-2 border-ink bg-paper-soft px-4 text-sm font-semibold text-ink shadow-[inset_0_3px_0_rgb(35_30_45/.08)]"
+						autofocus
+						autocomplete="off"
+						placeholder="e.g. Starlight Almanac, Iron Lantern, Paper Moon"
+						hx-get="/add"
+						hx-trigger="input changed delay:450ms, search"
+						hx-target="#add-search-results"
+						hx-swap="outerHTML"
+						hx-push-url="true"
+						hx-include="[name='nsfw']"
+						hx-indicator="#add-search-spinner"
+						class="h-11 min-w-0 flex-1 border-0 bg-transparent px-3.5 text-sm font-semibold text-ink outline-none placeholder:text-muted"
 					/>
-					if data.NSFWAllowed {
-						<label class="surface inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border-2 border-ink bg-paper-soft px-3 text-xs font-extrabold text-ink">
-							<input type="checkbox" name="nsfw" value="true" checked?={ data.IncludeNSFW } class="toggle"/>
-							<span>Include 18+</span>
-						</label>
-					}
-					<button type="submit" class="cap min-h-11 bg-candy px-5 text-sm text-ink">Search Metadata</button>
-				</form>
-			</div>
-			if data.SearchError != "" {
-				<div class="surface rounded-2xl border-2 border-ink bg-candy-soft px-4 py-3 text-sm font-bold text-danger shadow-key-sm" role="alert">
-					{ data.SearchError }
+					<span id="add-search-spinner" class="htmx-indicator inline-flex items-center px-2.5 text-xs font-bold text-muted" aria-live="polite">
+						<span class="inline-block size-4 animate-spin rounded-full border-2 border-ink border-t-transparent" aria-hidden="true"></span>
+					</span>
+					<a
+						href="/add"
+						class="inline-flex h-11 w-11 shrink-0 items-center justify-center border-l border-line text-muted no-underline transition-colors hover:text-ink"
+						title="Clear search"
+						aria-label="Clear search"
+					>
+						<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+					</a>
 				</div>
-			}
+				if data.NSFWAllowed {
+					<label class="surface inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border-2 border-ink bg-paper-soft px-3.5 text-xs font-extrabold text-ink">
+						<input
+							type="checkbox"
+							name="nsfw"
+							value="true"
+							checked?={ data.IncludeNSFW }
+							hx-get="/add"
+							hx-trigger="change"
+							hx-target="#add-search-results"
+							hx-swap="outerHTML"
+							hx-push-url="true"
+							hx-include="#add-search-q"
+							hx-indicator="#add-search-spinner"
+							class="toggle"
+						/>
+						<span>Include 18+</span>
+					</label>
+				}
+			</form>
 			if len(data.Libraries) == 0 {
-				<div class="surface flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-ink bg-butter-soft p-4 text-sm font-bold text-ink shadow-key-sm">
+				<div class="surface flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-ink bg-butter-soft p-4 text-sm font-bold text-ink">
 					<span>Add at least one Root Folder before adding series.</span>
-					<a href="/settings/media#root-folders" class="cap min-h-9 bg-paper-soft px-4 text-xs text-ink">Configure Root Folders</a>
+					<a href="/settings/media#root-folders" class="cap min-h-9 bg-paper-soft px-4 text-xs text-ink no-underline">Configure Root Folders</a>
 				</div>
 			}
-			if data.HasSearched && len(data.Results) == 0 && data.SearchError == "" {
-				<div class="surface rounded-2xl border-2 border-dashed border-line bg-paper-soft p-8 text-center">
-					<p class="font-display text-lg font-black text-ink">No matching series found</p>
-					<p class="mt-1 text-sm font-semibold text-muted">Try a shorter English, Romaji, or native title.</p>
+			@AddSeriesResultsFragment(data)
+			@AddSeriesDialogShell(false)
+		</section>
+	}
+}
+
+// AddSeriesResultsFragment renders the swappable search results region (#add-search-results).
+templ AddSeriesResultsFragment(data view.AddSeriesPageView) {
+	<div id="add-search-results" class="flex flex-col gap-3.5">
+		if data.SearchError != "" {
+			<div class="surface rounded-2xl border-2 border-ink bg-candy-soft px-4 py-3 text-sm font-bold text-danger" role="alert">
+				{ data.SearchError }
+			</div>
+		} else if !data.HasSearched {
+			<div class="py-16 text-center">
+				<p class="text-base font-medium text-muted">
+					It's easy to add a new series: just start typing the name of the manga, manhwa, or webtoon you want to add.
+				</p>
+			</div>
+		} else if len(data.Results) == 0 {
+			<div class="surface rounded-2xl border-2 border-dashed border-line bg-paper-soft p-10 text-center">
+				<p class="font-display text-lg font-black text-ink">No matching series found</p>
+				<p class="mt-1 text-sm font-semibold text-muted">Try a shorter English, Romaji, or native title.</p>
+			</div>
+		} else {
+			for _, hit := range data.Results {
+				@AddSeriesResultCard(hit, len(data.Libraries) > 0, false)
+			}
+		}
+	</div>
+}
+
+// AddSeriesResultCard renders one Servarr/Mangarr-style whole-card clickable search result.
+// Existing library entries navigate directly to /series/{id}; new entries open #add-series-dialog.
+templ AddSeriesResultCard(hit view.SearchResultView, hasLibraries bool, oob bool) {
+	<article
+		id={ hit.CardID }
+		if oob {
+			hx-swap-oob="outerHTML"
+		}
+		class="add-result-card surface grid gap-4 rounded-2xl border-2 border-ink bg-paper-soft p-4 md:grid-cols-[7.25rem_minmax(0,1fr)]"
+	>
+		<div class="overflow-hidden rounded-xl border-2 border-ink bg-paper-deep aspect-[2/3]">
+			if hit.CoverURL != "" {
+				<img src={ hit.CoverURL } alt={ hit.TitleCanonical } loading="lazy" class="h-full w-full object-cover"/>
+			} else {
+				<div class="flex h-full w-full items-center justify-center p-2 text-center font-display text-xs font-black text-muted">
+					No Cover
 				</div>
 			}
-			if len(data.Results) > 0 {
-				<div class="flex flex-col gap-4">
-					for _, hit := range data.Results {
-						<article class="surface grid gap-5 rounded-[22px] border-2 border-ink bg-paper-soft p-5 shadow-key-sm md:grid-cols-[8.5rem_minmax(0,1fr)]">
-							<div class="overflow-hidden rounded-xl border-2 border-ink bg-paper-deep aspect-[2/3]">
-								if hit.CoverURL != "" {
-									<img src={ hit.CoverURL } alt={ hit.TitleCanonical } loading="lazy" class="h-full w-full object-cover"/>
-								} else {
-									<div class="flex h-full w-full items-center justify-center p-2 text-center font-display text-xs font-black text-muted">
-										No Cover
-									</div>
-								}
-							</div>
-							<div class="flex min-w-0 flex-col gap-3">
-								<div>
-									<div class="flex flex-wrap items-center gap-1.5">
-										<span class="chip uppercase">{ hit.MediaType }</span>
-										<span class="chip uppercase">{ hit.Status }</span>
-										if hit.StartDate != "" {
-											<span class="chip tabular-nums">{ hit.StartDate }</span>
-										} else if hit.StartYear != "" {
-											<span class="chip tabular-nums">{ hit.StartYear }</span>
-										}
-										if hit.AniListScore != "" {
-											<span class="chip tabular-nums">Score { hit.AniListScore }%</span>
-										}
-										if hit.LatestChapter != "" {
-											<span class="chip tabular-nums">Ch. { hit.LatestChapter }</span>
-										}
-										if hit.IsAdult {
-											<span class="rounded-full border border-ink bg-candy-soft px-2 py-0.5 text-[11px] font-black text-danger">18+</span>
-										}
-										for _, src := range hit.Sources {
-											<span class="rounded-full border border-ink bg-powder-soft px-2 py-0.5 font-display text-[11px] font-extrabold text-ink">{ src }</span>
-										}
-									</div>
-									<h2 class="mt-2 font-display text-xl font-black text-ink">{ hit.TitleCanonical }</h2>
-									if hit.TitleRomaji != "" && !strings.EqualFold(hit.TitleRomaji, hit.TitleCanonical) {
-										<p class="text-xs font-bold text-muted">{ hit.TitleRomaji }</p>
-									}
-									if hit.TitleNative != "" && !strings.EqualFold(hit.TitleNative, hit.TitleCanonical) {
-										<p class="text-xs font-semibold text-muted">{ hit.TitleNative }</p>
-									}
-									if len(hit.Authors) > 0 || len(hit.Artists) > 0 {
-										<p class="mt-1 text-xs font-bold text-muted">
-											if len(hit.Authors) > 0 {
-												Story: <span class="text-ink">{ strings.Join(hit.Authors, ", ") }</span>
-											}
-											if len(hit.Authors) > 0 && len(hit.Artists) > 0 {
-												·
-											}
-											if len(hit.Artists) > 0 {
-												Art: <span class="text-ink">{ strings.Join(hit.Artists, ", ") }</span>
-											}
-										</p>
-									}
-								</div>
-								if hit.Description != "" {
-									<p class="line-clamp-3 text-sm font-medium text-ink-soft">{ hit.Description }</p>
-								}
-								if len(hit.Genres) > 0 {
-									<div class="flex flex-wrap gap-1.5">
-										for _, g := range hit.Genres {
-											<span class="chip">{ g }</span>
-										}
-									</div>
-								}
-								<div class="mt-auto border-t-2 border-line pt-3">
-									if hit.ExistingID != "" {
-										<div class="flex items-center justify-between gap-3">
-											<span class="rounded-full border border-ink bg-leaf-soft px-3 py-1 font-display text-xs font-black text-ink">Already in Library</span>
-											<a href={ templ.SafeURL("/series/" + hit.ExistingID) } class="cap min-h-9 bg-powder px-4 text-xs text-ink">Open Series</a>
-										</div>
-									} else if len(data.Libraries) > 0 {
-										<form method="post" action="/add" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-											<input type="hidden" name="anilist_id" value={ hit.AniListID }/>
-											<input type="hidden" name="mangadex_id" value={ hit.MangaDexID }/>
-											<input type="hidden" name="mangaupdates_id" value={ hit.MangaUpdatesID }/>
-											<input type="hidden" name="title_hint" value={ hit.TitleCanonical }/>
-											<div class="flex flex-col gap-1">
-												<label class="text-[11px] font-extrabold text-muted uppercase">Root Folder</label>
-												<select name="library_id" required class="select-chevron h-9 rounded-lg border-2 border-ink bg-paper px-2.5 text-xs font-bold text-ink">
-													for _, opt := range data.Libraries {
-														<option value={ opt.ID }>{ opt.Label }</option>
-													}
-												</select>
-											</div>
-											<div class="flex flex-col gap-1">
-												<label class="text-[11px] font-extrabold text-muted uppercase">Quality Profile</label>
-												<select name="quality_profile_id" required class="select-chevron h-9 rounded-lg border-2 border-ink bg-paper px-2.5 text-xs font-bold text-ink">
-													for _, opt := range data.QualityProfiles {
-														<option value={ opt.ID }>{ opt.Label }</option>
-													}
-												</select>
-											</div>
-											<div class="flex flex-col gap-1">
-												<label class="text-[11px] font-extrabold text-muted uppercase">Release Profile</label>
-												<select name="release_profile_id" class="select-chevron h-9 rounded-lg border-2 border-ink bg-paper px-2.5 text-xs font-bold text-ink">
-													<option value="">None</option>
-													for _, opt := range data.ReleaseProfiles {
-														<option value={ opt.ID }>{ opt.Label }</option>
-													}
-												</select>
-											</div>
-											<div class="flex flex-col gap-1">
-												<label class="text-[11px] font-extrabold text-muted uppercase">Monitoring</label>
-												<select name="monitoring_mode" class="select-chevron h-9 rounded-lg border-2 border-ink bg-paper px-2.5 text-xs font-bold text-ink">
-													<option value="all">All Chapters</option>
-													<option value="missing">Missing Only</option>
-													<option value="future">Future Only</option>
-													<option value="none">None</option>
-												</select>
-											</div>
-											if len(hit.TitleCandidates) > 1 {
-												<div class="flex flex-col gap-1 sm:col-span-2 lg:col-span-3">
-													<label class="text-[11px] font-extrabold text-muted uppercase">Display Title Override</label>
-													<select name="display_title" class="select-chevron h-9 rounded-lg border-2 border-ink bg-paper px-2.5 text-xs font-bold text-ink">
-														<option value="">Default ({ hit.TitleCanonical })</option>
-														for _, cand := range hit.TitleCandidates {
-															<option value={ cand }>{ cand }</option>
-														}
-													</select>
-												</div>
-											}
-											<div class="flex items-end justify-end sm:col-span-2 lg:col-span-1">
-												<button type="submit" class="cap min-h-9 w-full bg-leaf px-4 text-xs text-ink">Add Series</button>
-											</div>
-										</form>
-									}
-								</div>
-							</div>
-						</article>
+		</div>
+		<div class="flex min-w-0 flex-col gap-2">
+			<div class="flex items-start justify-between gap-3">
+				<div class="min-w-0">
+					<h2 class="font-display text-xl font-black text-ink">
+						if hit.ExistingID != "" {
+							<a
+								href={ templ.SafeURL("/series/" + hit.ExistingID) }
+								class="card-stretch-trigger text-ink no-underline hover:text-[var(--color-accent)]"
+							>
+								{ hit.TitleCanonical }
+							</a>
+						} else if hasLibraries {
+							<button
+								type="button"
+								popovertarget="add-series-dialog"
+								hx-get={ "/add/modal?hit=" + hit.HitToken }
+								hx-target="#add-series-dialog-body"
+								hx-swap="innerHTML"
+								class="card-stretch-trigger cursor-pointer border-0 bg-transparent p-0 text-left font-display text-xl font-black text-ink hover:text-[var(--color-accent)]"
+							>
+								{ hit.TitleCanonical }
+							</button>
+						} else {
+							<span>{ hit.TitleCanonical }</span>
+						}
+					</h2>
+					if hit.TitleRomaji != "" && !strings.EqualFold(hit.TitleRomaji, hit.TitleCanonical) {
+						<p class="truncate text-xs font-semibold text-muted">{ hit.TitleRomaji }</p>
+					}
+					if len(hit.Authors) > 0 || len(hit.Artists) > 0 {
+						<p class="mt-0.5 text-xs font-semibold text-muted">
+							if len(hit.Authors) > 0 {
+								Story: <span class="text-ink-soft">{ strings.Join(hit.Authors, ", ") }</span>
+							}
+							if len(hit.Authors) > 0 && len(hit.Artists) > 0 {
+								<span> · </span>
+							}
+							if len(hit.Artists) > 0 {
+								Art: <span class="text-ink-soft">{ strings.Join(hit.Artists, ", ") }</span>
+							}
+						</p>
+					}
+				</div>
+				<div class="flex shrink-0 items-center gap-1.5">
+					if hit.ExistingID != "" {
+						<span class="rounded-full border border-ink bg-leaf-soft px-2.5 py-0.5 font-display text-[11px] font-black text-ink">
+							In Library
+						</span>
+					}
+					if hit.ExternalURL != "" {
+						<a
+							href={ templ.SafeURL(hit.ExternalURL) }
+							target="_blank"
+							rel="noopener noreferrer"
+							class="icon-action relative z-10"
+							title={ "Open on " + hit.ExternalLabel }
+							aria-label={ "Open " + hit.TitleCanonical + " on " + hit.ExternalLabel }
+						>
+							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#external-link"></use></svg>
+						</a>
+					}
+				</div>
+			</div>
+			<div class="flex flex-wrap items-center gap-1.5">
+				<span class="chip uppercase">{ hit.MediaType }</span>
+				<span class="chip uppercase">{ hit.Status }</span>
+				if hit.StartYear != "" {
+					<span class="chip tabular-nums">{ hit.StartYear }</span>
+				} else if hit.StartDate != "" {
+					<span class="chip tabular-nums">{ hit.StartDate }</span>
+				}
+				if hit.AniListScore != "" {
+					<span class="chip tabular-nums">★ { hit.AniListScore }%</span>
+				}
+				if hit.LatestChapter != "" {
+					<span class="chip tabular-nums">Ch. { hit.LatestChapter }</span>
+				}
+				if hit.IsAdult {
+					<span class="rounded-full border border-ink bg-candy-soft px-2 py-0.5 text-[11px] font-black text-danger">18+</span>
+				}
+				for _, src := range hit.Sources {
+					<span class="rounded-full border border-ink bg-powder-soft px-2 py-0.5 font-display text-[11px] font-extrabold text-ink">{ src }</span>
+				}
+			</div>
+			if hit.Description != "" {
+				<p class="line-clamp-3 text-sm leading-relaxed font-normal text-ink-soft">{ hit.Description }</p>
+			}
+			if len(hit.Genres) > 0 {
+				<div class="mt-auto flex flex-wrap gap-1.5 pt-1">
+					for _, g := range hit.Genres {
+						<span class="chip">{ g }</span>
 					}
 				</div>
 			}
-		</section>
+		</div>
+	</article>
+}
+
+// AddSeriesDialogShell renders the single lazy-loaded Add New Series popover container.
+// OOB-replacing this element closes the native popover cleanly with zero custom JS.
+templ AddSeriesDialogShell(oob bool) {
+	<div
+		id="add-series-dialog"
+		popover="auto"
+		if oob {
+			hx-swap-oob="outerHTML"
+		}
+		class="site-dialog surface w-[min(46rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-0 shadow-key-lg"
+		role="dialog"
+		aria-label="Add New Series"
+	>
+		<div id="add-series-dialog-body">
+			<div class="flex items-center justify-between gap-2 border-b-2 border-line px-6 py-4">
+				<h2 class="font-display text-lg font-black text-ink">Add New Series</h2>
+				<button type="button" popovertarget="add-series-dialog" popovertargetaction="hide" class="icon-action" aria-label="Close">
+					<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+				</button>
+			</div>
+			<p class="px-6 py-10 text-center text-xs font-semibold text-muted">Loading series details…</p>
+		</div>
+	</div>
+}
+
+// AddSeriesModalExpired renders a friendly prompt if a search hit token expired from the in-memory cache.
+templ AddSeriesModalExpired() {
+	<div class="flex items-center justify-between gap-2 border-b-2 border-line px-6 py-4">
+		<h2 class="font-display text-lg font-black text-ink">Add New Series</h2>
+		<button type="button" popovertarget="add-series-dialog" popovertargetaction="hide" class="icon-action" aria-label="Close">
+			<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+		</button>
+	</div>
+	<p class="px-6 py-8 text-center text-sm font-semibold text-muted">Search session expired — type your search again to add this series.</p>
+	<div class="flex items-center justify-end border-t-2 border-line px-6 py-3.5">
+		<button type="button" popovertarget="add-series-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Close</button>
+	</div>
+}
+
+// AddSeriesModalBody renders the Servarr/Mangarr Add New Series form inside #add-series-dialog-body.
+templ AddSeriesModalBody(v view.AddSeriesModalView) {
+	<div class="sticky top-0 z-10 flex items-center justify-between gap-2 border-b-2 border-line bg-paper-soft px-6 py-4">
+		<h2 class="font-display text-lg font-black text-ink">Add New Series</h2>
+		<button type="button" popovertarget="add-series-dialog" popovertargetaction="hide" class="icon-action" aria-label="Close">
+			<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+		</button>
+	</div>
+	<form method="post" action="/add" hx-post="/add" hx-swap="none" class="flex flex-col">
+		<input type="hidden" name="hit_token" value={ v.Hit.HitToken }/>
+		<input type="hidden" name="anilist_id" value={ v.Hit.AniListID }/>
+		<input type="hidden" name="mangadex_id" value={ v.Hit.MangaDexID }/>
+		<input type="hidden" name="mangaupdates_id" value={ v.Hit.MangaUpdatesID }/>
+		<input type="hidden" name="title_hint" value={ v.Hit.TitleCanonical }/>
+		<div class="flex flex-col gap-5 px-6 py-5">
+			<div class="grid gap-4 sm:grid-cols-[7rem_minmax(0,1fr)]">
+				<div class="overflow-hidden rounded-xl border-2 border-ink bg-paper-deep aspect-[2/3]">
+					if v.Hit.CoverURL != "" {
+						<img src={ v.Hit.CoverURL } alt={ v.Hit.TitleCanonical } class="h-full w-full object-cover"/>
+					} else {
+						<div class="flex h-full w-full items-center justify-center p-2 text-center font-display text-xs font-black text-muted">
+							No Cover
+						</div>
+					}
+				</div>
+				<div class="flex min-w-0 flex-col gap-1.5">
+					<h3 class="font-display text-xl font-black text-ink">{ v.Hit.TitleCanonical }</h3>
+					if v.Hit.Description != "" {
+						<p class="line-clamp-5 text-xs leading-relaxed font-normal text-ink-soft">{ v.Hit.Description }</p>
+					}
+				</div>
+			</div>
+			<div class="flex flex-col gap-3.5">
+				<div class="flex flex-col gap-1">
+					<label for="add-modal-library" class="font-display text-xs font-extrabold text-ink uppercase">Root Folder</label>
+					<select id="add-modal-library" name="library_id" required class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
+						for _, opt := range v.Libraries {
+							<option value={ opt.ID } selected?={ opt.ID == v.Defaults.LibraryID }>{ opt.Label }</option>
+						}
+					</select>
+					<p class="text-[11px] font-semibold text-muted">Series subfolder will be created automatically inside the selected Root Folder.</p>
+				</div>
+				<div class="flex flex-col gap-1">
+					<div class="flex items-center gap-1.5">
+						<label for="add-modal-monitor" class="font-display text-xs font-extrabold text-ink uppercase">Monitor</label>
+						@addMonitoringOptionsHoverCard()
+					</div>
+					<select id="add-modal-monitor" name="monitoring_mode" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
+						<option value="all" selected?={ v.Defaults.MonitoringMode == "" || v.Defaults.MonitoringMode == "all" }>All Chapters &amp; Volumes</option>
+						<option value="missing" selected?={ v.Defaults.MonitoringMode == "missing" }>Missing Only</option>
+						<option value="future" selected?={ v.Defaults.MonitoringMode == "future" }>Future Only</option>
+						<option value="none" selected?={ v.Defaults.MonitoringMode == "none" }>None</option>
+					</select>
+					<p class="text-[11px] font-semibold text-muted">Which chapters and volumes should be monitored after this series is added.</p>
+				</div>
+				<div class="grid gap-3.5 sm:grid-cols-2">
+					<div class="flex flex-col gap-1">
+						<label for="add-modal-qp" class="font-display text-xs font-extrabold text-ink uppercase">Quality Profile</label>
+						<select id="add-modal-qp" name="quality_profile_id" required class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
+							for _, opt := range v.QualityProfiles {
+								<option value={ opt.ID } selected?={ opt.ID == v.Defaults.QualityProfileID }>{ opt.Label }</option>
+							}
+						</select>
+					</div>
+					<div class="flex flex-col gap-1">
+						<label for="add-modal-rp" class="font-display text-xs font-extrabold text-ink uppercase">Release Profile</label>
+						<select id="add-modal-rp" name="release_profile_id" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
+							<option value="" selected?={ v.Defaults.ReleaseProfileID == "" }>Root Folder Default / None</option>
+							for _, opt := range v.ReleaseProfiles {
+								<option value={ opt.ID } selected?={ opt.ID == v.Defaults.ReleaseProfileID }>{ opt.Label }</option>
+							}
+						</select>
+					</div>
+				</div>
+				if len(v.Hit.TitleCandidates) > 1 {
+					<div class="flex flex-col gap-1">
+						<label for="add-modal-display-title" class="font-display text-xs font-extrabold text-ink uppercase">Display Title Override</label>
+						<select id="add-modal-display-title" name="display_title" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
+							<option value="">Default ({ v.Hit.TitleCanonical })</option>
+							for _, cand := range v.Hit.TitleCandidates {
+								<option value={ cand }>{ cand }</option>
+							}
+						</select>
+					</div>
+				}
+			</div>
+		</div>
+		<div class="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t-2 border-line bg-paper-soft px-6 py-3.5">
+			<label class="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-ink">
+				<input type="checkbox" name="start_search" value="true" checked?={ v.Defaults.StartSearch } class="toggle"/>
+				<span>Start search for missing chapters</span>
+			</label>
+			<button type="submit" class="cap min-h-9 bg-leaf px-5 text-xs text-ink">
+				Add { v.Hit.TitleCanonical }
+			</button>
+		</div>
+	</form>
+}
+
+// addMonitoringOptionsHoverCard renders the pure-CSS ⓘ Monitoring Options legend in the Add New Series modal.
+templ addMonitoringOptionsHoverCard() {
+	<div class="hover-card-wrap">
+		<button
+			type="button"
+			class="icon-action size-5 text-muted hover:text-ink"
+			aria-label="Monitoring Options legend"
+		>
+			<svg class="size-3.5" width="14" height="14" aria-hidden="true"><use href="/static/icons.svg#info"></use></svg>
+		</button>
+		<div class="hover-card surface w-[min(30rem,calc(100vw-3rem))] overflow-hidden rounded-xl border-2 border-ink bg-paper-soft text-xs font-normal shadow-md" role="tooltip">
+			<div class="border-b border-line bg-paper-deep px-3.5 py-2 font-sans text-xs font-semibold text-ink">
+				Monitoring Options
+			</div>
+			<div class="px-4 py-3 font-sans text-xs">
+				<p class="mb-2.5 rounded-lg border border-line bg-paper px-3 py-2 text-[11px] font-medium text-ink-soft">
+					Which chapters and volumes should be monitored after the series is added.
+				</p>
+				<dl class="m-0 grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-1.5">
+					<dt class="text-right font-semibold whitespace-nowrap text-ink">All Chapters &amp; Volumes</dt>
+					<dd class="m-0 text-ink-soft">Monitor all existing and future chapters and volumes</dd>
+					<dt class="text-right font-semibold whitespace-nowrap text-ink">Missing Only</dt>
+					<dd class="m-0 text-ink-soft">Monitor chapters and volumes that do not have files on disk yet</dd>
+					<dt class="text-right font-semibold whitespace-nowrap text-ink">Future Only</dt>
+					<dd class="m-0 text-ink-soft">Leave existing chapters unmonitored and only monitor new releases</dd>
+					<dt class="text-right font-semibold whitespace-nowrap text-ink">None</dt>
+					<dd class="m-0 text-ink-soft">No chapters or volumes will be monitored</dd>
+				</dl>
+			</div>
+		</div>
+	</div>
+}
+
+// AddSeriesAddedOOBResponse closes #add-series-dialog, swaps the added search result card into its
+// clickable In Library state (without redirecting), updates Wanted badge, and emits a toast.
+templ AddSeriesAddedOOBResponse(updatedHit *view.SearchResultView, wantedCount int, toastMsg string) {
+	@AddSeriesDialogShell(true)
+	if updatedHit != nil {
+		@AddSeriesResultCard(*updatedHit, true, true)
+	}
+	@components.NavBadgeWantedOOB(wantedCount)
+	if toastMsg != "" {
+		@components.ToastOOB(toastMsg)
 	}
 }
