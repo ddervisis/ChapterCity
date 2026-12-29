@@ -343,8 +343,8 @@ func TestMangaUpdatesSeasonOffsetsParsing(t *testing.T) {
 				"series_id": 47043095526,
 				"title": "Iron Lantern",
 				"type": "Manhwa",
-				"status": "291+ Chapters + 1 Afterword + 1 Preview (Ongoing)\n\nS1: 206 Chapters (1~206) + Afterword\nS2: 85+ Chapters + S2 Preview (207~??)",
-				"latest_chapter": 291
+				"status": "291+ Chapters + 1 Afterword + 1 Preview (Ongoing)\n\n**S1**: 206 Chapters (1\\~206) + Afterword  \n**S2**: 85+ Chapters + S2 Preview (207\\~??)",
+				"latest_chapter": 72
 			}`))
 		case "/series/12345":
 			_, _ = w.Write([]byte(`{
@@ -369,6 +369,12 @@ func TestMangaUpdatesSeasonOffsetsParsing(t *testing.T) {
 	if s1.SeasonOffsets[2] != 206 {
 		t.Fatalf("SeasonOffsets(range) = %v, want map[2:206]", s1.SeasonOffsets)
 	}
+	if s1.OriginChapters != 291 {
+		t.Fatalf("OriginChapters(range) = %d, want 291", s1.OriginChapters)
+	}
+	if got := s1.EffectiveLatestChapter(); got != 278 {
+		t.Fatalf("EffectiveLatestChapter(72, {2:206}) = %d, want 278", got)
+	}
 
 	s2, err := mu.FetchByID(t.Context(), 12345)
 	if err != nil {
@@ -376,5 +382,77 @@ func TestMangaUpdatesSeasonOffsetsParsing(t *testing.T) {
 	}
 	if s2.SeasonOffsets[2] != 100 || s2.SeasonOffsets[3] != 150 {
 		t.Fatalf("SeasonOffsets(counts) = %v, want map[2:100 3:150]", s2.SeasonOffsets)
+	}
+	if got := s2.EffectiveLatestChapter(); got != 170 {
+		t.Fatalf("EffectiveLatestChapter(170, {2:100,3:150}) = %d, want 170", got)
+	}
+}
+
+func TestMangaUpdatesSeasonalReleasesAndCanonicalCount(t *testing.T) {
+	t.Parallel()
+
+	var captured map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/releases/search" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewDecoder(r.Body).Decode(&captured)
+		_, _ = w.Write([]byte(`{
+			"results": [
+				{"record": {"volume": "2", "chapter": "72", "release_date": "2026-12-24"}, "metadata": {"series": {"series_id": 47043095526}}},
+				{"record": {"volume": null, "chapter": "285", "release_date": "2026-12-20"}, "metadata": {"series": {"series_id": 47043095526}}},
+				{"record": {"volume": null, "chapter": "283-284", "release_date": "2026-12-14"}, "metadata": {"series": {"series_id": 47043095526}}}
+			]
+		}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	client := metadata.NewMangaUpdatesClient(srv.URL, srv.Client())
+	offsets := map[int]int{2: 206}
+
+	dates, err := client.FetchReleaseDatesWithOffsets(t.Context(), "Iron Lantern", 47043095526, offsets)
+	if err != nil {
+		t.Fatalf("FetchReleaseDatesWithOffsets: %v", err)
+	}
+	if captured["search"] != "47043095526" || captured["search_type"] != "series" || captured["include_metadata"] != true {
+		t.Fatalf("unexpected MU releases payload: %+v", captured)
+	}
+	for _, wantCh := range []float64{278, 283, 284, 285} {
+		if _, ok := dates[wantCh]; !ok {
+			t.Fatalf("expected mapped release date for ch %v, got keys %+v", wantCh, dates)
+		}
+	}
+	if _, wrong := dates[72]; wrong {
+		t.Fatalf("v.2 c.72 should map to 278, not raw ch 72: %+v", dates)
+	}
+
+	// Regular manga (nil SeasonOffsets) must keep v.2 c.72 at ch 72 without offsetting.
+	plainDates, err := client.FetchReleaseDatesWithOffsets(t.Context(), "Iron Lantern", 47043095526, nil)
+	if err != nil {
+		t.Fatalf("FetchReleaseDatesWithOffsets(nil): %v", err)
+	}
+	if _, ok := plainDates[72]; !ok {
+		t.Fatalf("expected non-seasonal v.2 c.72 to remain ch 72, got %+v", plainDates)
+	}
+
+	// BuildCanonicalChapterList should produce 1..285 (max translated release), not 72 or raw-only 291.
+	muSeries := &metadata.MangaUpdatesSeries{
+		ID:             47043095526,
+		Title:          "Iron Lantern",
+		LatestChapter:  72,
+		OriginChapters: 291,
+		SeasonOffsets:  offsets,
+	}
+	chs := metadata.BuildCanonicalChapterList(nil, nil, muSeries, dates, nil)
+	if len(chs) != 285 {
+		t.Fatalf("len(BuildCanonicalChapterList) = %d, want 285", len(chs))
+	}
+
+	// OriginChapters is used as fallback only when no translated chapters/releases exist.
+	rawOnly := &metadata.MangaUpdatesSeries{ID: 99, OriginChapters: 45}
+	fallback := metadata.BuildCanonicalChapterList(nil, nil, rawOnly, nil, nil)
+	if len(fallback) != 45 {
+		t.Fatalf("len(fallback BuildCanonicalChapterList) = %d, want 45", len(fallback))
 	}
 }
