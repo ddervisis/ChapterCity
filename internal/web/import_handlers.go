@@ -145,7 +145,7 @@ func handleImportExistingSearch(libSvc LibraryService) echo.HandlerFunc {
 				if len(hits) > 6 {
 					hits = hits[:6]
 				}
-				matches = mapSearchHitsToView(hits, nil)
+				matches = mapSearchHitsToView(hits, nil, nil)
 			}
 		}
 
@@ -474,7 +474,7 @@ func mapUnmappedFoldersToView(folders []library.UnmappedFolder, defaultMonitor, 
 		for _, m := range f.SuggestedMatches {
 			hits = append(hits, library.ExternalSearchHit{Result: m})
 		}
-		mappedMatches := mapSearchHitsToView(hits, nil)
+		mappedMatches := mapSearchHitsToView(hits, nil, nil)
 		var selMatch *view.SearchResultView
 		selected := false
 		if len(mappedMatches) > 0 {

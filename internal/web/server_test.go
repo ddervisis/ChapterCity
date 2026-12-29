@@ -2575,3 +2575,115 @@ func assertGeneralAdvancedAndSave(t *testing.T, srv *web.Server, cfg *config.Con
 		t.Fatalf("POST /settings/general = %d (baseURL=%q, logLevel=%q)", saveRec.Code, cfg.Server.BaseURL, cfg.Logging.Level)
 	}
 }
+
+func TestAddNewServarrModalRememberedDefaultsAndInPlaceOOB(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	srv, _, _, libSvc := newTestServerWithMeta(t, domain.AuthNone, nil, newSampleStubMeta())
+	qps, _ := libSvc.ListQualityProfiles(ctx)
+	rootDir := t.TempDir()
+	lib, err := libSvc.CreateLibrary(ctx, library.CreateInput{
+		Name:                  "Manga",
+		RootPath:              rootDir,
+		DefaultQualityProfile: qps[0].ID,
+	})
+	if err != nil {
+		t.Fatalf("CreateLibrary: %v", err)
+	}
+
+	// Idle /add renders clean search bar + calm prompt (no bulky hero banner).
+	assertGETContains(t, srv, "/add", `id="add-search-q"`, `hx-trigger="input changed delay:450ms, search"`, `id="add-series-dialog"`)
+
+	// Live HTMX search returns swappable results fragment with AniList external link + modal trigger.
+	searchReq := httptest.NewRequestWithContext(ctx, http.MethodGet, "/add?q=Starlight", nil)
+	searchReq.Header.Set("HX-Request", "true")
+	searchRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(searchRec, searchReq)
+	searchBody := searchRec.Body.String()
+	for _, want := range []string{
+		`id="add-search-results"`,
+		`id="add-result-card-0"`,
+		`https://anilist.co/manga/100001`,
+		`/static/icons.svg#external-link`,
+		`popovertarget="add-series-dialog"`,
+		`hx-get="/add/modal?hit=`,
+	} {
+		if searchRec.Code != http.StatusOK || !strings.Contains(searchBody, want) {
+			t.Fatalf("HTMX GET /add?q=Starlight = %d, missing %q", searchRec.Code, want)
+		}
+	}
+
+	_, afterHit, ok := strings.Cut(searchBody, `hx-get="/add/modal?hit=`)
+	if !ok {
+		t.Fatal("missing hit token in search result card")
+	}
+	hitToken, _, _ := strings.Cut(afterHit, `"`)
+
+	// Opening the Add New Series modal loads root folder path, Monitoring Options hover card, and Start Search checkbox.
+	assertGETContains(
+		t,
+		srv,
+		"/add/modal?hit="+hitToken,
+		"[Manga] "+rootDir,
+		"Monitoring Options",
+		"Start search for missing chapters",
+		"Add Starlight Almanac",
+	)
+
+	// HTMX POST /add closes modal, swaps card into clickable In Library link (no redirect), and saves defaults cookie.
+	const (
+		fieldAniListID = "anilist_id"
+		fieldQPID      = "quality_profile_id"
+	)
+	addRec := postHTMXForm(t, srv, "/add", url.Values{
+		"hit_token":       {hitToken},
+		fieldAniListID:    {"100001"},
+		"title_hint":      {"Starlight Almanac"},
+		"library_id":      {lib.ID.String()},
+		fieldQPID:         {qps[0].ID.String()},
+		"monitoring_mode": {"future"},
+		"start_search":    {testBoolTrue},
+	})
+	assertAddNewOOBAndRememberedCookie(t, srv, hitToken, addRec)
+}
+
+func assertAddNewOOBAndRememberedCookie(t *testing.T, srv *web.Server, hitToken string, addRec *httptest.ResponseRecorder) {
+	t.Helper()
+
+	addBody := addRec.Body.String()
+	if addRec.Code != http.StatusOK || addRec.Header().Get("HX-Reswap") != testValNone {
+		t.Fatalf("HTMX POST /add = %d (HX-Reswap=%q), want 200 none", addRec.Code, addRec.Header().Get("HX-Reswap"))
+	}
+	for _, want := range []string{
+		`id="add-series-dialog" popover="auto" hx-swap-oob="outerHTML"`,
+		`id="add-result-card-0" hx-swap-oob="outerHTML"`,
+		`In Library`,
+		`href="/series/`,
+		`queued search for missing chapters`,
+	} {
+		if !strings.Contains(addBody, want) {
+			t.Fatalf("HTMX POST /add missing %q", want)
+		}
+	}
+
+	nextModalReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/add/modal?hit="+hitToken, nil)
+	var gotDefaultsCookie bool
+	for _, ck := range addRec.Result().Cookies() {
+		if ck.Name == "chaptercity_add_defaults" {
+			gotDefaultsCookie = true
+		}
+		nextModalReq.AddCookie(ck)
+	}
+	if !gotDefaultsCookie {
+		t.Fatal("expected POST /add to set chaptercity_add_defaults HttpOnly cookie")
+	}
+	nextModalRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(nextModalRec, nextModalReq)
+	nextBody := nextModalRec.Body.String()
+	if nextModalRec.Code != http.StatusOK ||
+		!strings.Contains(nextBody, `<option value="future" selected>`) ||
+		!strings.Contains(nextBody, `name="start_search" value="true" checked`) {
+		t.Fatalf("GET /add/modal did not pre-select remembered defaults (code=%d)", nextModalRec.Code)
+	}
+}

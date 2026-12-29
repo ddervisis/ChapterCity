@@ -1919,6 +1919,24 @@
   .synopsis-box:has(> .synopsis-toggle:checked) .synopsis-less-label {
     display: inline-flex;
   }
+
+  /* Whole-card stretched trigger for Add New results (allows z-10 top-right external link icon) */
+  .add-result-card {
+    position: relative;
+    transition: border-color 140ms ease, background-color 140ms ease;
+  }
+
+  .add-result-card:hover {
+    border-color: var(--color-accent);
+  }
+
+  .card-stretch-trigger::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: inherit;
+  }
 }
 
 @layer utilities {
