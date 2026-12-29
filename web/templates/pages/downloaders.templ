@@ -173,9 +173,9 @@ templ addDownloaderPickerDialog() {
 }
 
 templ downloaderFormModal(id, title, action string, cl view.DownloadClientRowView, isEdit bool, backTarget string, showAdvanced bool) {
-	<div id={ id } popover="auto" class={ "modal-adv-scope site-dialog surface w-[min(38rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg", templ.KV("type-form-dialog", backTarget != "") } role="dialog" aria-label={ title }>
+	<div id={ id } popover="auto" class={ "modal-adv-scope site-dialog surface w-[min(38rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-0 shadow-key-lg", templ.KV("type-form-dialog", backTarget != "") } role="dialog" aria-label={ title }>
 		<input type="checkbox" id={ id + "-adv" } class="modal-adv-toggle sr-only" checked?={ showAdvanced }/>
-		<div class="flex items-start justify-between gap-2 border-b-2 border-line pb-3">
+		<div class="sticky top-0 z-10 flex items-start justify-between gap-2 border-b-2 border-line bg-paper-soft px-6 pt-5 pb-3">
 			<div>
 				<p class="eyebrow text-ink">{ downloaderKindEyebrow(cl.Kind) }</p>
 				<h3 class="font-display text-xl font-black text-ink">{ title }</h3>
@@ -184,7 +184,8 @@ templ downloaderFormModal(id, title, action string, cl view.DownloadClientRowVie
 				<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
 			</button>
 		</div>
-		<form method="post" action={ templ.SafeURL(action) } class="mt-4 flex flex-col gap-3.5">
+		<form method="post" action={ templ.SafeURL(action) } class="flex flex-col">
+			<div class="flex flex-col gap-3.5 px-6 py-4">
 			<input type="hidden" name="kind" value={ cl.Kind }/>
 			<div class="flex flex-col gap-1">
 				<label class="font-display text-xs font-extrabold text-ink uppercase">Name</label>
@@ -374,7 +375,8 @@ templ downloaderFormModal(id, title, action string, cl view.DownloadClientRowVie
 					</label>
 				}
 			</div>
-			<div class="flex flex-wrap items-center justify-between gap-2 border-t-2 border-line pt-4">
+			</div>
+			<div class="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 border-t-2 border-line bg-paper-soft px-6 py-3.5">
 				<div class="flex items-center gap-2">
 					if backTarget != "" {
 						<button type="button" popovertarget={ id } popovertargetaction="hide" class="cap min-h-9 bg-paper px-3.5 text-xs text-ink">
