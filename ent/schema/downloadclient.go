@@ -55,6 +55,18 @@ func (DownloadClient) Fields() []ent.Field {
 			Sensitive(),
 		field.String("category").
 			Default("chaptercity"),
+		field.String("post_import_category").
+			Default(""),
+		field.Enum("initial_state").
+			Values("started", "force_started", "stopped").
+			Default("started"),
+		field.Bool("sequential_order").
+			Default(false),
+		field.Bool("first_and_last_first").
+			Default(false),
+		field.Enum("content_layout").
+			Values("default", "original", "subfolder").
+			Default("default"),
 		field.String("remote_path_mapping_from").
 			Default(""),
 		field.String("remote_path_mapping_to").

@@ -100,8 +100,8 @@ When searching (Automatic Search, Interactive Search, or scheduled RSS Sync), ev
 - Packages pages (`0001.ext`, `0002.ext`, ...) + generated `ComicInfo.xml` into a valid `.cbz` ZIP archive and hands it to `CompletedDownloadImporter`.
 
 ### 4.2 qBittorrent (Web API v2) & SABnzbd
-- **qBittorrent**: Authenticates via `/api/v2/auth/login` cookie, adds `.torrent` URLs or magnet links with configured `category` (default `chaptercity`), polls `/api/v2/torrents/info?category=...`, maps `save_path` / `content_path` via optional Remote Path Mapping (for Docker path differences between qBittorrent and Chapter City), and preserves seeding by **hardlinking** imported files into the Library.
-- **SABnzbd**: Calls `/api?mode=addurl&cat=...`, polls `mode=queue` and `mode=history` via API key, maps completed `storage` path, and moves imported files cleanly into the Library.
+- **qBittorrent**: Authenticates either via `>=5.2` API Key (`Authorization: Bearer <key>`, skipping `/api/v2/auth/login`) or `/api/v2/auth/login` cookie (accepting HTTP `200` `"Ok."` and `204 No Content`), adds `.torrent` URLs or magnet links with configured `category` (default `chaptercity`), `initial_state` (`started` / `force_started` / `stopped`), `sequential_order`, `first_and_last_first`, and `content_layout` (`default` / `original` / `subfolder`), polls `/api/v2/torrents/info?category=...`, maps `save_path` / `content_path` via optional Remote Path Mapping, preserves seeding by **hardlinking** imported files into the Library, and optionally updates category via `/api/v2/torrents/setCategory` when `post_import_category` is configured.
+- **SABnzbd**: Calls `/api?mode=addurl&cat=...` (with API key and optional HTTP Basic auth), polls `mode=queue` and `mode=history`, maps completed `storage` path, and moves imported files cleanly into the Library.
 
 ## 5. Completed Download Import, Hardlinks & Recycle Bin (`internal/importer`)
 

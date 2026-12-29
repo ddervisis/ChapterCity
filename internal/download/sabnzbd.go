@@ -25,6 +25,8 @@ type SABnzbdConfig struct {
 	UseSSL         bool
 	URLBase        string
 	APIKey         string
+	Username       string
+	Password       string
 	Category       string
 	RemotePathFrom string
 	RemotePathTo   string
@@ -244,6 +246,9 @@ func (s *SABnzbdClient) callJSON(ctx context.Context, params url.Values, dst any
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return fmt.Errorf("build sabnzbd request: %w", indexer.RedactURLError(err))
+	}
+	if strings.TrimSpace(s.cfg.Username) != "" || strings.TrimSpace(s.cfg.Password) != "" {
+		req.SetBasicAuth(strings.TrimSpace(s.cfg.Username), s.cfg.Password)
 	}
 
 	resp, err := s.httpClient.Do(req)

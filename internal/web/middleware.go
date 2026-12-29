@@ -173,6 +173,7 @@ type AcquisitionService interface {
 	UpdateDownloadClient(ctx context.Context, id uuid.UUID, in acquisition.DownloadClientInput) (*ent.DownloadClient, error)
 	DeleteDownloadClient(ctx context.Context, id uuid.UUID) error
 	TestDownloadClient(ctx context.Context, id uuid.UUID) error
+	TestDownloadClientInput(ctx context.Context, existingID *uuid.UUID, in acquisition.DownloadClientInput) error
 	ListQueue(ctx context.Context) ([]acquisition.QueueItem, error)
 	GetQueueItem(ctx context.Context, id uuid.UUID) (*acquisition.QueueItem, error)
 	CountActiveQueue(ctx context.Context) (int, error)

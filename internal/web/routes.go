@@ -331,6 +331,7 @@ func registerSettingsRoutes(g *echo.Group, cfg *config.Config, logLevelVar *slog
 
 	g.GET("/settings/downloaders", handleDownloadClientsGet(authSvc, libSvc, acq))
 	g.POST("/settings/downloaders", handleDownloadClientsCreate(acq))
+	g.POST("/settings/downloaders/test", handleDownloadClientsTestDraft(acq))
 	g.POST("/settings/downloaders/:id", handleDownloadClientsUpdate(acq))
 	g.POST("/settings/downloaders/:id/delete", handleDownloadClientsDelete(acq))
 	g.POST("/settings/downloaders/:id/test", handleDownloadClientsTest(acq))
