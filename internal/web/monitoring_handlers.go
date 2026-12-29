@@ -112,6 +112,7 @@ func handleVolumeToggleMonitor(libSvc LibraryService) echo.HandlerFunc {
 			oob.SectionSearch = buildVolumesSectionSearchOOB(groups)
 			oob.SectionStats = buildVolumesSectionStatsOOB(groups)
 			volPrefs := ReadTablePrefs(c.Request(), tableKeyVolumes, volumesTableDialogID, seriesReturnPath(c.FormValue("series_id")))
+			c.Response().Header().Set("HX-Reswap", "none")
 			return true, Render(c, http.StatusOK, pages.VolumeRowSwapResponse(detail.Series.ID.String(), grp, volPrefs.Columns, oob))
 		}
 		return true, Render(c, http.StatusOK, pages.VolumeGroupSwapResponse(detail.Series.ID.String(), grp, tablePrefs, oob))
@@ -138,6 +139,7 @@ func handleChapterToggleMonitor(libSvc LibraryService) echo.HandlerFunc {
 			SectionSearch:       buildGroupSectionSearchOOB(parentGrp),
 			SectionStats:        buildGroupSectionStatsOOB(parentGrp),
 		}
+		c.Response().Header().Set("HX-Reswap", "none")
 		return true, Render(c, http.StatusOK, pages.ChapterRowSwapResponse(detail.Series.ID.String(), row, tablePrefs.Columns, oob))
 	})
 }

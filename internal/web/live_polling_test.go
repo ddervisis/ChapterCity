@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/PuerkitoBio/goquery"
 	"github.com/google/uuid"
 
 	"github.com/ddervisis/ChapterCity/internal/domain"
@@ -232,6 +233,9 @@ func assertVolumeRowMonitorOOB(t *testing.T, srv *web.Server, seriesID, volID st
 	t.Helper()
 
 	togRec := postHTMXForm(t, srv, "/volumes/"+volID+"/monitor", url.Values{testFormSeriesID: {seriesID}, "row_mode": {"1"}})
+	if togRec.Header().Get("HX-Reswap") != "none" {
+		t.Fatalf("POST /volumes/%s/monitor row_mode=1 HX-Reswap = %q, want none", volID, togRec.Header().Get("HX-Reswap"))
+	}
 	togBody := togRec.Body.String()
 	for _, needle := range []string{
 		`id="volume-row-` + volID + `"`,
@@ -242,6 +246,7 @@ func assertVolumeRowMonitorOOB(t *testing.T, srv *web.Server, seriesID, volID st
 			t.Fatalf("POST /volumes/%s/monitor row_mode=1 = %d, missing %q", volID, togRec.Code, needle)
 		}
 	}
+	assertHTML5TemplateOOBIntact(t, "volume monitor toggle", togBody, "volume-row-"+volID)
 }
 
 func assertSeriesPollAndMonitorOOB(t *testing.T, srv *web.Server, seriesID, chID, volID string) {
@@ -268,9 +273,13 @@ func assertSeriesPollAndMonitorOOB(t *testing.T, srv *web.Server, seriesID, chID
 
 	// Chapter monitor toggle OOB-syncs parent section hover stats + top-bar Search Monitored.
 	chMonRec := postHTMXForm(t, srv, "/chapters/"+chID+"/monitor", url.Values{testFormSeriesID: {seriesID}})
+	if chMonRec.Header().Get("HX-Reswap") != "none" {
+		t.Fatalf("POST /chapters/%s/monitor HX-Reswap = %q, want none", chID, chMonRec.Header().Get("HX-Reswap"))
+	}
 	if chMonRec.Code != http.StatusOK || !strings.Contains(chMonRec.Body.String(), `id="section-stats-chapters" hx-swap-oob="outerHTML"`) {
 		t.Fatalf("chapter monitor toggle missing OOB section stats (code=%d)", chMonRec.Code)
 	}
+	assertHTML5TemplateOOBIntact(t, "chapter monitor toggle", chMonRec.Body.String(), "chapter-row-"+chID)
 
 	// Series hero bookmark toggle OOB-syncs #edit-series-dialog and #series-expand-toggle.
 	serMonRec := postHTMXForm(t, srv, "/series/"+seriesID+"/monitor", nil)
@@ -314,4 +323,31 @@ func assertSeriesHistoryModalMarkFailed(t *testing.T, srv *web.Server, seriesID 
 		!strings.Contains(failRec.Body.String(), `Marked release as failed and added to Blocklist.`) {
 		t.Fatalf("mark failed from series history modal failed: code=%d", failRec.Code)
 	}
+}
+
+// assertHTML5TemplateOOBIntact parses an HTMX row-swap response using HTMX 2.0.4's exact
+// <body><template>...</template></body> wrapper under HTML5 parser rules, proving that:
+// 1. The swapped <tr> carries hx-swap-oob="outerHTML" inside a <table hidden> wrapper (never bare <tr>).
+// 2. Trailing <form hx-swap-oob="outerHTML"> elements retain their <button> children (never split/foster-parented).
+// 3. No stray top-level <button> elements leak into the fragment outside an OOB wrapper.
+func assertHTML5TemplateOOBIntact(t *testing.T, label, body, wantRowID string) {
+	t.Helper()
+
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(`<body><template class="internal-htmx-wrapper">` + body + `</template></body>`))
+	if err != nil {
+		t.Fatalf("%s: parse HTML5 template: %v", label, err)
+	}
+	tpl := doc.Find("template.internal-htmx-wrapper")
+	if tpl.Find("table[hidden] tr#"+wantRowID+`[hx-swap-oob="outerHTML"]`).Length() != 1 {
+		t.Fatalf("%s: expected <table hidden><tbody><tr id=%q hx-swap-oob=\"outerHTML\"> to prevent HTML5 table-body foster parenting", label, wantRowID)
+	}
+	if tpl.Children().Filter("button").Length() > 0 {
+		t.Fatalf("%s: found %d stray top-level <button> element(s) leaked out of <form> under HTML5 <template> parsing", label, tpl.Children().Filter("button").Length())
+	}
+	tpl.Find(`form[hx-swap-oob="outerHTML"]`).Each(func(_ int, sel *goquery.Selection) {
+		if sel.Find("button").Length() == 0 {
+			id, _ := sel.Attr("id")
+			t.Errorf("%s: OOB <form id=%q> lost its <button> child under HTML5 <template> parsing", label, id)
+		}
+	})
 }
