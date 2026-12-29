@@ -16,25 +16,27 @@ templ WantedPage(meta view.PageMeta, data view.WantedPageView) {
 		<div
 			id="interactive-search-dialog"
 			popover="auto"
-			class="site-dialog surface w-full max-w-5xl rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg"
+			class="site-dialog-modal"
 			role="dialog"
 			aria-label="Interactive release search"
 		>
-			<div class="flex items-center justify-between gap-2 border-b-2 border-line pb-3">
-				<div>
-					<p class="eyebrow text-ink">Interactive Search</p>
-					<h2 class="font-display text-xl font-black text-ink">Release Candidates</h2>
+			<div class="site-dialog-panel surface w-full max-w-5xl rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg">
+				<div class="flex items-center justify-between gap-2 border-b-2 border-line pb-3">
+					<div>
+						<p class="eyebrow text-ink">Interactive Search</p>
+						<h2 class="font-display text-xl font-black text-ink">Release Candidates</h2>
+					</div>
+					<button type="button" popovertarget="interactive-search-dialog" popovertargetaction="hide" class="cap min-h-8 bg-paper px-3 text-xs text-ink">
+						Close
+					</button>
 				</div>
-				<button type="button" popovertarget="interactive-search-dialog" popovertargetaction="hide" class="cap min-h-8 bg-paper px-3 text-xs text-ink">
-					Close
-				</button>
-			</div>
-			<div class="search-loading-state items-center justify-center gap-3 py-10 text-sm font-extrabold text-muted">
-				<span class="spinner inline-block size-5 rounded-full border-2 border-ink border-t-transparent" aria-hidden="true"></span>
-				<span>Querying enabled indexers &amp; scoring releases…</span>
-			</div>
-			<div id="interactive-search-body" class="mt-4">
-				<p class="py-6 text-center text-xs font-semibold text-muted">Select a chapter search button to query enabled indexers.</p>
+				<div class="search-loading-state items-center justify-center gap-3 py-10 text-sm font-extrabold text-muted">
+					<span class="spinner inline-block size-5 rounded-full border-2 border-ink border-t-transparent" aria-hidden="true"></span>
+					<span>Querying enabled indexers &amp; scoring releases…</span>
+				</div>
+				<div id="interactive-search-body" class="mt-4">
+					<p class="py-6 text-center text-xs font-semibold text-muted">Select a chapter search button to query enabled indexers.</p>
+				</div>
 			</div>
 		</div>
 		@CompareCandidatesDialog()

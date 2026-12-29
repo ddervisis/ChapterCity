@@ -247,10 +247,11 @@ templ qualityProfileFormModal(id, title, action string, qp view.QualityProfileVi
 	<div
 		id={ id }
 		popover="auto"
-		class="site-dialog surface w-[min(36rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg"
+		class="site-dialog-modal"
 		role="dialog"
 		aria-label={ title }
 	>
+		<div class="site-dialog-panel surface w-[min(36rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg">
 		<div class="border-b-2 border-line pb-3">
 			<p class="eyebrow text-ink">Quality Profile</p>
 			<h3 class="font-display text-xl font-black text-ink">{ title }</h3>
@@ -314,6 +315,7 @@ templ qualityProfileFormModal(id, title, action string, qp view.QualityProfileVi
 				</button>
 			</div>
 		</form>
+		</div>
 	</div>
 }
 
@@ -321,10 +323,11 @@ templ releaseProfileFormModal(id, title, action string, rp view.ReleaseProfileVi
 	<div
 		id={ id }
 		popover="auto"
-		class="site-dialog surface w-[min(42rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg"
+		class="site-dialog-modal"
 		role="dialog"
 		aria-label={ title }
 	>
+		<div class="site-dialog-panel surface w-[min(42rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg">
 		<div class="border-b-2 border-line pb-3">
 			<p class="eyebrow text-ink">Release Profile</p>
 			<h3 class="font-display text-xl font-black text-ink">{ title }</h3>
@@ -417,5 +420,6 @@ templ releaseProfileFormModal(id, title, action string, rp view.ReleaseProfileVi
 				</button>
 			</div>
 		</form>
+		</div>
 	</div>
 }

@@ -80,10 +80,15 @@ func NewEngine(publicHTTP *http.Client) *Engine {
 // SearchSeriesWithProxies runs def.Search for queryText using optional FlareSolverr/CDP proxies.
 func (e *Engine) SearchSeriesWithProxies(ctx context.Context, def Definition, queryText string, proxies BrowserProxies) ([]indexer.SeriesMatch, error) {
 	cleanQ := strings.TrimSpace(queryText)
+	normQ := domain.NormalizeTitle(cleanQ)
+	if normQ == "" {
+		normQ = cleanQ
+	}
 	vars := map[string]string{
-		varBaseURL: def.BaseURL,
-		"query":    url.QueryEscape(cleanQ),
-		"query_js": jsonStringLiteral(cleanQ),
+		varBaseURL:         def.BaseURL,
+		"query":            url.QueryEscape(cleanQ),
+		"query_js":         jsonStringLiteral(cleanQ),
+		"query_normalized": url.QueryEscape(normQ),
 	}
 	targetURL, body, err := e.executeRequest(ctx, def, def.Search.Request, vars, proxies)
 	if err != nil {
@@ -443,19 +448,7 @@ func (a *Adapter) searchOnActiveDomain(ctx context.Context, q indexer.SearchQuer
 }
 
 func (a *Adapter) searchWithAliasFallback(ctx context.Context, q indexer.SearchQuery) (indexer.SeriesMatch, error) {
-	queries := make([]string, 0, 1+len(q.Aliases))
-	if strings.TrimSpace(q.SeriesTitle) != "" {
-		queries = append(queries, strings.TrimSpace(q.SeriesTitle))
-	}
-	for _, alias := range q.Aliases {
-		trimmed := strings.TrimSpace(alias)
-		if trimmed != "" && !slices.Contains(queries, trimmed) {
-			queries = append(queries, trimmed)
-		}
-		if len(queries) >= 4 {
-			break
-		}
-	}
+	queries := buildSearchQueryCandidates(q.SeriesTitle, q.Aliases, defUsesNormalizedQuery(a.Def.Search.Request))
 
 	var (
 		lastErr    error
@@ -477,6 +470,56 @@ func (a *Adapter) searchWithAliasFallback(ctx context.Context, q indexer.SearchQ
 		return indexer.SeriesMatch{}, nil
 	}
 	return indexer.SeriesMatch{}, lastErr
+}
+
+func defUsesNormalizedQuery(req RequestSpec) bool {
+	if strings.Contains(req.Path, tmplQueryNormalized) ||
+		strings.Contains(req.JSONBody, tmplQueryNormalized) ||
+		strings.Contains(req.BrowserEval, tmplQueryNormalized) {
+		return true
+	}
+	for _, v := range req.FormBody {
+		if strings.Contains(v, tmplQueryNormalized) {
+			return true
+		}
+	}
+	return false
+}
+
+func buildSearchQueryCandidates(title string, aliases []string, alreadyNormalized bool) []string {
+	rawTitles := make([]string, 0, 4)
+	if trimmed := strings.TrimSpace(title); trimmed != "" {
+		rawTitles = append(rawTitles, trimmed)
+	}
+	for _, alias := range aliases {
+		trimmed := strings.TrimSpace(alias)
+		if trimmed != "" && !slices.Contains(rawTitles, trimmed) {
+			rawTitles = append(rawTitles, trimmed)
+		}
+		if len(rawTitles) >= 4 {
+			break
+		}
+	}
+
+	out := make([]string, 0, len(rawTitles)*2)
+	seen := make(map[string]struct{}, len(rawTitles)*2)
+	appendUniqueQuery := func(q string) {
+		key := strings.ToLower(q)
+		if _, dup := seen[key]; dup || q == "" {
+			return
+		}
+		seen[key] = struct{}{}
+		out = append(out, q)
+	}
+	for _, raw := range rawTitles {
+		appendUniqueQuery(raw)
+		if !alreadyNormalized {
+			if norm := domain.NormalizeTitle(raw); norm != "" && !strings.EqualFold(norm, raw) {
+				appendUniqueQuery(norm)
+			}
+		}
+	}
+	return out
 }
 
 func chapterMatchesQuery(ch indexer.ChapterEntry, q indexer.SearchQuery) bool {

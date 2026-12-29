@@ -172,31 +172,35 @@ templ IndexersPage(meta view.PageMeta, data view.IndexersPageView) {
 				EnableInteractiveSearch: true,
 				EnableAutoSearch:        true,
 			}, data.Definitions, false, "add-indexer-picker", meta.ShowAdvanced)
-			<div id="new-yaml-dialog" popover="auto" class="site-dialog surface w-[min(42rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg" role="dialog" aria-label="New Custom YAML Definition">
-				<h2 class="border-b-2 border-line pb-3 font-display text-xl font-black text-ink">New Custom YAML Scanlator Definition</h2>
-				<form method="post" action="/settings/indexers/definitions" class="mt-4 flex flex-col gap-4">
-					<textarea name="yaml_body" rows="16" class="w-full rounded-xl border-2 border-ink bg-paper p-3 font-mono text-xs font-semibold text-ink">{ data.NewYAMLTemplate }</textarea>
-					<div class="flex items-center justify-end gap-2">
-						<button type="button" popovertarget="new-yaml-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
-						<button type="submit" class="cap min-h-9 bg-leaf px-5 text-xs text-ink">Save to /config/sources/custom/</button>
-					</div>
-				</form>
-			</div>
-			<div id="manifest-sources-dialog" popover="auto" class="site-dialog surface w-[min(44rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg" role="dialog" aria-label="Choose Remote Manifest Sources">
-				<h2 class="border-b-2 border-line pb-3 font-display text-xl font-black text-ink">Choose Sources</h2>
-				<p class="mt-2 text-xs font-semibold text-muted">
-					Choose which scanlator sources to download and keep up to date. Unchecked synced sources will be removed without affecting your custom edits.
-				</p>
-				<div id="manifest-sources-loading" class="htmx-indicator--flex mt-4 items-center gap-2 rounded-xl border-2 border-ink bg-powder-soft px-3.5 py-2.5 text-xs font-extrabold text-ink" role="status">
-					<svg class="spinner size-4 shrink-0 text-ink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true">
-						<circle cx="12" cy="12" r="9" opacity="0.25"></circle>
-						<path d="M12 3a9 9 0 0 1 9 9" stroke-linecap="round"></path>
-					</svg>
-					<span>Loading remote manifest…</span>
+			<div id="new-yaml-dialog" popover="auto" class="site-dialog-modal" role="dialog" aria-label="New Custom YAML Definition">
+				<div class="site-dialog-panel surface w-[min(42rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg">
+					<h2 class="border-b-2 border-line pb-3 font-display text-xl font-black text-ink">New Custom YAML Scanlator Definition</h2>
+					<form method="post" action="/settings/indexers/definitions" class="mt-4 flex flex-col gap-4">
+						<textarea name="yaml_body" rows="16" class="w-full rounded-xl border-2 border-ink bg-paper p-3 font-mono text-xs font-semibold text-ink">{ data.NewYAMLTemplate }</textarea>
+						<div class="flex items-center justify-end gap-2">
+							<button type="button" popovertarget="new-yaml-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
+							<button type="submit" class="cap min-h-9 bg-leaf px-5 text-xs text-ink">Save to /config/sources/custom/</button>
+						</div>
+					</form>
 				</div>
-				<div id="manifest-sources-body" class="mt-4">
-					<div class="flex justify-end border-t-2 border-line pt-4">
-						<button type="button" popovertarget="manifest-sources-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
+			</div>
+			<div id="manifest-sources-dialog" popover="auto" class="site-dialog-modal" role="dialog" aria-label="Choose Remote Manifest Sources">
+				<div class="site-dialog-panel surface w-[min(44rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg">
+					<h2 class="border-b-2 border-line pb-3 font-display text-xl font-black text-ink">Choose Sources</h2>
+					<p class="mt-2 text-xs font-semibold text-muted">
+						Choose which scanlator sources to download and keep up to date. Unchecked synced sources will be removed without affecting your custom edits.
+					</p>
+					<div id="manifest-sources-loading" class="htmx-indicator--flex mt-4 items-center gap-2 rounded-xl border-2 border-ink bg-powder-soft px-3.5 py-2.5 text-xs font-extrabold text-ink" role="status">
+						<svg class="spinner size-4 shrink-0 text-ink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true">
+							<circle cx="12" cy="12" r="9" opacity="0.25"></circle>
+							<path d="M12 3a9 9 0 0 1 9 9" stroke-linecap="round"></path>
+						</svg>
+						<span>Loading remote manifest…</span>
+					</div>
+					<div id="manifest-sources-body" class="mt-4">
+						<div class="flex justify-end border-t-2 border-line pt-4">
+							<button type="button" popovertarget="manifest-sources-dialog" popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
+						</div>
 					</div>
 				</div>
 			</div>
@@ -428,7 +432,8 @@ templ ManifestSourcesFragment(v view.ManifestSourcesView) {
 }
 
 templ indexerFormModal(id, title, action string, idx view.IndexerRowView, defs []view.YAMLDefinitionView, isEdit bool, backTarget string, showAdvanced bool) {
-	<div id={ id } popover="auto" class={ "site-dialog surface w-[min(36rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg", templ.KV("type-form-dialog", backTarget != "") } role="dialog" aria-label={ title }>
+	<div id={ id } popover="auto" class={ "site-dialog-modal", templ.KV("type-form-dialog", backTarget != "") } role="dialog" aria-label={ title }>
+		<div class="site-dialog-panel surface w-[min(36rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg">
 		<div class="border-b-2 border-line pb-3">
 			<p class="eyebrow text-ink">{ indexerKindEyebrow(idx.Kind) }</p>
 			<h3 class="font-display text-xl font-black text-ink">{ title }</h3>
@@ -584,6 +589,7 @@ templ indexerFormModal(id, title, action string, idx view.IndexerRowView, defs [
 				</div>
 			</div>
 		</form>
+		</div>
 	</div>
 }
 
@@ -863,23 +869,27 @@ templ YAMLDefinitionCard(def view.YAMLDefinitionView, allDefs []view.YAMLDefinit
 		if def.Indexer != nil {
 			@indexerFormModal("edit-indexer-"+def.Indexer.ID, "Edit — "+def.Indexer.Name, "/settings/indexers/"+def.Indexer.ID, *def.Indexer, allDefs, true, "", showAdvanced)
 		}
-		<div id={ "edit-yaml-" + def.ID } popover="auto" class="site-dialog surface w-[min(42rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg" role="dialog" aria-label={ "Edit YAML — " + def.Name }>
-			<h3 class="border-b-2 border-line pb-3 font-display text-lg font-black text-ink">Edit YAML Override — { def.ID }</h3>
-			<form method="post" action="/settings/indexers/definitions" class="mt-4 flex flex-col gap-4">
-				<textarea name="yaml_body" rows="16" class="w-full rounded-xl border-2 border-ink bg-paper p-3 font-mono text-xs font-semibold text-ink">{ def.RawYAML }</textarea>
-				<div class="flex items-center justify-end gap-2">
-					<button type="button" popovertarget={ "edit-yaml-" + def.ID } popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
-					<button type="submit" class="cap min-h-9 bg-leaf px-5 text-xs text-ink">Save Custom YAML</button>
-				</div>
-			</form>
-		</div>
-		<div id={ "test-yaml-" + def.ID } popover="auto" class="site-dialog surface w-[min(36rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg" role="dialog" aria-label={ "Test Scraper — " + def.Name }>
-			<h3 class="border-b-2 border-line pb-3 font-display text-lg font-black text-ink">Test Scraper — { def.Name }</h3>
-			<div id={ "test-yaml-body-" + def.ID }>
-				@ScraperTestDialogBody(def.ID)
+		<div id={ "edit-yaml-" + def.ID } popover="auto" class="site-dialog-modal" role="dialog" aria-label={ "Edit YAML — " + def.Name }>
+			<div class="site-dialog-panel surface w-[min(42rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg">
+				<h3 class="border-b-2 border-line pb-3 font-display text-lg font-black text-ink">Edit YAML Override — { def.ID }</h3>
+				<form method="post" action="/settings/indexers/definitions" class="mt-4 flex flex-col gap-4">
+					<textarea name="yaml_body" rows="16" class="w-full rounded-xl border-2 border-ink bg-paper p-3 font-mono text-xs font-semibold text-ink">{ def.RawYAML }</textarea>
+					<div class="flex items-center justify-end gap-2">
+						<button type="button" popovertarget={ "edit-yaml-" + def.ID } popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
+						<button type="submit" class="cap min-h-9 bg-leaf px-5 text-xs text-ink">Save Custom YAML</button>
+					</div>
+				</form>
 			</div>
-			<div class="mt-4 flex justify-end border-t-2 border-line pt-3">
-				<button type="button" popovertarget={ "test-yaml-" + def.ID } popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Close</button>
+		</div>
+		<div id={ "test-yaml-" + def.ID } popover="auto" class="site-dialog-modal" role="dialog" aria-label={ "Test Scraper — " + def.Name }>
+			<div class="site-dialog-panel surface w-[min(36rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg">
+				<h3 class="border-b-2 border-line pb-3 font-display text-lg font-black text-ink">Test Scraper — { def.Name }</h3>
+				<div id={ "test-yaml-body-" + def.ID }>
+					@ScraperTestDialogBody(def.ID)
+				</div>
+				<div class="mt-4 flex justify-end border-t-2 border-line pt-3">
+					<button type="button" popovertarget={ "test-yaml-" + def.ID } popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Close</button>
+				</div>
 			</div>
 		</div>
 	</div>

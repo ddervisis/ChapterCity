@@ -1004,3 +1004,109 @@ func assertSeasonHintOffsetsAndNoDoubleOffset(t *testing.T, baseDef scanlator.De
 		}
 	}
 }
+
+func TestScanlatorPunctuationQueryFallbackAndNormalizedVar(t *testing.T) {
+	t.Parallel()
+
+	var seenQueries []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/fts-search":
+			q := r.URL.Query().Get("text")
+			seenQueries = append(seenQueries, q)
+			if strings.Contains(q, "'") || !strings.EqualFold(q, "iron lantern s heir") {
+				_, _ = w.Write([]byte(`<div role="alert">No results found</div>`))
+				return
+			}
+			_, _ = w.Write([]byte(`<div class="card"><a href="/series/iron-lanterns-heir">Iron Lantern&#39;s Heir</a></div>`))
+		case "/series/iron-lanterns-heir":
+			_, _ = w.Write([]byte(`<div class="ch"><a href="/c/1">Chapter 1</a></div>`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	ch1 := 1.0
+	// 1. Standard {{query}} YAML succeeds via automatic punctuation-to-space fallback.
+	fallbackAdapter := &scanlator.Adapter{
+		IndexerID:   "idx-fts",
+		IndexerName: "FTS Test Scans",
+		Def:         mustParseFTSTestDef(t, srv.URL, "/fts-search?text={{query}}"),
+		Engine:      scanlator.NewEngine(srv.Client()),
+	}
+	hits, err := fallbackAdapter.Search(t.Context(), indexer.SearchQuery{
+		SeriesTitle:   "Iron Lantern's Heir",
+		Aliases:       []string{"Lantern's Youngest Heir"},
+		ChapterNumber: &ch1,
+	})
+	if err != nil || len(hits) != 1 || !strings.HasSuffix(hits[0].DownloadURL, "/c/1") {
+		t.Fatalf("Search({{query}} fallback) = %+v, err=%v (queries=%v)", hits, err, seenQueries)
+	}
+
+	// 2. {{query_normalized}} YAML hits in a single request without sending raw apostrophe.
+	seenQueries = nil
+	normAdapter := &scanlator.Adapter{
+		IndexerID:   "idx-fts-norm",
+		IndexerName: "FTS Norm Scans",
+		Def:         mustParseFTSTestDef(t, srv.URL, "/fts-search?text={{query_normalized}}"),
+		Engine:      scanlator.NewEngine(srv.Client()),
+	}
+	normHits, err := normAdapter.Search(t.Context(), indexer.SearchQuery{
+		SeriesTitle:   "Iron Lantern's Heir",
+		ChapterNumber: &ch1,
+	})
+	if err != nil || len(normHits) != 1 || !strings.HasSuffix(normHits[0].DownloadURL, "/c/1") {
+		t.Fatalf("Search({{query_normalized}}) = %+v, err=%v (queries=%v)", normHits, err, seenQueries)
+	}
+	if len(seenQueries) != 1 || seenQueries[0] != "iron lantern s heir" {
+		t.Fatalf("expected single normalized search query, got %v", seenQueries)
+	}
+}
+
+func mustParseFTSTestDef(t *testing.T, baseURL, searchPath string) scanlator.Definition {
+	t.Helper()
+	defYAML := `schema_version: 1
+id: fts-test
+name: FTS Test Scans
+base_url: ` + baseURL + `
+preset: generic_html
+search:
+  request:
+    path: "` + searchPath + `"
+  mode: html
+  list_selector: "div.card"
+  title:
+    selector: "a"
+  url:
+    selector: "a"
+    attr: href
+    filters:
+      - name: url_resolve
+chapters:
+  request:
+    path: "{{series_url}}"
+  mode: html
+  list_selector: "div.ch"
+  number:
+    selector: "a"
+    filters:
+      - name: parse_chapter_number
+  url:
+    selector: "a"
+    attr: href
+    filters:
+      - name: url_resolve
+pages:
+  request:
+    path: "{{chapter_url}}"
+  mode: html
+  image_selector: "img"
+  image_attr: src
+`
+	d, err := scanlator.ParseDefinition([]byte(defYAML))
+	if err != nil {
+		t.Fatalf("ParseDefinition: %v", err)
+	}
+	return d
+}

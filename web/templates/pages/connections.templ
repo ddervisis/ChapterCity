@@ -200,10 +200,11 @@ templ connectionModal(id, title, action string, cn view.ConnectionRowView, isEdi
 	<div
 		id={ id }
 		popover="auto"
-		class={ "site-dialog surface w-[min(36rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg", templ.KV("type-form-dialog", backTarget != "") }
+		class={ "site-dialog-modal", templ.KV("type-form-dialog", backTarget != "") }
 		role="dialog"
 		aria-label={ title }
 	>
+		<div class="site-dialog-panel surface w-[min(36rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg">
 		<div class="border-b-2 border-line pb-3">
 			<p class="eyebrow text-ink">{ connectionKindEyebrow(cn.Kind) }</p>
 			<h2 class="font-display text-xl font-black text-ink">{ title }</h2>
@@ -370,6 +371,7 @@ templ connectionModal(id, title, action string, cn view.ConnectionRowView, isEdi
 				</div>
 			</div>
 		</form>
+		</div>
 	</div>
 }
 

@@ -617,13 +617,68 @@
     backdrop-filter: blur(3px);
   }
 
+  /* Full-viewport native popover="auto" modal wrapper: clicks on the dimmed backdrop
+     target the popover element itself (blocking accidental click-outside dismissal) while
+     preserving native Escape-key and Close-button (popovertargetaction="hide") dismissal
+     with zero custom JS. */
+  .site-dialog-modal {
+    inset: 0;
+    margin: 0;
+    width: 100vw;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    padding: 1rem;
+    border: 0;
+    background: rgb(35 30 45 / 0.55);
+    backdrop-filter: blur(3px);
+    overflow: auto;
+  }
+
+  .site-dialog-modal:popover-open {
+    display: grid;
+    place-items: center;
+  }
+
+  .site-dialog-modal::backdrop {
+    background: transparent;
+  }
+
+  .site-dialog-panel {
+    width: min(32rem, calc(100vw - 2rem));
+    max-height: 85dvh;
+    overflow: auto;
+    border: 2px solid var(--color-border);
+    border-radius: 1.375rem;
+    background: var(--color-paper-soft);
+    color: var(--color-ink);
+    box-shadow: var(--shadow-key-lg);
+  }
+
+  @media (max-width: 39.999rem) {
+    .site-dialog-modal {
+      padding: 0;
+    }
+
+    .site-dialog-modal:popover-open {
+      align-items: end;
+    }
+
+    .site-dialog-panel {
+      width: 100%;
+      max-width: none;
+      border-bottom: 0;
+      border-radius: 1.375rem 1.375rem 0 0;
+    }
+  }
+
   /* Disable background hover states & pointer cursors behind open modal/drawer popovers
      while keeping open popovers, toasts, and root light-dismiss clicks active. */
-  body:has(.site-dialog:popover-open, .site-drawer:popover-open) {
+  body:has(.site-dialog:popover-open, .site-dialog-modal:popover-open, .site-drawer:popover-open) {
     pointer-events: none;
   }
 
-  body:has(.site-dialog:popover-open, .site-drawer:popover-open) :is([popover]:popover-open, #toast-region) {
+  body:has(.site-dialog:popover-open, .site-dialog-modal:popover-open, .site-drawer:popover-open) :is([popover]:popover-open, #toast-region) {
     pointer-events: auto;
   }
 

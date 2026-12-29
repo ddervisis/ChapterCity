@@ -70,14 +70,15 @@ const (
 )
 
 const (
-	methodGET      = "GET"
-	attrSrc        = "src"
-	attrHref       = "href"
-	attrTitle      = "title"
-	fieldURL       = "url"
-	varBaseURL     = "base_url"
-	tmplSeriesURL  = "{{series_url}}"
-	tmplChapterURL = "{{chapter_url}}"
+	methodGET           = "GET"
+	attrSrc             = "src"
+	attrHref            = "href"
+	attrTitle           = "title"
+	fieldURL            = "url"
+	varBaseURL          = "base_url"
+	tmplSeriesURL       = "{{series_url}}"
+	tmplChapterURL      = "{{chapter_url}}"
+	tmplQueryNormalized = "{{query_normalized}}"
 )
 
 // Definition is a declarative schema_version: 1 scanlator configuration loaded from YAML.

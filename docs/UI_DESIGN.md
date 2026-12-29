@@ -10,7 +10,7 @@ Chapter City pairs Servarr's proven operational clarity with **[Toonkit](https:/
 - **Zero-Node, Zero-Custom-JS Asset Pipeline**:
   - Standalone Tailwind CSS v4 CLI compiles `assets/styles/site.css` -> `static/site.css --minify` (all `@import` lines strictly above `@source "../../web/templates"` and `@custom-variant dark`).
   - Self-hosted Nunito WOFF2 display fonts (`static/fonts/`), Lucide (`ISC`) inline SVG icon sprite (`static/icons.svg`), `static/favicon.svg`, and vendored `static/htmx.min.js` embedded via `//go:embed`.
-  - **Zero custom app JavaScript**: native HTML `<details>`, `popover="auto"`, `<datalist>`, Go cookie + HTMX OOB theme switcher (`POST /preferences/theme`), HTMX `hx-swap-oob` toasts/badges, and auto-stopping HTMX polling (`hx-trigger="every 2s"`).
+  - **Zero custom app JavaScript**: native HTML `<details>`, `popover="auto"` (with full-viewport `.site-dialog-modal` + `.site-dialog-panel` wrappers on Interactive Search, Inspect & Compare, Add/Edit/Manage/Monitoring/History, and Settings form modals so accidental outside clicks never discard results or form edits while `Escape` and `Close` buttons still close natively), `<datalist>`, Go cookie + HTMX OOB theme switcher (`POST /preferences/theme`), HTMX `hx-swap-oob` toasts/badges, and auto-stopping HTMX polling (`hx-trigger="every 2s"`).
 
 ## 2. Global Navigation (`.app-shell` Servarr Sidebar)
 
