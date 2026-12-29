@@ -1947,6 +1947,17 @@
     z-index: 1;
     border-radius: inherit;
   }
+
+  /* Pure-CSS lock for child chapter/volume monitor bookmarks when parent Series is unmonitored
+     (avoids replacing #series-chapters and collapsing open <details> sections on toggle). */
+  body:has(#series-monitor-form[data-monitored="false"]) .child-monitor-form {
+    cursor: not-allowed;
+  }
+
+  body:has(#series-monitor-form[data-monitored="false"]) .child-monitor-btn {
+    pointer-events: none;
+    opacity: 0.35;
+  }
 }
 
 @layer utilities {

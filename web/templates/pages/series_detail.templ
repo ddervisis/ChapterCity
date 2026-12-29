@@ -1067,14 +1067,12 @@ templ ManageFilesBulkSwapResponse(s view.ManageFilesBulkSwapView) {
 	}
 }
 
-// SeriesMonitorSwapResponse swaps the hero Series monitor bookmark and syncs #series-chapters,
-// #edit-series-dialog, #series-expand-toggle, and #nav-badge-wanted OOB.
+// SeriesMonitorSwapResponse swaps the hero Series monitor bookmark and syncs #edit-series-dialog
+// and #nav-badge-wanted OOB without replacing #series-chapters (preserving open <details> sections).
 templ SeriesMonitorSwapResponse(data *view.SeriesDetailView, seriesID string, monitored bool, wantedCount int) {
 	@SeriesMonitorForm(seriesID, monitored)
 	if data != nil {
-		@SeriesChaptersBlock(*data, true)
 		@SeriesEditDialog(*data, true)
-		@SeriesExpandToggleButton(*data, true)
 	}
 	@components.NavBadgeWantedOOB(wantedCount)
 }
@@ -1082,6 +1080,8 @@ templ SeriesMonitorSwapResponse(data *view.SeriesDetailView, seriesID string, mo
 // SeriesMonitorForm renders the inline bookmark Monitored toggle beside the Series title (HTMX in-place swap).
 templ SeriesMonitorForm(seriesID string, monitored bool) {
 	<form
+		id="series-monitor-form"
+		data-monitored={ boolString(monitored) }
 		method="post"
 		action={ templ.SafeURL("/series/" + seriesID + "/monitor") }
 		hx-post={ "/series/" + seriesID + "/monitor" }
@@ -1130,39 +1130,35 @@ templ VolumeGroupCard(seriesID string, grp view.VolumeGroupView, tablePrefs view
 			<span class="flex min-w-0 items-center gap-2.5 font-display text-xl font-bold tracking-tight text-ink">
 				if grp.VolumeID != "" {
 					<span class="section-header-interactive inline-flex">
-						if !grp.SeriesMonitored {
-							@disabledBookmarkButton()
-						} else {
-							<form
-								method="post"
-								action={ templ.SafeURL("/volumes/" + grp.VolumeID + "/monitor") }
-								hx-post={ "/volumes/" + grp.VolumeID + "/monitor" }
-								hx-target={ "#volume-group-" + grp.VolumeID }
-								hx-swap="outerHTML"
-								class="inline-flex"
-							>
-								<input type="hidden" name="series_id" value={ seriesID }/>
-								if grp.Monitored {
-									<button
-										type="submit"
-										class="icon-action icon-action--active"
-										title={ "Monitored (" + grp.Heading + ") — click to unmonitor" }
-										aria-label={ "Unmonitor " + grp.Heading }
-									>
-										<svg class="size-[22px]" width="22" height="22" aria-hidden="true"><use href="/static/icons.svg#bookmark-filled"></use></svg>
-									</button>
-								} else {
-									<button
-										type="submit"
-										class="icon-action"
-										title={ "Unmonitored (" + grp.Heading + ") — click to monitor" }
-										aria-label={ "Monitor " + grp.Heading }
-									>
-										<svg class="size-[22px]" width="22" height="22" aria-hidden="true"><use href="/static/icons.svg#bookmark"></use></svg>
-									</button>
-								}
-							</form>
-						}
+						<form
+							method="post"
+							action={ templ.SafeURL("/volumes/" + grp.VolumeID + "/monitor") }
+							hx-post={ "/volumes/" + grp.VolumeID + "/monitor" }
+							hx-target={ "#volume-group-" + grp.VolumeID }
+							hx-swap="outerHTML"
+							class="child-monitor-form inline-flex"
+						>
+							<input type="hidden" name="series_id" value={ seriesID }/>
+							if grp.Monitored {
+								<button
+									type="submit"
+									class="icon-action icon-action--active child-monitor-btn"
+									title={ "Monitored (" + grp.Heading + ") — click to unmonitor" }
+									aria-label={ "Unmonitor " + grp.Heading }
+								>
+									<svg class="size-[22px]" width="22" height="22" aria-hidden="true"><use href="/static/icons.svg#bookmark-filled"></use></svg>
+								</button>
+							} else {
+								<button
+									type="submit"
+									class="icon-action child-monitor-btn"
+									title={ "Unmonitored (" + grp.Heading + ") — click to monitor" }
+									aria-label={ "Monitor " + grp.Heading }
+								>
+									<svg class="size-[22px]" width="22" height="22" aria-hidden="true"><use href="/static/icons.svg#bookmark"></use></svg>
+								</button>
+							}
+						</form>
 					</span>
 				}
 				<span class="truncate">{ grp.Heading }</span>
@@ -1448,39 +1444,35 @@ templ volumeTableRowInner(seriesID string, grp view.VolumeGroupView, cols []view
 		class="text-sm hover:bg-paper-soft/60"
 	>
 		<td class="w-10 px-3 py-1.5 text-center whitespace-nowrap">
-			if !grp.SeriesMonitored {
-				@disabledBookmarkButton()
-			} else {
-				<form
-					method="post"
-					action={ templ.SafeURL("/volumes/" + grp.VolumeID + "/monitor") }
-					hx-post={ "/volumes/" + grp.VolumeID + "/monitor" }
-					hx-swap="none"
-					class="inline-flex"
-				>
-					<input type="hidden" name="series_id" value={ seriesID }/>
-					<input type="hidden" name="row_mode" value="1"/>
-					if grp.Monitored {
-						<button
-							type="submit"
-							class="icon-action icon-action--active"
-							title={ "Monitored (" + grp.Heading + ") — click to unmonitor" }
-							aria-label={ "Unmonitor " + grp.Heading }
-						>
-							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bookmark-filled"></use></svg>
-						</button>
-					} else {
-						<button
-							type="submit"
-							class="icon-action"
-							title={ "Unmonitored (" + grp.Heading + ") — click to monitor" }
-							aria-label={ "Monitor " + grp.Heading }
-						>
-							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bookmark"></use></svg>
-						</button>
-					}
-				</form>
-			}
+			<form
+				method="post"
+				action={ templ.SafeURL("/volumes/" + grp.VolumeID + "/monitor") }
+				hx-post={ "/volumes/" + grp.VolumeID + "/monitor" }
+				hx-swap="none"
+				class="child-monitor-form inline-flex"
+			>
+				<input type="hidden" name="series_id" value={ seriesID }/>
+				<input type="hidden" name="row_mode" value="1"/>
+				if grp.Monitored {
+					<button
+						type="submit"
+						class="icon-action icon-action--active child-monitor-btn"
+						title={ "Monitored (" + grp.Heading + ") — click to unmonitor" }
+						aria-label={ "Unmonitor " + grp.Heading }
+					>
+						<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bookmark-filled"></use></svg>
+					</button>
+				} else {
+					<button
+						type="submit"
+						class="icon-action child-monitor-btn"
+						title={ "Unmonitored (" + grp.Heading + ") — click to monitor" }
+						aria-label={ "Monitor " + grp.Heading }
+					>
+						<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bookmark"></use></svg>
+					</button>
+				}
+			</form>
 		</td>
 		for _, col := range cols {
 			if col.Visible {
@@ -1843,19 +1835,6 @@ templ SeriesHistoryMutationResponse(v view.SeriesHistoryDialogView, toastMsg str
 	}
 }
 
-// disabledBookmarkButton renders the locked Sonarr-style bookmark when the parent Series is unmonitored.
-templ disabledBookmarkButton() {
-	<button
-		type="button"
-		disabled
-		class="icon-action"
-		title="Cannot toggle monitored state when series is unmonitored"
-		aria-label="Cannot toggle monitored state when series is unmonitored"
-	>
-		<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bookmark"></use></svg>
-	</button>
-}
-
 // ChapterRow renders one dense chapter table row driven by active Table Options columns.
 templ ChapterRow(seriesID string, ch view.ChapterRowView, cols []view.TableColumnView) {
 	@chapterRowItem(seriesID, ch, cols, false)
@@ -1875,38 +1854,34 @@ templ chapterRowItem(seriesID string, ch view.ChapterRowView, cols []view.TableC
 		class="text-sm"
 	>
 		<td class="w-10 px-3 py-1.5 text-center whitespace-nowrap">
-			if !ch.SeriesMonitored {
-				@disabledBookmarkButton()
-			} else {
-				<form
-					method="post"
-					action={ templ.SafeURL("/chapters/" + ch.ID + "/monitor") }
-					hx-post={ "/chapters/" + ch.ID + "/monitor" }
-					hx-swap="none"
-					class="inline-flex"
-				>
-					<input type="hidden" name="series_id" value={ seriesID }/>
-					if ch.Monitored {
-						<button
-							type="submit"
-							class="icon-action icon-action--active"
-							title="Monitored — click to unmonitor"
-							aria-label={ "Unmonitor chapter " + ch.NumberDisplay }
-						>
-							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bookmark-filled"></use></svg>
-						</button>
-					} else {
-						<button
-							type="submit"
-							class="icon-action"
-							title="Unmonitored — click to monitor"
-							aria-label={ "Monitor chapter " + ch.NumberDisplay }
-						>
-							<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bookmark"></use></svg>
-						</button>
-					}
-				</form>
-			}
+			<form
+				method="post"
+				action={ templ.SafeURL("/chapters/" + ch.ID + "/monitor") }
+				hx-post={ "/chapters/" + ch.ID + "/monitor" }
+				hx-swap="none"
+				class="child-monitor-form inline-flex"
+			>
+				<input type="hidden" name="series_id" value={ seriesID }/>
+				if ch.Monitored {
+					<button
+						type="submit"
+						class="icon-action icon-action--active child-monitor-btn"
+						title="Monitored — click to unmonitor"
+						aria-label={ "Unmonitor chapter " + ch.NumberDisplay }
+					>
+						<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bookmark-filled"></use></svg>
+					</button>
+				} else {
+					<button
+						type="submit"
+						class="icon-action child-monitor-btn"
+						title="Unmonitored — click to monitor"
+						aria-label={ "Monitor chapter " + ch.NumberDisplay }
+					>
+						<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#bookmark"></use></svg>
+					</button>
+				}
+			</form>
 		</td>
 		for _, col := range cols {
 			if col.Visible {
@@ -2834,6 +2809,13 @@ func splitSynopsisPreview(synopsis string, limit int) (string, bool) {
 
 	preview := strings.TrimRight(string(runes[:cutIdx]), " \t\n.,;:-–—")
 	return preview + "…", true
+}
+
+func boolString(b bool) string {
+	if b {
+		return "true"
+	}
+	return "false"
 }
 
 func formatSeriesOwnedSummary(ownedVols, totalVols, ownedCh, totalCh int) string {

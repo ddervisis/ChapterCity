@@ -281,13 +281,14 @@ func assertSeriesPollAndMonitorOOB(t *testing.T, srv *web.Server, seriesID, chID
 	}
 	assertHTML5TemplateOOBIntact(t, "chapter monitor toggle", chMonRec.Body.String(), "chapter-row-"+chID)
 
-	// Series hero bookmark toggle OOB-syncs #edit-series-dialog and #series-expand-toggle.
+	// Series hero bookmark toggle OOB-syncs #edit-series-dialog without replacing #series-chapters (preserves open sections).
 	serMonRec := postHTMXForm(t, srv, "/series/"+seriesID+"/monitor", nil)
 	serMonBody := serMonRec.Body.String()
 	if serMonRec.Code != http.StatusOK ||
+		!strings.Contains(serMonBody, `id="series-monitor-form" data-monitored="false"`) ||
 		!strings.Contains(serMonBody, `id="edit-series-dialog" popover="auto" hx-swap-oob="outerHTML"`) ||
-		!strings.Contains(serMonBody, `id="series-expand-toggle" hx-swap-oob="outerHTML"`) {
-		t.Fatalf("series monitor toggle missing OOB edit dialog / expand toggle sync (code=%d)", serMonRec.Code)
+		strings.Contains(serMonBody, `id="series-chapters"`) {
+		t.Fatalf("series monitor toggle must sync edit dialog without replacing #series-chapters (code=%d)", serMonRec.Code)
 	}
 }
 

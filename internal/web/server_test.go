@@ -1352,9 +1352,13 @@ func assertHTMXMonitorSwaps(t *testing.T, srv *web.Server, libSvc *library.Servi
 	seriesIDStr := strings.TrimPrefix(seriesPath, "/series/")
 
 	hxMonitorRec := postHTMXMonitor(t, srv, seriesPath+"/monitor", nil)
-	if hxMonitorRec.Code != http.StatusOK || !strings.Contains(hxMonitorRec.Body.String(), "Cannot toggle monitored state when series is unmonitored") || strings.Contains(hxMonitorRec.Body.String(), "<!doctype html>") {
-		t.Fatalf("HTMX series monitor = %d (%q), want 200 partial Unmonitored with locked chapters", hxMonitorRec.Code, hxMonitorRec.Body.String())
+	if hxMonitorRec.Code != http.StatusOK {
+		t.Fatalf("HTMX series monitor = %d, want 200", hxMonitorRec.Code)
 	}
+	assertHTMLMatches(t, "HTMX series unmonitor", hxMonitorRec.Body.String(),
+		[]string{`id="series-monitor-form" data-monitored="false"`},
+		[]string{`id="series-chapters"`, "<!doctype html>"},
+	)
 	if !strings.Contains(hxMonitorRec.Header().Get("Vary"), "HX-Request") {
 		t.Fatal("HTMX series monitor missing Vary: HX-Request")
 	}

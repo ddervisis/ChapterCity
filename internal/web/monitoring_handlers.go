@@ -34,11 +34,7 @@ func handleSeriesToggleMonitor(libSvc LibraryService) echo.HandlerFunc {
 			wanted, _ := libSvc.CountMissingMonitored(ctx)
 			var vd *view.SeriesDetailView
 			if detail, dErr := libSvc.GetSeriesDetail(ctx, id); dErr == nil {
-				tablePrefs := ReadTablePrefs(c.Request(), tableKeyChapters, chaptersTableDialogID, "/series/"+id.String())
-				volTablePrefs := ReadTablePrefs(c.Request(), tableKeyVolumes, volumesTableDialogID, "/series/"+id.String())
-				mapped := mapSeriesDetailToView(detail, "chapters", tablePrefs)
-				mapped.VolumeTablePrefs = volTablePrefs
-				applySeriesDetailSort(c, &mapped)
+				mapped := mapSeriesDetailToView(detail, "chapters", view.TablePrefsView{})
 				populateSeriesEditOptions(ctx, libSvc, &mapped)
 				vd = &mapped
 			}
