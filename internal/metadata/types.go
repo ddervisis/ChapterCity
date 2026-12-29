@@ -117,10 +117,16 @@ var (
 	pCloseTagRE     = regexp.MustCompile(`(?i)</p>`)
 	multiNewlineRE  = regexp.MustCompile(`\n{3,}`)
 	sourceNoteTagRE = regexp.MustCompile(`(?i)\(source:[^)]*\)`)
+	mdRuleLineRE    = regexp.MustCompile(`(?m)^[ \t]*(?:-{3,}|\*{3,}|_{3,})[ \t]*$`)
+	mdLinkRE        = regexp.MustCompile(`\[([^\]\n]+)\]\(https?://[^)\s]+\)`)
+	mdBoldRE        = regexp.MustCompile(`\*\*([^*\n]+)\*\*`)
+	mdUnderBoldRE   = regexp.MustCompile(`__([^_\n]+)__`)
+	mdItalicRE      = regexp.MustCompile(`(^|[\s(])\*([^*\n]+)\*($|[\s).,!?:;])`)
+	mdHeadingRE     = regexp.MustCompile(`(?m)^[ \t]*#{1,6}[ \t]+`)
 )
 
-// SanitizeSynopsisHTML converts upstream synopsis HTML/markup into safe, clean plain paragraphs
-// with zero raw HTML injection risk.
+// SanitizeSynopsisHTML converts upstream synopsis HTML and Markdown into safe, clean plain
+// paragraphs with zero raw HTML injection risk and strips MangaDex-style link-dump footers.
 func SanitizeSynopsisHTML(raw string) string {
 	s := strings.TrimSpace(raw)
 	if s == "" {
@@ -132,8 +138,43 @@ func SanitizeSynopsisHTML(raw string) string {
 	s = htmlTagRE.ReplaceAllString(s, "")
 	s = html.UnescapeString(s)
 	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = stripTrailingMarkdownLinkFooter(s)
+	s = cleanMarkdownSynopsis(s)
 	s = sourceNoteTagRE.ReplaceAllString(s, "")
 	s = multiNewlineRE.ReplaceAllString(s, "\n\n")
 
 	return strings.TrimSpace(s)
+}
+
+func stripTrailingMarkdownLinkFooter(s string) string {
+	loc := mdRuleLineRE.FindStringIndex(s)
+	if loc == nil {
+		return s
+	}
+	tail := strings.ToLower(s[loc[1]:])
+	for _, marker := range []string{
+		"](http",
+		"https://",
+		"http://",
+		"official translation",
+		"official english",
+		"official raw",
+		"original webcomic",
+		"official links",
+		"links:",
+	} {
+		if strings.Contains(tail, marker) {
+			return strings.TrimSpace(s[:loc[0]])
+		}
+	}
+	return mdRuleLineRE.ReplaceAllString(s, "")
+}
+
+func cleanMarkdownSynopsis(s string) string {
+	s = mdLinkRE.ReplaceAllString(s, "$1")
+	s = mdBoldRE.ReplaceAllString(s, "$1")
+	s = mdUnderBoldRE.ReplaceAllString(s, "$1")
+	s = mdItalicRE.ReplaceAllString(s, "$1$2$3")
+	s = mdHeadingRE.ReplaceAllString(s, "")
+	return s
 }

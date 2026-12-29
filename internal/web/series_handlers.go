@@ -22,6 +22,7 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/ent/trackeddownload"
 	"github.com/ddervisis/ChapterCity/internal/library"
 	"github.com/ddervisis/ChapterCity/internal/media"
+	"github.com/ddervisis/ChapterCity/internal/metadata"
 	"github.com/ddervisis/ChapterCity/web/templates/components"
 	"github.com/ddervisis/ChapterCity/web/templates/pages"
 	"github.com/ddervisis/ChapterCity/web/templates/view"
@@ -617,7 +618,7 @@ func mapSeriesDetailToView(d *library.SeriesDetail, activeTab string, tablePrefs
 		Monitored:                        s.Monitored,
 		IsAdult:                          s.IsAdult,
 		CoverURL:                         media.PublicURL(s.CoverKey),
-		Synopsis:                         s.SynopsisHTML,
+		Synopsis:                         metadata.SanitizeSynopsisHTML(s.SynopsisHTML),
 		Genres:                           s.GenresJSON,
 		Authors:                          s.ExtraMetaJSON.Authors,
 		Artists:                          s.ExtraMetaJSON.Artists,
