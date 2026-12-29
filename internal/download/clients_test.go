@@ -89,6 +89,126 @@ func TestQBittorrentClientFlow(t *testing.T) {
 	}
 }
 
+func TestQBittorrentHTTP204Login(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v2/auth/login":
+			if r.FormValue("password") != "correct-pass" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			http.SetCookie(w, &http.Cookie{Name: "SID", Value: "s204", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+			w.WriteHeader(http.StatusNoContent)
+		case "/api/v2/app/version":
+			_, _ = w.Write([]byte("v5.2.0"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	okClient, err := download.NewQBittorrentClient(download.QBittorrentConfig{
+		Host:     srv.URL,
+		Username: "admin",
+		Password: "correct-pass",
+	}, srv.Client())
+	if err != nil {
+		t.Fatalf("NewQBittorrentClient: %v", err)
+	}
+	if err := okClient.Test(t.Context()); err != nil {
+		t.Fatalf("expected HTTP 204 login to succeed, got: %v", err)
+	}
+
+	badClient, err := download.NewQBittorrentClient(download.QBittorrentConfig{
+		Host:     srv.URL,
+		Username: "admin",
+		Password: "wrong-pass",
+	}, srv.Client())
+	if err != nil {
+		t.Fatalf("NewQBittorrentClient(bad): %v", err)
+	}
+	if err := badClient.Test(t.Context()); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("expected HTTP 401 login failure, got: %v", err)
+	}
+}
+
+func newMockQBitAPIKeyServer(t *testing.T, wantKey string) (*httptest.Server, *atomic.Int32, *string, *string) {
+	t.Helper()
+	var (
+		loginCalled atomic.Int32
+		gotAddForm  string
+		gotSetCat   string
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v2/auth/login" {
+			loginCalled.Add(1)
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer "+wantKey {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/api/v2/app/version":
+			_, _ = w.Write([]byte("v5.2.1"))
+		case "/api/v2/torrents/add":
+			_ = r.ParseForm()
+			gotAddForm = r.Form.Encode()
+			_, _ = w.Write([]byte("Ok."))
+		case "/api/v2/torrents/setCategory":
+			_ = r.ParseForm()
+			gotSetCat = r.FormValue("hashes") + ":" + r.FormValue("category")
+			w.WriteHeader(http.StatusOK)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &loginCalled, &gotAddForm, &gotSetCat
+}
+
+func TestQBittorrentAPIKeyAuthOptionsAndSetCategory(t *testing.T) {
+	t.Parallel()
+
+	srv, loginCalled, gotAddForm, gotSetCat := newMockQBitAPIKeyServer(t, "qbt_testkey12345")
+
+	client, err := download.NewQBittorrentClient(download.QBittorrentConfig{
+		Host:              srv.URL,
+		APIKey:            "qbt_testkey12345",
+		Category:          "chaptercity",
+		InitialState:      "stopped",
+		SequentialOrder:   true,
+		FirstAndLastFirst: true,
+		ContentLayout:     "subfolder",
+	}, srv.Client())
+	if err != nil {
+		t.Fatalf("NewQBittorrentClient: %v", err)
+	}
+	if err := client.Test(t.Context()); err != nil {
+		t.Fatalf("API key Test failed: %v", err)
+	}
+	if loginCalled.Load() != 0 {
+		t.Fatalf("API key auth must never call /api/v2/auth/login (called %d times)", loginCalled.Load())
+	}
+	if _, err := client.Add(t.Context(), download.AddRequest{URL: "magnet:?xt=urn:btih:deadbeef", Title: "Starlight"}); err != nil {
+		t.Fatalf("Add failed: %v", err)
+	}
+	for _, want := range []string{"stopped=true", "paused=true", "sequentialDownload=true", "firstLastPiecePrio=true", "contentLayout=Subfolder"} {
+		if !strings.Contains(*gotAddForm, want) {
+			t.Fatalf("Add form %q missing %q", *gotAddForm, want)
+		}
+	}
+	if err := client.SetCategory(t.Context(), "deadbeef", "chaptercity-imported"); err != nil {
+		t.Fatalf("SetCategory failed: %v", err)
+	}
+	if *gotSetCat != "deadbeef:chaptercity-imported" {
+		t.Fatalf("SetCategory = %q, want deadbeef:chaptercity-imported", *gotSetCat)
+	}
+}
+
 func TestSABnzbdClientFlow(t *testing.T) {
 	t.Parallel()
 

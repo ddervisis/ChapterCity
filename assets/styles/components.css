@@ -1856,6 +1856,46 @@
     outline: 2px solid var(--color-accent);
     outline-offset: 2px;
   }
+
+  /* Pure-CSS modal-local Show/Hide Advanced toggle (zero custom JS, preserves unsaved inputs) */
+  .modal-adv-scope .modal-adv-field {
+    display: none;
+  }
+
+  .modal-adv-scope:has(> .modal-adv-toggle:checked) .modal-adv-field {
+    display: flex;
+  }
+
+  .modal-adv-scope:has(> .modal-adv-toggle:checked) .modal-adv-field--grid {
+    display: grid;
+  }
+
+  .modal-adv-scope .modal-adv-label {
+    color: #d97706;
+  }
+
+  .modal-adv-scope .modal-adv-btn {
+    position: relative;
+  }
+
+  .modal-adv-scope .modal-adv-btn-dot {
+    position: absolute;
+    right: 2px;
+    bottom: 2px;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 9999px;
+    background-color: #e11d48;
+    border: 1.5px solid var(--color-paper-soft);
+  }
+
+  .modal-adv-scope:has(> .modal-adv-toggle:checked) .modal-adv-btn {
+    color: #d97706;
+  }
+
+  .modal-adv-scope:has(> .modal-adv-toggle:checked) .modal-adv-btn-dot {
+    background-color: #16a34a;
+  }
 }
 
 @layer utilities {

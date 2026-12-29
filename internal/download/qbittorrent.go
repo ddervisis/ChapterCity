@@ -25,15 +25,20 @@ const (
 
 // QBittorrentConfig configures a qBittorrent Web API v2 client.
 type QBittorrentConfig struct {
-	Host           string
-	Port           int
-	UseSSL         bool
-	URLBase        string
-	Username       string
-	Password       string
-	Category       string
-	RemotePathFrom string
-	RemotePathTo   string
+	Host              string
+	Port              int
+	UseSSL            bool
+	URLBase           string
+	APIKey            string
+	Username          string
+	Password          string
+	Category          string
+	InitialState      string // "started" | "force_started" | "stopped"
+	SequentialOrder   bool
+	FirstAndLastFirst bool
+	ContentLayout     string // "default" | "original" | "subfolder"
+	RemotePathFrom    string
+	RemotePathTo      string
 }
 
 // QBittorrentClient implements ExternalClient against qBittorrent Web API v2.
@@ -101,6 +106,7 @@ func (q *QBittorrentClient) Add(ctx context.Context, req AddRequest) (string, er
 	form := url.Values{}
 	form.Set("urls", strings.TrimSpace(req.URL))
 	form.Set("category", cat)
+	q.applyAddOptions(form)
 
 	body, err := q.doRequest(ctx, http.MethodPost, "/api/v2/torrents/add", form)
 	if err != nil {
@@ -202,9 +208,51 @@ func (q *QBittorrentClient) Remove(ctx context.Context, externalID string, delet
 	return err
 }
 
+// SetCategory updates a torrent's category in qBittorrent (used for Post-Import Category).
+func (q *QBittorrentClient) SetCategory(ctx context.Context, externalID, category string) error {
+	if strings.TrimSpace(externalID) == "" || strings.TrimSpace(category) == "" {
+		return nil
+	}
+	if err := q.ensureAuth(ctx); err != nil {
+		return err
+	}
+
+	form := url.Values{}
+	form.Set("hashes", strings.TrimSpace(externalID))
+	form.Set("category", strings.TrimSpace(category))
+
+	_, err := q.doRequest(ctx, http.MethodPost, "/api/v2/torrents/setCategory", form)
+	return err
+}
+
+func (q *QBittorrentClient) applyAddOptions(form url.Values) {
+	switch strings.ToLower(strings.TrimSpace(q.cfg.InitialState)) {
+	case "force_started":
+		form.Set("forced", "true")
+	case "stopped":
+		form.Set("stopped", "true")
+		form.Set("paused", "true")
+	}
+	if q.cfg.SequentialOrder {
+		form.Set("sequentialDownload", "true")
+	}
+	if q.cfg.FirstAndLastFirst {
+		form.Set("firstLastPiecePrio", "true")
+	}
+	switch strings.ToLower(strings.TrimSpace(q.cfg.ContentLayout)) {
+	case "original":
+		form.Set("contentLayout", "Original")
+	case "subfolder":
+		form.Set("contentLayout", "Subfolder")
+	}
+}
+
 func (q *QBittorrentClient) ensureAuth(ctx context.Context) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if strings.TrimSpace(q.cfg.APIKey) != "" {
+		return nil
+	}
 	if q.loggedIn || (strings.TrimSpace(q.cfg.Username) == "" && strings.TrimSpace(q.cfg.Password) == "") {
 		return nil
 	}
@@ -227,7 +275,8 @@ func (q *QBittorrentClient) ensureAuth(ctx context.Context) error {
 	defer func() { _ = resp.Body.Close() }()
 
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-	if resp.StatusCode != http.StatusOK || !strings.EqualFold(strings.TrimSpace(string(body)), "ok.") {
+	trimmed := strings.TrimSpace(string(body))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 || (trimmed != "" && !strings.EqualFold(trimmed, "ok.")) {
 		return fmt.Errorf("qbittorrent login failed (HTTP %d)", resp.StatusCode)
 	}
 	q.loggedIn = true
@@ -249,6 +298,9 @@ func (q *QBittorrentClient) doRequest(ctx context.Context, method, relPath strin
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
 	req.Header.Set("Referer", q.baseURL)
+	if apiKey := strings.TrimSpace(q.cfg.APIKey); apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+	}
 
 	resp, err := q.httpClient.Do(req)
 	if err != nil {
@@ -256,11 +308,11 @@ func (q *QBittorrentClient) doRequest(ctx context.Context, method, relPath strin
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	if resp.StatusCode == http.StatusForbidden {
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		q.mu.Lock()
 		q.loggedIn = false
 		q.mu.Unlock()
-		return nil, errors.New("qbittorrent authentication rejected (HTTP 403)")
+		return nil, fmt.Errorf("qbittorrent authentication rejected (HTTP %d)", resp.StatusCode)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("qbittorrent HTTP %d", resp.StatusCode)

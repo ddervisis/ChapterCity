@@ -2096,7 +2096,7 @@ func assertM3SearchAndGrab(t *testing.T, srv *web.Server, libSvc *library.Servic
 	assertGETContains(t, srv, seriesPath+"/chapters-poll", `hx-trigger="every 2s"`, `id="nav-badge-queue" hx-swap-oob="outerHTML"`)
 
 	// M4: Settings -> Download Clients & Activity triad (Queue, History, Blocklist).
-	assertGETContains(t, srv, "/settings/downloaders", "Download Clients", "Built-in CBZ Downloader")
+	assertQBittorrentModalAndAPIKeyTest(t, srv)
 	assertGETContains(t, srv, "/activity/queue", "Download Queue", "Starlight Almanac Ch.1 [Test Direct]", `id="queue-remove-dialog"`, `id="queue-manual-import-dialog"`)
 	assertQueueDialogsSurviveLivePolling(t, srv)
 	assertGETContains(t, srv, "/activity/history", "History", "Starlight Almanac Ch.1 [Test Direct]", "grabbed", "Total records:")
@@ -2110,6 +2110,73 @@ func assertM3SearchAndGrab(t *testing.T, srv *web.Server, libSvc *library.Servic
 		"Total records:",
 	)
 	assertBlocklistDetailsSelectionAndClear(t, srv)
+}
+
+func assertQBittorrentModalAndAPIKeyTest(t *testing.T, srv *web.Server) {
+	t.Helper()
+
+	assertGETContains(
+		t,
+		srv,
+		"/settings/downloaders",
+		"Download Clients",
+		"Built-in CBZ Downloader",
+		"modal-adv-toggle",
+		`hx-post="/settings/downloaders/test"`,
+		"Post-Import Category",
+		"Initial State",
+		"Sequential Order",
+		"First and Last First",
+		"Content Layout",
+	)
+
+	qbitSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v2/app/version" && r.Header.Get("Authorization") == "Bearer qbt_livekey" {
+			_, _ = w.Write([]byte("v5.2.0"))
+			return
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(qbitSrv.Close)
+
+	draftTestRec := postHTMXForm(t, srv, "/settings/downloaders/test", url.Values{
+		testFieldKind: {"qbittorrent"},
+		testFormName:  {"Homelab qBit"},
+		"host":        {qbitSrv.URL},
+		"api_key":     {"qbt_livekey"},
+	})
+	if draftTestRec.Code != http.StatusOK || !strings.Contains(draftTestRec.Body.String(), "Download client test succeeded.") {
+		t.Fatalf("POST /settings/downloaders/test = %d, body=%q", draftTestRec.Code, draftTestRec.Body.String())
+	}
+
+	bothRec := postHTMXForm(t, srv, "/settings/downloaders/test", url.Values{
+		testFieldKind: {"qbittorrent"},
+		testFormName:  {"Invalid Both"},
+		"host":        {qbitSrv.URL},
+		"api_key":     {"qbt_livekey"},
+		"username":    {"admin"},
+	})
+	if bothRec.Code != http.StatusOK || !strings.Contains(bothRec.Body.String(), "cannot use both API Key and Username/Password") {
+		t.Fatalf("expected mutual exclusion error, got code=%d body=%q", bothRec.Code, bothRec.Body.String())
+	}
+
+	createQBit := postSameOriginForm(t, srv, "/settings/downloaders", url.Values{
+		testFieldKind:          {"qbittorrent"},
+		testFormName:           {"Homelab qBit"},
+		"host":                 {qbitSrv.URL},
+		"api_key":              {"qbt_livekey"},
+		"category":             {"chaptercity"},
+		"post_import_category": {"chaptercity-done"},
+		"initial_state":        {"stopped"},
+		"sequential_order":     {testBoolTrue},
+		"first_and_last_first": {testBoolTrue},
+		"content_layout":       {"subfolder"},
+		"enabled":              {testBoolTrue},
+	})
+	if createQBit.Code != http.StatusSeeOther {
+		t.Fatalf("POST /settings/downloaders create = %d, want 303", createQBit.Code)
+	}
+	assertGETContains(t, srv, "/settings/downloaders", "Homelab qBit", "chaptercity-done")
 }
 
 func assertBlocklistDetailsSelectionAndClear(t *testing.T, srv *web.Server) {

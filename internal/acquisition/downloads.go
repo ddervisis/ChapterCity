@@ -48,6 +48,11 @@ type DownloadClientInput struct {
 	Password               string // blank on update preserves existing encrypted password
 	APIKey                 string // blank on update preserves existing encrypted API key
 	Category               string
+	PostImportCategory     string
+	InitialState           downloadclient.InitialState
+	SequentialOrder        bool
+	FirstAndLastFirst      bool
+	ContentLayout          downloadclient.ContentLayout
 	RemotePathFrom         string
 	RemotePathTo           string
 	MaxConcurrentDownloads int
@@ -228,6 +233,11 @@ func (s *Service) CreateDownloadClient(ctx context.Context, in DownloadClientInp
 		SetPasswordEnc(encPass).
 		SetAPIKeyEnc(encKey).
 		SetCategory(clean.Category).
+		SetPostImportCategory(clean.PostImportCategory).
+		SetInitialState(clean.InitialState).
+		SetSequentialOrder(clean.SequentialOrder).
+		SetFirstAndLastFirst(clean.FirstAndLastFirst).
+		SetContentLayout(clean.ContentLayout).
 		SetRemotePathMappingFrom(clean.RemotePathFrom).
 		SetRemotePathMappingTo(clean.RemotePathTo).
 		SetMaxConcurrentDownloads(clean.MaxConcurrentDownloads).
@@ -261,24 +271,18 @@ func (s *Service) UpdateDownloadClient(ctx context.Context, id uuid.UUID, in Dow
 		SetURLBase(clean.URLBase).
 		SetUsername(clean.Username).
 		SetCategory(clean.Category).
+		SetPostImportCategory(clean.PostImportCategory).
+		SetInitialState(clean.InitialState).
+		SetSequentialOrder(clean.SequentialOrder).
+		SetFirstAndLastFirst(clean.FirstAndLastFirst).
+		SetContentLayout(clean.ContentLayout).
 		SetRemotePathMappingFrom(clean.RemotePathFrom).
 		SetRemotePathMappingTo(clean.RemotePathTo).
 		SetMaxConcurrentDownloads(clean.MaxConcurrentDownloads).
 		SetPageDelayMs(clean.PageDelayMS)
 
-	if clean.Password != "" {
-		encPass, eErr := s.encryptOptionalSecret(clean.Password)
-		if eErr != nil {
-			return nil, eErr
-		}
-		u.SetPasswordEnc(encPass)
-	}
-	if clean.APIKey != "" {
-		encKey, eErr := s.encryptOptionalSecret(clean.APIKey)
-		if eErr != nil {
-			return nil, eErr
-		}
-		u.SetAPIKeyEnc(encKey)
+	if err := s.applyDownloadClientSecretUpdates(u, clean); err != nil {
+		return nil, err
 	}
 
 	updated, err := u.Save(ctx)
@@ -327,6 +331,102 @@ func (s *Service) TestDownloadClient(ctx context.Context, id uuid.UUID) error {
 	}
 
 	return extClient.Test(ctx)
+}
+
+// TestDownloadClientInput tests unsaved modal form values (falling back to existing encrypted
+// credentials when existingID is non-nil and the secret field is left blank).
+func (s *Service) TestDownloadClientInput(ctx context.Context, existingID *uuid.UUID, in DownloadClientInput) error {
+	clean, err := validateDownloadClientInput(in)
+	if err != nil {
+		return err
+	}
+	if clean.Kind == downloadclient.KindBuiltinCbz {
+		return os.MkdirAll(s.stagingDir, 0o750)
+	}
+
+	row := &ent.DownloadClient{
+		Kind:                  clean.Kind,
+		Host:                  clean.Host,
+		Port:                  clean.Port,
+		UseSsl:                clean.UseSSL,
+		URLBase:               clean.URLBase,
+		Username:              clean.Username,
+		Category:              clean.Category,
+		PostImportCategory:    clean.PostImportCategory,
+		InitialState:          clean.InitialState,
+		SequentialOrder:       clean.SequentialOrder,
+		FirstAndLastFirst:     clean.FirstAndLastFirst,
+		ContentLayout:         clean.ContentLayout,
+		RemotePathMappingFrom: clean.RemotePathFrom,
+		RemotePathMappingTo:   clean.RemotePathTo,
+	}
+	if err := s.populateTestSecrets(ctx, row, existingID, clean); err != nil {
+		return err
+	}
+
+	extClient, err := s.buildExternalDownloadClient(row)
+	if err != nil {
+		return err
+	}
+	return extClient.Test(ctx)
+}
+
+func (s *Service) applyDownloadClientSecretUpdates(u *ent.DownloadClientUpdateOne, clean DownloadClientInput) error {
+	if clean.Password != "" {
+		encPass, err := s.encryptOptionalSecret(clean.Password)
+		if err != nil {
+			return err
+		}
+		u.SetPasswordEnc(encPass)
+		if clean.Kind == downloadclient.KindQbittorrent {
+			u.SetAPIKeyEnc("")
+		}
+	}
+	if clean.APIKey != "" {
+		encKey, err := s.encryptOptionalSecret(clean.APIKey)
+		if err != nil {
+			return err
+		}
+		u.SetAPIKeyEnc(encKey)
+		if clean.Kind == downloadclient.KindQbittorrent {
+			u.SetPasswordEnc("")
+		}
+	} else if clean.Kind == downloadclient.KindQbittorrent && clean.Username != "" {
+		// Switching back to username/password clears any previously saved API key.
+		u.SetAPIKeyEnc("")
+	}
+	return nil
+}
+
+func (s *Service) populateTestSecrets(ctx context.Context, dst *ent.DownloadClient, existingID *uuid.UUID, clean DownloadClientInput) error {
+	var saved *ent.DownloadClient
+	if existingID != nil {
+		if row, err := s.store.ReadClient().DownloadClient.Get(ctx, *existingID); err == nil {
+			saved = row
+		}
+	}
+	isQBit := clean.Kind == downloadclient.KindQbittorrent
+	savedPass, savedKey := "", ""
+	if saved != nil {
+		savedPass = saved.PasswordEnc
+		savedKey = saved.APIKeyEnc
+	}
+	var err error
+	if dst.PasswordEnc, err = s.resolveTestSecret(clean.Password, savedPass, isQBit && clean.APIKey != ""); err != nil {
+		return err
+	}
+	dst.APIKeyEnc, err = s.resolveTestSecret(clean.APIKey, savedKey, isQBit && (clean.Username != "" || clean.Password != ""))
+	return err
+}
+
+func (s *Service) resolveTestSecret(raw, savedEnc string, clearSaved bool) (string, error) {
+	if raw != "" {
+		return s.encryptOptionalSecret(raw)
+	}
+	if clearSaved {
+		return "", nil
+	}
+	return savedEnc, nil
 }
 
 // ListQueue returns active, import_pending, and recently failed TrackedDownloads for Activity -> Queue.
@@ -897,16 +997,25 @@ func (s *Service) buildExternalDownloadClient(row *ent.DownloadClient) (download
 		if err != nil {
 			return nil, fmt.Errorf("decrypt qbittorrent password: %w", err)
 		}
+		apiKey, err := s.decryptOptionalSecret(row.APIKeyEnc)
+		if err != nil {
+			return nil, fmt.Errorf("decrypt qbittorrent api key: %w", err)
+		}
 		return download.NewQBittorrentClient(download.QBittorrentConfig{
-			Host:           row.Host,
-			Port:           row.Port,
-			UseSSL:         row.UseSsl,
-			URLBase:        row.URLBase,
-			Username:       row.Username,
-			Password:       pass,
-			Category:       row.Category,
-			RemotePathFrom: row.RemotePathMappingFrom,
-			RemotePathTo:   row.RemotePathMappingTo,
+			Host:              row.Host,
+			Port:              row.Port,
+			UseSSL:            row.UseSsl,
+			URLBase:           row.URLBase,
+			APIKey:            apiKey,
+			Username:          row.Username,
+			Password:          pass,
+			Category:          row.Category,
+			InitialState:      string(row.InitialState),
+			SequentialOrder:   row.SequentialOrder,
+			FirstAndLastFirst: row.FirstAndLastFirst,
+			ContentLayout:     string(row.ContentLayout),
+			RemotePathFrom:    row.RemotePathMappingFrom,
+			RemotePathTo:      row.RemotePathMappingTo,
 		}, s.localHTTP)
 
 	case downloadclient.KindSabnzbd:
@@ -914,12 +1023,18 @@ func (s *Service) buildExternalDownloadClient(row *ent.DownloadClient) (download
 		if err != nil {
 			return nil, fmt.Errorf("decrypt sabnzbd api key: %w", err)
 		}
+		pass, err := s.decryptOptionalSecret(row.PasswordEnc)
+		if err != nil {
+			return nil, fmt.Errorf("decrypt sabnzbd password: %w", err)
+		}
 		return download.NewSABnzbdClient(download.SABnzbdConfig{
 			Host:           row.Host,
 			Port:           row.Port,
 			UseSSL:         row.UseSsl,
 			URLBase:        row.URLBase,
 			APIKey:         key,
+			Username:       row.Username,
+			Password:       pass,
 			Category:       row.Category,
 			RemotePathFrom: row.RemotePathMappingFrom,
 			RemotePathTo:   row.RemotePathMappingTo,
@@ -1273,8 +1388,28 @@ func (s *Service) reconcileExternalItem(ctx context.Context, td *ent.TrackedDown
 		if imp != nil {
 			if _, err := imp.ImportTrackedDownload(ctx, td.ID, nil); err != nil {
 				s.logger.Warn("external completed download import error", slog.String("id", td.ID.String()), slog.String("error", err.Error()))
+			} else {
+				s.applyPostImportCategory(ctx, td)
 			}
 		}
+	}
+}
+
+func (s *Service) applyPostImportCategory(ctx context.Context, td *ent.TrackedDownload) {
+	dc := td.Edges.DownloadClient
+	if dc == nil || dc.Kind != downloadclient.KindQbittorrent || strings.TrimSpace(dc.PostImportCategory) == "" {
+		return
+	}
+	extClient, err := s.buildExternalDownloadClient(dc)
+	if err != nil {
+		return
+	}
+	qbit, ok := extClient.(*download.QBittorrentClient)
+	if !ok {
+		return
+	}
+	if err := qbit.SetCategory(ctx, td.ExternalID, dc.PostImportCategory); err != nil {
+		s.logger.Warn("set qbittorrent post-import category failed", slog.String("id", td.ID.String()), slog.String("error", err.Error()))
 	}
 }
 
@@ -1369,6 +1504,7 @@ func validateDownloadClientInput(in DownloadClientInput) (DownloadClientInput, e
 	out.Password = strings.TrimSpace(in.Password)
 	out.APIKey = strings.TrimSpace(in.APIKey)
 	out.Category = strings.TrimSpace(in.Category)
+	out.PostImportCategory = strings.TrimSpace(in.PostImportCategory)
 	out.RemotePathFrom = strings.TrimSpace(in.RemotePathFrom)
 	out.RemotePathTo = strings.TrimSpace(in.RemotePathTo)
 
@@ -1377,6 +1513,9 @@ func validateDownloadClientInput(in DownloadClientInput) (DownloadClientInput, e
 	}
 	if err := downloadclient.KindValidator(out.Kind); err != nil {
 		return DownloadClientInput{}, fmt.Errorf("%w: invalid download client kind %q", domain.ErrInvalidInput, out.Kind)
+	}
+	if err := validateQBittorrentFields(&out); err != nil {
+		return DownloadClientInput{}, err
 	}
 	if out.Priority < 1 || out.Priority > 50 {
 		out.Priority = 1
@@ -1395,4 +1534,23 @@ func validateDownloadClientInput(in DownloadClientInput) (DownloadClientInput, e
 	}
 
 	return out, nil
+}
+
+func validateQBittorrentFields(out *DownloadClientInput) error {
+	if out.InitialState == "" {
+		out.InitialState = downloadclient.InitialStateStarted
+	}
+	if err := downloadclient.InitialStateValidator(out.InitialState); err != nil {
+		return fmt.Errorf("%w: invalid initial state %q", domain.ErrInvalidInput, out.InitialState)
+	}
+	if out.ContentLayout == "" {
+		out.ContentLayout = downloadclient.ContentLayoutDefault
+	}
+	if err := downloadclient.ContentLayoutValidator(out.ContentLayout); err != nil {
+		return fmt.Errorf("%w: invalid content layout %q", domain.ErrInvalidInput, out.ContentLayout)
+	}
+	if out.Kind == downloadclient.KindQbittorrent && out.APIKey != "" && (out.Username != "" || out.Password != "") {
+		return fmt.Errorf("%w: qBittorrent cannot use both API Key and Username/Password; choose one", domain.ErrInvalidInput)
+	}
+	return nil
 }

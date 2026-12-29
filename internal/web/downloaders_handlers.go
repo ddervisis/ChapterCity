@@ -1,7 +1,6 @@
 package web
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -13,6 +12,7 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/acquisition"
 	"github.com/ddervisis/ChapterCity/internal/domain"
 	"github.com/ddervisis/ChapterCity/internal/ent/downloadclient"
+	"github.com/ddervisis/ChapterCity/web/templates/components"
 	"github.com/ddervisis/ChapterCity/web/templates/pages"
 	"github.com/ddervisis/ChapterCity/web/templates/view"
 )
@@ -46,6 +46,11 @@ func handleDownloadClientsGet(authSvc AuthService, libSvc LibraryService, acq Ac
 				HasPassword:            r.HasPassword,
 				HasAPIKey:              r.HasAPIKey,
 				Category:               e.Category,
+				PostImportCategory:     e.PostImportCategory,
+				InitialState:           string(e.InitialState),
+				SequentialOrder:        e.SequentialOrder,
+				FirstAndLastFirst:      e.FirstAndLastFirst,
+				ContentLayout:          string(e.ContentLayout),
 				RemotePathFrom:         e.RemotePathMappingFrom,
 				RemotePathTo:           e.RemotePathMappingTo,
 				MaxConcurrentDownloads: e.MaxConcurrentDownloads,
@@ -116,13 +121,46 @@ func handleDownloadClientsDelete(acq AcquisitionService) echo.HandlerFunc {
 	}
 }
 
-func handleDownloadClientsTest(acq AcquisitionService) echo.HandlerFunc {
-	return handleIDTestAction("/settings/downloaders", "Download client test succeeded.", func(ctx context.Context, id uuid.UUID) error {
+func handleDownloadClientsTestDraft(acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
 		if acq == nil {
 			return domain.ErrNotFound
 		}
-		return acq.TestDownloadClient(ctx, id)
-	})
+		err := acq.TestDownloadClientInput(c.Request().Context(), nil, parseDownloadClientForm(c))
+		return renderDownloadClientTestResult(c, err)
+	}
+}
+
+func handleDownloadClientsTest(acq AcquisitionService) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		SetVaryHTMX(c)
+		if acq == nil {
+			return domain.ErrNotFound
+		}
+		id, err := uuid.Parse(c.Param("id"))
+		if err != nil {
+			return domain.ErrNotFound
+		}
+		if strings.TrimSpace(c.FormValue("kind")) != "" {
+			return renderDownloadClientTestResult(c, acq.TestDownloadClientInput(c.Request().Context(), &id, parseDownloadClientForm(c)))
+		}
+		return renderDownloadClientTestResult(c, acq.TestDownloadClient(c.Request().Context(), id))
+	}
+}
+
+func renderDownloadClientTestResult(c echo.Context, err error) error {
+	if IsHTMXPartial(c.Request()) {
+		c.Response().Header().Set("HX-Reswap", "none")
+		if err != nil {
+			return Render(c, http.StatusOK, components.ToastErrorOOB("Test failed: "+err.Error()))
+		}
+		return Render(c, http.StatusOK, components.ToastOOB("Download client test succeeded."))
+	}
+	if err != nil {
+		return redirectWithError(c, "/settings/downloaders", "Test failed: "+err.Error())
+	}
+	return redirectWithNotice(c, "/settings/downloaders", "Download client test succeeded.")
 }
 
 func parseDownloadClientForm(c echo.Context) acquisition.DownloadClientInput {
@@ -144,6 +182,11 @@ func parseDownloadClientForm(c echo.Context) acquisition.DownloadClientInput {
 		Password:               c.FormValue("password"),
 		APIKey:                 c.FormValue("api_key"),
 		Category:               c.FormValue("category"),
+		PostImportCategory:     c.FormValue("post_import_category"),
+		InitialState:           downloadclient.InitialState(strings.TrimSpace(c.FormValue("initial_state"))),
+		SequentialOrder:        c.FormValue("sequential_order") == boolTrue,
+		FirstAndLastFirst:      c.FormValue("first_and_last_first") == boolTrue,
+		ContentLayout:          downloadclient.ContentLayout(strings.TrimSpace(c.FormValue("content_layout"))),
 		RemotePathFrom:         c.FormValue("remote_path_from"),
 		RemotePathTo:           c.FormValue("remote_path_to"),
 		MaxConcurrentDownloads: maxConc,

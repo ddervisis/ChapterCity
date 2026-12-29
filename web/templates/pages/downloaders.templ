@@ -173,55 +173,43 @@ templ addDownloaderPickerDialog() {
 }
 
 templ downloaderFormModal(id, title, action string, cl view.DownloadClientRowView, isEdit bool, backTarget string, showAdvanced bool) {
-	<div id={ id } popover="auto" class={ "site-dialog surface w-[min(36rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-6 shadow-key-lg", templ.KV("type-form-dialog", backTarget != "") } role="dialog" aria-label={ title }>
-		<div class="border-b-2 border-line pb-3">
-			<p class="eyebrow text-ink">{ downloaderKindEyebrow(cl.Kind) }</p>
-			<h3 class="font-display text-xl font-black text-ink">{ title }</h3>
+	<div id={ id } popover="auto" class={ "modal-adv-scope site-dialog surface w-[min(38rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-0 shadow-key-lg", templ.KV("type-form-dialog", backTarget != "") } role="dialog" aria-label={ title }>
+		<input type="checkbox" id={ id + "-adv" } class="modal-adv-toggle sr-only" checked?={ showAdvanced }/>
+		<div class="sticky top-0 z-10 flex items-start justify-between gap-2 border-b-2 border-line bg-paper-soft px-6 pt-5 pb-3">
+			<div>
+				<p class="eyebrow text-ink">{ downloaderKindEyebrow(cl.Kind) }</p>
+				<h3 class="font-display text-xl font-black text-ink">{ title }</h3>
+			</div>
+			<button type="button" popovertarget={ closeAllTarget(id, backTarget) } popovertargetaction="hide" class="icon-action" aria-label="Close">
+				<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+			</button>
 		</div>
-		<form method="post" action={ templ.SafeURL(action) } class="mt-4 flex flex-col gap-3.5">
+		<form method="post" action={ templ.SafeURL(action) } class="flex flex-col">
+			<div class="flex flex-col gap-3.5 px-6 py-4">
 			<input type="hidden" name="kind" value={ cl.Kind }/>
-			<div class={ "grid gap-3", templ.KV("sm:grid-cols-2", showAdvanced) }>
-				<div class="flex flex-col gap-1">
-					<label class="font-display text-xs font-extrabold text-ink uppercase">Name</label>
-					<input name="name" type="text" required value={ cl.Name } placeholder={ downloaderNamePlaceholder(cl.Kind) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
-				</div>
-				if showAdvanced {
-					<div class="flex flex-col gap-1">
-						<label class="flex items-center gap-2 font-display text-xs font-extrabold text-ink uppercase">
-							<span>Priority (1–50)</span>
-							@components.AdvancedBadge()
-						</label>
-						<input name="priority" type="number" min="1" max="50" value={ fmt.Sprintf("%d", cl.Priority) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
-						<p class="text-[11px] font-semibold text-muted">Lower number is preferred when multiple clients match.</p>
-					</div>
-				} else {
-					<input type="hidden" name="priority" value={ fmt.Sprintf("%d", cl.Priority) }/>
-				}
+			<div class="flex flex-col gap-1">
+				<label class="font-display text-xs font-extrabold text-ink uppercase">Name</label>
+				<input name="name" type="text" required value={ cl.Name } placeholder={ downloaderNamePlaceholder(cl.Kind) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink"/>
 			</div>
 			if cl.Kind == "builtin_cbz" {
-				if showAdvanced {
-					<div class="grid gap-3 sm:grid-cols-2">
-						<div class="flex flex-col gap-1">
-							<label class="flex items-center gap-2 font-display text-xs font-extrabold text-ink uppercase">
-								<span>Max Parallel Chapters</span>
-								@components.AdvancedBadge()
-							</label>
-							<input name="max_concurrent_downloads" type="number" min="1" max="10" value={ fmt.Sprintf("%d", cl.MaxConcurrentDownloads) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
-							<p class="text-[11px] font-semibold text-muted">How many chapters download simultaneously.</p>
-						</div>
-						<div class="flex flex-col gap-1">
-							<label class="flex items-center gap-2 font-display text-xs font-extrabold text-ink uppercase">
-								<span>Page Delay (ms)</span>
-								@components.AdvancedBadge()
-							</label>
-							<input name="page_delay_ms" type="number" min="0" max="30000" value={ fmt.Sprintf("%d", cl.PageDelayMS) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
-							<p class="text-[11px] font-semibold text-muted">Pause between page requests to avoid scanlator rate limits.</p>
-						</div>
+				<div class="modal-adv-field modal-adv-field--grid gap-3 sm:grid-cols-2">
+					<div class="flex flex-col gap-1">
+						<label class="modal-adv-label flex items-center gap-2 font-display text-xs font-extrabold uppercase">
+							<span>Max Parallel Chapters</span>
+							@components.AdvancedBadge()
+						</label>
+						<input name="max_concurrent_downloads" type="number" min="1" max="10" value={ fmt.Sprintf("%d", cl.MaxConcurrentDownloads) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
+						<p class="text-[11px] font-semibold text-muted">How many chapters download simultaneously.</p>
 					</div>
-				} else {
-					<input type="hidden" name="max_concurrent_downloads" value={ fmt.Sprintf("%d", cl.MaxConcurrentDownloads) }/>
-					<input type="hidden" name="page_delay_ms" value={ fmt.Sprintf("%d", cl.PageDelayMS) }/>
-				}
+					<div class="flex flex-col gap-1">
+						<label class="modal-adv-label flex items-center gap-2 font-display text-xs font-extrabold uppercase">
+							<span>Page Delay (ms)</span>
+							@components.AdvancedBadge()
+						</label>
+						<input name="page_delay_ms" type="number" min="0" max="30000" value={ fmt.Sprintf("%d", cl.PageDelayMS) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
+						<p class="text-[11px] font-semibold text-muted">Pause between page requests to avoid scanlator rate limits.</p>
+					</div>
+				</div>
 			} else {
 				<div class="grid gap-3 sm:grid-cols-3">
 					<div class="flex flex-col gap-1 sm:col-span-2">
@@ -234,7 +222,20 @@ templ downloaderFormModal(id, title, action string, cl view.DownloadClientRowVie
 						<input name="port" type="number" min="0" max="65535" value={ fmt.Sprintf("%d", cl.Port) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
 					</div>
 				</div>
+				<div class="modal-adv-field flex-col gap-1">
+					<label class="modal-adv-label flex items-center gap-2 font-display text-xs font-extrabold uppercase">
+						<span>URL Base</span>
+						@components.AdvancedBadge()
+					</label>
+					<input name="url_base" type="text" value={ cl.URLBase } placeholder="/qbittorrent" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+					<p class="text-[11px] font-semibold text-muted">Optional reverse-proxy path prefix such as http://host:port/urlBase/api.</p>
+				</div>
 				if cl.Kind == "qbittorrent" {
+					<div class="flex flex-col gap-1">
+						<label class="font-display text-xs font-extrabold text-ink uppercase">API Key</label>
+						<input name="api_key" type="password" autocomplete="off" placeholder={ secretEditPlaceholder(isEdit, cl.HasAPIKey, "qBittorrent ≥5.2 API Key (optional)") } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+						<p class="text-[11px] font-semibold text-muted">Use either API Key (qBittorrent ≥5.2 Bearer auth) or Username/Password below — not both. Stored encrypted.</p>
+					</div>
 					<div class="grid gap-3 sm:grid-cols-2">
 						<div class="flex flex-col gap-1">
 							<label class="font-display text-xs font-extrabold text-ink uppercase">Username</label>
@@ -257,50 +258,105 @@ templ downloaderFormModal(id, title, action string, cl view.DownloadClientRowVie
 						<input name="category" type="text" value={ cl.Category } placeholder="chaptercity" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
 						<p class="text-[11px] font-semibold text-muted">qBittorrent category applied to torrents so Chapter City tracks them.</p>
 					</div>
+					<div class="modal-adv-field flex-col gap-1">
+						<label class="modal-adv-label flex items-center gap-2 font-display text-xs font-extrabold uppercase">
+							<span>Post-Import Category</span>
+							@components.AdvancedBadge()
+						</label>
+						<input name="post_import_category" type="text" value={ cl.PostImportCategory } placeholder="chaptercity-imported" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+						<p class="text-[11px] font-semibold text-muted">Optional category to set in qBittorrent after Chapter City imports the download. Leave blank to keep same category.</p>
+					</div>
+					<div class="grid gap-3 sm:grid-cols-2">
+						<div class="flex flex-col gap-1">
+							<label class="font-display text-xs font-extrabold text-ink uppercase">Initial State</label>
+							<select name="initial_state" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
+								<option value="started" selected?={ cl.InitialState == "" || cl.InitialState == "started" }>Started</option>
+								<option value="force_started" selected?={ cl.InitialState == "force_started" }>Force Started</option>
+								<option value="stopped" selected?={ cl.InitialState == "stopped" }>Stopped</option>
+							</select>
+							<p class="text-[11px] font-semibold text-muted">Initial state for torrents added to qBittorrent.</p>
+						</div>
+						<div class="flex flex-col gap-1">
+							<label class="font-display text-xs font-extrabold text-ink uppercase">Content Layout</label>
+							<select name="content_layout" class="select-chevron h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-bold text-ink">
+								<option value="default" selected?={ cl.ContentLayout == "" || cl.ContentLayout == "default" }>Default</option>
+								<option value="original" selected?={ cl.ContentLayout == "original" }>Original</option>
+								<option value="subfolder" selected?={ cl.ContentLayout == "subfolder" }>Subfolder</option>
+							</select>
+							<p class="text-[11px] font-semibold text-muted">Use qBittorrent's default, original torrent layout, or always create a subfolder.</p>
+						</div>
+					</div>
+					<div class="flex flex-col gap-2 rounded-xl border-2 border-line bg-paper p-3">
+						<label class="flex cursor-pointer items-center justify-between gap-3 py-0.5">
+							<div>
+								<span class="block text-xs font-extrabold text-ink">Sequential Order</span>
+								<span class="block text-[11px] font-semibold text-muted">Download torrent pieces in sequential order (qBittorrent 4.1.0+).</span>
+							</div>
+							<input type="checkbox" name="sequential_order" value="true" checked?={ cl.SequentialOrder } class="toggle"/>
+						</label>
+						<label class="flex cursor-pointer items-center justify-between gap-3 border-t border-line pt-2">
+							<div>
+								<span class="block text-xs font-extrabold text-ink">First and Last First</span>
+								<span class="block text-[11px] font-semibold text-muted">Prioritize first and last pieces first (qBittorrent 4.1.0+).</span>
+							</div>
+							<input type="checkbox" name="first_and_last_first" value="true" checked?={ cl.FirstAndLastFirst } class="toggle"/>
+						</label>
+					</div>
 				} else if cl.Kind == "sabnzbd" {
+					<div class="flex flex-col gap-1">
+						<label class="font-display text-xs font-extrabold text-ink uppercase">API Key</label>
+						<input name="api_key" type="password" autocomplete="off" required?={ !isEdit } placeholder={ secretEditPlaceholder(isEdit, cl.HasAPIKey, "SABnzbd API key") } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+						<p class="text-[11px] font-semibold text-muted">
+							if isEdit {
+								Leave blank to keep the saved API key.
+							} else {
+								Found in SABnzbd Config → General. Stored encrypted.
+							}
+						</p>
+					</div>
 					<div class="grid gap-3 sm:grid-cols-2">
 						<div class="flex flex-col gap-1">
-							<label class="font-display text-xs font-extrabold text-ink uppercase">API Key</label>
-							<input name="api_key" type="password" autocomplete="off" required?={ !isEdit } placeholder={ secretEditPlaceholder(isEdit, cl.HasAPIKey, "SABnzbd API key") } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
-							<p class="text-[11px] font-semibold text-muted">
-								if isEdit {
-									Leave blank to keep the saved API key.
-								} else {
-									Found in SABnzbd Config → General. Stored encrypted.
-								}
-							</p>
+							<label class="font-display text-xs font-extrabold text-ink uppercase">Username (Optional)</label>
+							<input name="username" type="text" autocomplete="off" value={ cl.Username } placeholder="Optional HTTP auth username" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-semibold text-ink"/>
 						</div>
 						<div class="flex flex-col gap-1">
-							<label class="font-display text-xs font-extrabold text-ink uppercase">Category</label>
-							<input name="category" type="text" value={ cl.Category } placeholder="chaptercity" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
-							<p class="text-[11px] font-semibold text-muted">SABnzbd category applied to downloads tracked by Chapter City.</p>
+							<label class="font-display text-xs font-extrabold text-ink uppercase">Password (Optional)</label>
+							<input name="password" type="password" autocomplete="off" placeholder={ secretEditPlaceholder(isEdit, cl.HasPassword, "Optional HTTP auth password") } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 text-xs font-semibold text-ink"/>
 						</div>
 					</div>
-				}
-				if showAdvanced {
-					<div class="grid gap-3 sm:grid-cols-2">
-						<div class="flex flex-col gap-1">
-							<label class="flex items-center gap-2 font-display text-xs font-extrabold text-ink uppercase">
-								<span>Remote Path (Optional)</span>
-								@components.AdvancedBadge()
-							</label>
-							<input name="remote_path_from" type="text" value={ cl.RemotePathFrom } placeholder="/downloads/complete" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
-							<p class="text-[11px] font-semibold text-muted">Path reported by this client (leave blank if both share /data).</p>
-						</div>
-						<div class="flex flex-col gap-1">
-							<label class="flex items-center gap-2 font-display text-xs font-extrabold text-ink uppercase">
-								<span>Local Path (Optional)</span>
-								@components.AdvancedBadge()
-							</label>
-							<input name="remote_path_to" type="text" value={ cl.RemotePathTo } placeholder="/data/downloads" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
-							<p class="text-[11px] font-semibold text-muted">Matching path visible inside Chapter City.</p>
-						</div>
+					<div class="flex flex-col gap-1">
+						<label class="font-display text-xs font-extrabold text-ink uppercase">Category</label>
+						<input name="category" type="text" value={ cl.Category } placeholder="chaptercity" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
+						<p class="text-[11px] font-semibold text-muted">SABnzbd category applied to downloads tracked by Chapter City.</p>
 					</div>
-				} else {
-					<input type="hidden" name="remote_path_from" value={ cl.RemotePathFrom }/>
-					<input type="hidden" name="remote_path_to" value={ cl.RemotePathTo }/>
 				}
+				<div class="modal-adv-field modal-adv-field--grid gap-3 sm:grid-cols-2">
+					<div class="flex flex-col gap-1">
+						<label class="modal-adv-label flex items-center gap-2 font-display text-xs font-extrabold uppercase">
+							<span>Remote Path (Optional)</span>
+							@components.AdvancedBadge()
+						</label>
+						<input name="remote_path_from" type="text" value={ cl.RemotePathFrom } placeholder="/downloads/complete" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+						<p class="text-[11px] font-semibold text-muted">Path reported by this client (leave blank if both share /data).</p>
+					</div>
+					<div class="flex flex-col gap-1">
+						<label class="modal-adv-label flex items-center gap-2 font-display text-xs font-extrabold uppercase">
+							<span>Local Path (Optional)</span>
+							@components.AdvancedBadge()
+						</label>
+						<input name="remote_path_to" type="text" value={ cl.RemotePathTo } placeholder="/data/downloads" class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-semibold text-ink"/>
+						<p class="text-[11px] font-semibold text-muted">Matching path visible inside Chapter City.</p>
+					</div>
+				</div>
 			}
+			<div class="modal-adv-field flex-col gap-1">
+				<label class="modal-adv-label flex items-center gap-2 font-display text-xs font-extrabold uppercase">
+					<span>Client Priority (1–50)</span>
+					@components.AdvancedBadge()
+				</label>
+				<input name="priority" type="number" min="1" max="50" value={ fmt.Sprintf("%d", cl.Priority) } class="h-10 rounded-xl border-2 border-ink bg-paper px-3 font-mono text-xs font-bold text-ink"/>
+				<p class="text-[11px] font-semibold text-muted">Lower number is preferred when multiple clients match.</p>
+			</div>
 			<div class="flex flex-col gap-2 rounded-xl border-2 border-line bg-paper p-3">
 				<label class="flex cursor-pointer items-center justify-between gap-3 py-0.5">
 					<div>
@@ -319,8 +375,9 @@ templ downloaderFormModal(id, title, action string, cl view.DownloadClientRowVie
 					</label>
 				}
 			</div>
-			<div class="flex items-center justify-between gap-2 border-t-2 border-line pt-4">
-				<div>
+			</div>
+			<div class="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 border-t-2 border-line bg-paper-soft px-6 py-3.5">
+				<div class="flex items-center gap-2">
 					if backTarget != "" {
 						<button type="button" popovertarget={ id } popovertargetaction="hide" class="cap min-h-9 bg-paper px-3.5 text-xs text-ink">
 							← Change Type
@@ -328,6 +385,24 @@ templ downloaderFormModal(id, title, action string, cl view.DownloadClientRowVie
 					}
 				</div>
 				<div class="flex items-center gap-2">
+					<label
+						for={ id + "-adv" }
+						class="icon-action modal-adv-btn cursor-pointer"
+						title="Show / Hide Advanced settings"
+						aria-label="Toggle advanced settings"
+					>
+						<svg class="size-5" width="20" height="20" aria-hidden="true"><use href="/static/icons.svg#settings-gear"></use></svg>
+						<span class="modal-adv-btn-dot" aria-hidden="true"></span>
+					</label>
+					<button
+						type="button"
+						hx-post={ downloaderTestAction(isEdit, cl.ID) }
+						hx-include="closest form"
+						hx-swap="none"
+						class="cap min-h-9 bg-paper px-3.5 text-xs text-ink hover:bg-butter-soft"
+					>
+						Test
+					</button>
 					<button type="button" popovertarget={ closeAllTarget(id, backTarget) } popovertargetaction="hide" class="cap min-h-9 bg-paper px-4 text-xs text-ink">Cancel</button>
 					<button type="submit" class="cap min-h-9 bg-leaf px-5 text-xs text-ink">
 						if isEdit {
@@ -370,6 +445,13 @@ func secretEditPlaceholder(isEdit, hasSecret bool, fallback string) string {
 		return "•••••••• (saved)"
 	}
 	return fallback
+}
+
+func downloaderTestAction(isEdit bool, id string) string {
+	if isEdit && id != "" {
+		return "/settings/downloaders/" + id + "/test"
+	}
+	return "/settings/downloaders/test"
 }
 
 // closeAllTarget returns the ancestor picker ID when a child Add modal is stacked on a picker

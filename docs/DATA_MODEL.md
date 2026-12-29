@@ -78,7 +78,7 @@ A named top-level Root Folder mapped to a directory on disk (e.g., `Manga -> /da
   - `base_url`, `api_key_enc` (AES-256-GCM encrypted ciphertext for Torznab/Newznab), `categories_json` (`[]int`, e.g., `[7030]` Comics), `rate_limit_rpm` (`int`), `priority` (`int`, `1..50`), `use_flaresolverr` (`bool`), `last_error`, `last_checked_at`.
 - **`DownloadClient`**:
   - `name`, `kind` (`builtin_cbz | qbittorrent | sabnzbd`), `enabled` (`bool`), `priority` (`int`).
-  - `host`, `port`, `use_ssl`, `url_base`, `username`, `password_enc` (AES-256-GCM), `api_key_enc` (AES-256-GCM), `category` (default `chaptercity`), `remote_path_mapping_from`, `remote_path_mapping_to`, `max_concurrent_downloads` (for `builtin_cbz`, default `2`), `page_delay_ms` (default `400`).
+  - `host`, `port`, `use_ssl`, `url_base`, `username`, `password_enc` (AES-256-GCM), `api_key_enc` (AES-256-GCM, used by SABnzbd and qBittorrent `>=5.2` Bearer auth), `category` (default `chaptercity`), `post_import_category`, `initial_state` (`started | force_started | stopped`), `sequential_order`, `first_and_last_first`, `content_layout` (`default | original | subfolder`), `remote_path_mapping_from`, `remote_path_mapping_to`, `max_concurrent_downloads` (for `builtin_cbz`, default `2`), `page_delay_ms` (default `400`).
 - **`TrackedDownload`**:
   - `download_client_id` (FK -> `DownloadClient`), `external_id` (torrent hash / SAB nzo_id / CBZ UUID), `series_id` (FK -> `Series`), `chapter_id` (nullable FK -> `Chapter`), `volume_id` (nullable FK -> `Volume`), `indexer_id` (nullable FK -> `Indexer`).
   - `release_title`, `protocol` (`torrent | usenet | direct`), `quality_tier`, `language_code`, `scanlator_group`, `source_url`.

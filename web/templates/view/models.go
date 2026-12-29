@@ -794,6 +794,11 @@ type DownloadClientRowView struct {
 	HasPassword            bool
 	HasAPIKey              bool
 	Category               string
+	PostImportCategory     string
+	InitialState           string
+	SequentialOrder        bool
+	FirstAndLastFirst      bool
+	ContentLayout          string
 	RemotePathFrom         string
 	RemotePathTo           string
 	MaxConcurrentDownloads int
