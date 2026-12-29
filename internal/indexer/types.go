@@ -36,6 +36,7 @@ type SearchQuery struct {
 	MangaDexID    string
 	VolumeNumber  *float64
 	ChapterNumber *float64
+	SeasonOffsets map[int]int // Optional season -> absolute chapter offset (e.g. {2: 206} => S2 Ep 1 = Ch. 207)
 	Categories    []int
 	Limit         int
 	OnProgress    func(phase string) // Optional live progress callback for Interactive Search UI.
@@ -89,6 +90,7 @@ type SeriesMatch struct {
 type ChapterEntry struct {
 	NumberDisplay string
 	NumberNumeric *float64
+	SeasonNumber  *int
 	VolumeNumber  *float64
 	Title         string
 	URL           string

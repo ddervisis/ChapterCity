@@ -409,6 +409,27 @@ type SeriesExtraMeta struct {
 	AniListScore  *int           `json:"anilist_score,omitempty"`
 	LatestChapter string         `json:"latest_chapter,omitempty"`
 	TotalVolumes  int            `json:"total_volumes,omitempty"`
+	SeasonOffsets map[int]int    `json:"season_offsets,omitempty"`
+}
+
+// ApplySeasonOffset converts a season-local chapter/episode number (e.g., S2 Ep 1 with S2 offset 206)
+// into a continuous absolute chapter number (207). Already-absolute numbers (>= offset+1) are returned
+// unchanged, and S2+ Episode 0 previews map to offset+0.5 so they never collide with the previous season's finale.
+func ApplySeasonOffset(season *int, num float64, offsets map[int]int) float64 {
+	if season == nil || *season <= 1 || len(offsets) == 0 {
+		return num
+	}
+	offset := offsets[*season]
+	if offset <= 0 {
+		return num
+	}
+	if num >= float64(offset)+1 {
+		return num
+	}
+	if num == 0 {
+		return float64(offset) + 0.5
+	}
+	return float64(offset) + num
 }
 
 // ValidateHTTPURL ensures raw is an absolute http or https URL with a non-empty host.

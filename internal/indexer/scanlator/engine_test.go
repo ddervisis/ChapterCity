@@ -858,3 +858,149 @@ pages:
 		t.Fatalf("Search alias = %+v, want 1 match for The Lantern of Iron", matched)
 	}
 }
+
+func TestScanlatorSeasonEpisodeResetNormalization(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/search":
+			_, _ = w.Write([]byte(`<div class="card"><a href="/series/iron-lantern">Iron Lantern</a></div>`))
+		case "/series/iron-lantern":
+			_, _ = w.Write([]byte(`
+				<div class="ch"><a href="/c/s2-72">S2- Episode 72</a></div>
+				<div class="ch"><a href="/c/s2-1">S2 - Episode 1</a></div>
+				<div class="ch"><a href="/c/s1-206.5">S1 - Episode 206.5</a></div>
+				<div class="ch"><a href="/c/s1-206">S1 - Episode 206</a></div>
+				<div class="ch"><a href="/c/s1-3">S1 - Episode 3</a></div>
+				<div class="ch"><a href="/c/s1-2">S1 - Episode 2</a></div>
+				<div class="ch"><a href="/c/s1-1">S1 - Episode 1</a></div>
+			`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	defYAML := `schema_version: 1
+id: season-test
+name: Season Test Scans
+base_url: ` + srv.URL + `
+preset: generic_html
+search:
+  request:
+    path: "/search?q={{query}}"
+  mode: html
+  list_selector: "div.card"
+  title:
+    selector: "a"
+  url:
+    selector: "a"
+    attr: href
+    filters:
+      - name: url_resolve
+chapters:
+  request:
+    path: "{{series_url}}"
+  mode: html
+  list_selector: "div.ch"
+  number:
+    selector: "a"
+    filters:
+      - name: trim
+      - name: parse_chapter_number
+  title:
+    selector: "a"
+    filters:
+      - name: trim
+  url:
+    selector: "a"
+    attr: href
+    filters:
+      - name: url_resolve
+pages:
+  request:
+    path: "{{chapter_url}}"
+  mode: html
+  image_selector: "img"
+  image_attr: src
+`
+	def, err := scanlator.ParseDefinition([]byte(defYAML))
+	if err != nil {
+		t.Fatalf("ParseDefinition: %v", err)
+	}
+	adapter := &scanlator.Adapter{
+		IndexerID:   "idx-season",
+		IndexerName: "Season Test Scans",
+		Def:         def,
+		Engine:      scanlator.NewEngine(srv.Client()),
+	}
+
+	checks := []struct {
+		target float64
+		want   string
+	}{
+		{1, "/c/s1-1"},
+		{2, "/c/s1-2"},
+		{3, "/c/s1-3"},
+		{206, "/c/s1-206"},
+		{206.5, "/c/s1-206.5"},
+		{207, "/c/s2-1"},
+		{278, "/c/s2-72"},
+	}
+	const titleLantern = "Iron Lantern"
+	for _, tc := range checks {
+		ch := tc.target
+		hits, sErr := adapter.Search(t.Context(), indexer.SearchQuery{
+			SeriesTitle:   titleLantern,
+			ChapterNumber: &ch,
+		})
+		if sErr != nil {
+			t.Fatalf("Search(ch=%v): %v", tc.target, sErr)
+		}
+		if len(hits) != 1 || !strings.HasSuffix(hits[0].DownloadURL, tc.want) {
+			t.Fatalf("Search(ch=%v) = %+v, want 1 hit ending in %q", tc.target, hits, tc.want)
+		}
+	}
+
+	assertSeasonHintOffsetsAndNoDoubleOffset(t, def, titleLantern)
+}
+
+func assertSeasonHintOffsetsAndNoDoubleOffset(t *testing.T, baseDef scanlator.Definition, title string) {
+	t.Helper()
+
+	s2OnlySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/search":
+			_, _ = w.Write([]byte(`<div class="card"><a href="/series/iron-lantern">` + title + `</a></div>`))
+		case "/series/iron-lantern":
+			_, _ = w.Write([]byte(`
+				<div class="ch"><a href="/c/s2-ep1">S2 - Episode 1</a></div>
+				<div class="ch"><a href="/c/s2-abs">S2 - Episode 208</a></div>
+			`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(s2OnlySrv.Close)
+	s2Def := baseDef.WithActiveDomain(s2OnlySrv.URL)
+	s2Adapter := &scanlator.Adapter{IndexerID: "idx-s2", IndexerName: "S2 Scans", Def: s2Def, Engine: scanlator.NewEngine(s2OnlySrv.Client())}
+
+	for _, tc := range []struct {
+		target float64
+		want   string
+	}{
+		{207, "/c/s2-ep1"},
+		{208, "/c/s2-abs"},
+	} {
+		ch := tc.target
+		hits, err := s2Adapter.Search(t.Context(), indexer.SearchQuery{
+			SeriesTitle:   title,
+			ChapterNumber: &ch,
+			SeasonOffsets: map[int]int{2: 206},
+		})
+		if err != nil || len(hits) != 1 || !strings.HasSuffix(hits[0].DownloadURL, tc.want) {
+			t.Fatalf("S2-only hint search(%v) = %+v, err=%v", tc.target, hits, err)
+		}
+	}
+}

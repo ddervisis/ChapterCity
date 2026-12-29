@@ -199,14 +199,15 @@ func (a *Aggregator) fetchMangaUpdatesReleaseDates(ctx context.Context, muSeries
 		return nil
 	}
 
-	dates, err := a.mu.FetchReleaseDates(ctx, muSeries.Title, muSeries.ID)
+	dates, err := a.mu.FetchReleaseDatesWithOffsets(ctx, muSeries.Title, muSeries.ID, muSeries.SeasonOffsets)
 	a.logSearchErr("mangaupdates-releases", err)
 
 	return dates
 }
 
 // BuildCanonicalChapterList constructs a contiguous 1..N main chapter skeleton from authoritative
-// counts (AniList.Chapters, MangaUpdates.LatestChapter, MangaDex.LastChapter, and max feed chapter)
+// counts (AniList.Chapters, MangaUpdates effective latest & translated releases, MangaDex.LastChapter,
+// and max feed chapter, falling back to MangaUpdates origin status count when no translated count exists)
 // enriched with MangaUpdates scanlator dates and MangaDex titles/volume assignments/decimal specials.
 func BuildCanonicalChapterList(
 	al *AniListMedia,
@@ -215,32 +216,38 @@ func BuildCanonicalChapterList(
 	muDates map[float64]time.Time,
 	mdChapters []CanonicalChapter,
 ) []CanonicalChapter {
-	maxCh := computeAuthoritativeChapterCount(al, md, mu, mdChapters)
+	maxCh := computeAuthoritativeChapterCount(al, md, mu, muDates, mdChapters)
 	base := synthesizeContiguousChapters(maxCh, muDates)
 
 	// Merge MangaDex enrichment first so titles/volumes/release dates and .5/specials enrich 1..N without leaving holes.
 	return MergeCanonicalChapters(mdChapters, base)
 }
 
-func computeAuthoritativeChapterCount(al *AniListMedia, md *MangaDexManga, mu *MangaUpdatesSeries, mdChapters []CanonicalChapter) int {
+func computeAuthoritativeChapterCount(
+	al *AniListMedia,
+	md *MangaDexManga,
+	mu *MangaUpdatesSeries,
+	muDates map[float64]time.Time,
+	mdChapters []CanonicalChapter,
+) int {
 	n := 0
 	if al != nil && al.Chapters != nil && *al.Chapters > n {
 		n = *al.Chapters
 	}
-	if mu != nil && mu.LatestChapter > n {
-		n = mu.LatestChapter
+	if mu != nil {
+		n = max(n, mu.EffectiveLatestChapter())
 	}
+	n = max(n, maxReleaseDateChapter(muDates))
 	if md != nil {
-		if parsed := parseFloorPositiveInt(md.LastChapter); parsed > n {
-			n = parsed
-		}
+		n = max(n, parseFloorPositiveInt(md.LastChapter))
 	}
 	for _, ch := range mdChapters {
 		if ch.Kind == domain.ChapterKindMain {
-			if floored := int(math.Floor(ch.NumberNumeric)); floored > n {
-				n = floored
-			}
+			n = max(n, int(math.Floor(ch.NumberNumeric)))
 		}
+	}
+	if n == 0 && mu != nil && mu.OriginChapters > 0 {
+		n = mu.OriginChapters
 	}
 
 	return min(n, maxSynthesizedMUChapters)
@@ -537,8 +544,8 @@ func (m *searchMerger) addMangaDex(md MangaDexManga) {
 func (m *searchMerger) addMangaUpdates(mu MangaUpdatesSeries) {
 	muID := mu.ID
 	latest := ""
-	if mu.LatestChapter > 0 {
-		latest = strconv.Itoa(mu.LatestChapter)
+	if eff := mu.EffectiveLatestChapter(); eff > 0 {
+		latest = strconv.Itoa(eff)
 	}
 
 	if idx := m.findByTitles(append([]string{mu.Title}, mu.Associated...)...); idx >= 0 {
@@ -764,12 +771,15 @@ func applyMangaUpdatesMeta(out *ResolvedSeries, mu *MangaUpdatesSeries, addAlias
 	}
 
 	latest := ""
-	if mu.LatestChapter > 0 {
-		latest = strconv.Itoa(mu.LatestChapter)
+	if eff := mu.EffectiveLatestChapter(); eff > 0 {
+		latest = strconv.Itoa(eff)
 	}
 	fillSharedFallbacks(out, mu.Description, mu.CoverURL, mu.Genres, mu.Authors, mu.Artists, mu.IsAdult, latest)
 	if mu.TotalVolumes > 0 {
 		out.ExtraMeta.TotalVolumes = mu.TotalVolumes
+	}
+	if len(mu.SeasonOffsets) > 0 {
+		out.ExtraMeta.SeasonOffsets = mu.SeasonOffsets
 	}
 
 	addAlias(mu.Title, "mangaupdates")

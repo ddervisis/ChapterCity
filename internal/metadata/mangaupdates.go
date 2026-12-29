@@ -8,6 +8,8 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,21 +28,41 @@ const (
 
 // MangaUpdatesSeries holds series metadata and latest chapter/volume progress from MangaUpdates v1 API.
 type MangaUpdatesSeries struct {
-	ID            int64
-	Title         string
-	Associated    []string
-	Type          string // Manga, Manhwa, Manhua, Doujinshi, etc.
-	Year          *int
-	Description   string
-	CoverURL      string
-	StatusText    string
-	Completed     bool
-	IsAdult       bool
-	LatestChapter int
-	TotalVolumes  int
-	Genres        []string
-	Authors       []string
-	Artists       []string
+	ID             int64
+	Title          string
+	Associated     []string
+	Type           string // Manga, Manhwa, Manhua, Doujinshi, etc.
+	Year           *int
+	Description    string
+	CoverURL       string
+	StatusText     string
+	Completed      bool
+	IsAdult        bool
+	LatestChapter  int
+	OriginChapters int
+	TotalVolumes   int
+	SeasonOffsets  map[int]int
+	Genres         []string
+	Authors        []string
+	Artists        []string
+}
+
+// EffectiveLatestChapter adjusts MangaUpdates' raw latest_chapter when the latest release
+// reset per season (e.g., v.2 c.72 reported as latest_chapter=72 with SeasonOffsets={2:206} -> 278).
+func (s MangaUpdatesSeries) EffectiveLatestChapter() int {
+	if s.LatestChapter <= 0 || len(s.SeasonOffsets) == 0 {
+		return s.LatestChapter
+	}
+	maxSeason := 0
+	for season := range s.SeasonOffsets {
+		if season > maxSeason {
+			maxSeason = season
+		}
+	}
+	if maxSeason <= 1 {
+		return s.LatestChapter
+	}
+	return int(math.Floor(domain.ApplySeasonOffset(&maxSeason, float64(s.LatestChapter), s.SeasonOffsets)))
 }
 
 // MediaType maps MangaUpdates type to domain.MediaType.
@@ -188,36 +210,77 @@ func (c *MangaUpdatesClient) FetchByID(ctx context.Context, seriesID int64) (*Ma
 // FetchReleaseDates queries POST /v1/releases/search to retrieve scanlator release dates
 // keyed by canonical numeric chapter number for series absent from or ahead of MangaDex.
 func (c *MangaUpdatesClient) FetchReleaseDates(ctx context.Context, title string, seriesID int64) (map[float64]time.Time, error) {
-	q := strings.TrimSpace(title)
-	if q == "" {
+	return c.FetchReleaseDatesWithOffsets(ctx, title, seriesID, nil)
+}
+
+// FetchReleaseDatesWithOffsets queries POST /v1/releases/search by series ID (with title fallback),
+// expanding chapter ranges (e.g. "283-284") and applying seasonOffsets to season-labeled volume rows
+// (e.g. v.2 c.72 -> Ch. 278) only when seasonOffsets is non-empty.
+func (c *MangaUpdatesClient) FetchReleaseDatesWithOffsets(
+	ctx context.Context,
+	title string,
+	seriesID int64,
+	seasonOffsets map[int]int,
+) (map[float64]time.Time, error) {
+	payload := buildMUReleasesSearchPayload(title, seriesID)
+	if payload == nil {
 		return nil, nil
 	}
 
-	payload := map[string]any{
-		"search":      q,
-		"search_type": "series",
-		"perpage":     100,
-		"page":        1,
-	}
-
-	var resp struct {
-		Results []struct {
-			Record struct {
-				Chapter     string `json:"chapter"`
-				ReleaseDate string `json:"release_date"`
-			} `json:"record"`
-			Metadata struct {
-				Series struct {
-					SeriesID int64 `json:"series_id"`
-				} `json:"series"`
-			} `json:"metadata"`
-		} `json:"results"`
-	}
-
+	var resp muReleasesSearchResp
 	if err := c.doJSON(ctx, http.MethodPost, "/releases/search", payload, &resp); err != nil {
 		return nil, err
 	}
 
+	return collectMUReleaseDates(resp, seriesID, seasonOffsets), nil
+}
+
+type muReleasesSearchResp struct {
+	Results []struct {
+		Record struct {
+			Volume      string `json:"volume"`
+			Chapter     string `json:"chapter"`
+			ReleaseDate string `json:"release_date"`
+		} `json:"record"`
+		Metadata struct {
+			Series struct {
+				SeriesID int64 `json:"series_id"`
+			} `json:"series"`
+		} `json:"metadata"`
+	} `json:"results"`
+}
+
+type muReleasesSearchReq struct {
+	Search          string `json:"search"`
+	SearchType      string `json:"search_type,omitempty"`
+	IncludeMetadata bool   `json:"include_metadata"`
+	PerPage         int    `json:"perpage"`
+	Page            int    `json:"page"`
+}
+
+func buildMUReleasesSearchPayload(title string, seriesID int64) *muReleasesSearchReq {
+	if seriesID > 0 {
+		return &muReleasesSearchReq{
+			Search:          strconv.FormatInt(seriesID, 10),
+			SearchType:      "series",
+			IncludeMetadata: true,
+			PerPage:         100,
+			Page:            1,
+		}
+	}
+	q := strings.TrimSpace(title)
+	if q == "" {
+		return nil
+	}
+	return &muReleasesSearchReq{
+		Search:          q,
+		IncludeMetadata: true,
+		PerPage:         100,
+		Page:            1,
+	}
+}
+
+func collectMUReleaseDates(resp muReleasesSearchResp, seriesID int64, seasonOffsets map[int]int) map[float64]time.Time {
 	dates := make(map[float64]time.Time)
 	for _, item := range resp.Results {
 		if seriesID > 0 && item.Metadata.Series.SeriesID > 0 && item.Metadata.Series.SeriesID != seriesID {
@@ -227,27 +290,83 @@ func (c *MangaUpdatesClient) FetchReleaseDates(ctx context.Context, title string
 		if err != nil {
 			continue
 		}
-		parsedCh, err := domain.ParseChapterLabel(item.Record.Chapter, 0)
-		if err != nil || parsedCh.Kind != domain.ChapterKindMain {
-			continue
-		}
 		utc := parsedDate.UTC()
-		if existing, ok := dates[parsedCh.NumberNumeric]; !ok || utc.Before(existing) {
-			dates[parsedCh.NumberNumeric] = utc
+		for _, chNum := range parseMUReleaseChapters(item.Record.Volume, item.Record.Chapter, seasonOffsets) {
+			if existing, ok := dates[chNum]; !ok || utc.Before(existing) {
+				dates[chNum] = utc
+			}
 		}
 	}
 
-	return dates, nil
+	return dates
 }
 
-// SynthesizeChapters produces canonical numbered chapter placeholders (1..latest_chapter) from MangaUpdates
+var muReleaseRangeRE = regexp.MustCompile(`(?i)^(?:c(?:h(?:apter)?)?\.?\s*)?(\d+)\s*[\-–—~]\s*(\d+)$`)
+
+func parseMUReleaseChapters(rawVolume, rawChapter string, seasonOffsets map[int]int) []float64 {
+	season := parseMUReleaseSeason(rawVolume, seasonOffsets)
+	trimmed := strings.TrimSpace(rawChapter)
+	if nums := parseMUReleaseRange(trimmed, season, seasonOffsets); len(nums) > 0 {
+		return nums
+	}
+
+	parsedCh, err := domain.ParseChapterLabel(trimmed, 0)
+	if err != nil || parsedCh.Kind != domain.ChapterKindMain {
+		return nil
+	}
+	return []float64{domain.ApplySeasonOffset(season, parsedCh.NumberNumeric, seasonOffsets)}
+}
+
+func parseMUReleaseSeason(rawVolume string, seasonOffsets map[int]int) *int {
+	if len(seasonOffsets) == 0 {
+		return nil
+	}
+	v, err := strconv.Atoi(strings.TrimSpace(rawVolume))
+	if err != nil || v <= 0 || v > 50 {
+		return nil
+	}
+	return &v
+}
+
+func parseMUReleaseRange(trimmed string, season *int, seasonOffsets map[int]int) []float64 {
+	m := muReleaseRangeRE.FindStringSubmatch(trimmed)
+	if len(m) != 3 {
+		return nil
+	}
+	start, sErr := strconv.Atoi(m[1])
+	end, eErr := strconv.Atoi(m[2])
+	if sErr != nil || eErr != nil || start <= 0 || end < start || end-start > 25 {
+		return nil
+	}
+	nums := make([]float64, 0, end-start+1)
+	for i := start; i <= end; i++ {
+		nums = append(nums, domain.ApplySeasonOffset(season, float64(i), seasonOffsets))
+	}
+	return nums
+}
+
+// SynthesizeChapters produces canonical numbered chapter placeholders from MangaUpdates
 // enriched with scanlator release dates when provided.
 func (s MangaUpdatesSeries) SynthesizeChapters(releaseDates map[float64]time.Time) []CanonicalChapter {
-	if s.LatestChapter <= 0 {
+	count := max(s.EffectiveLatestChapter(), maxReleaseDateChapter(releaseDates))
+	if count <= 0 {
+		count = s.OriginChapters
+	}
+	if count <= 0 {
 		return nil
 	}
 
-	return synthesizeContiguousChapters(min(s.LatestChapter, maxSynthesizedMUChapters), releaseDates)
+	return synthesizeContiguousChapters(min(count, maxSynthesizedMUChapters), releaseDates)
+}
+
+func maxReleaseDateChapter(releaseDates map[float64]time.Time) int {
+	n := 0
+	for chNum := range releaseDates {
+		if floored := int(math.Floor(chNum)); floored > n {
+			n = floored
+		}
+	}
+	return n
 }
 
 func (c *MangaUpdatesClient) doJSON(ctx context.Context, method, path string, reqBody, dst any) error {
@@ -345,22 +464,150 @@ func (r muRecord) toDomain() MangaUpdatesSeries {
 	}
 
 	return MangaUpdatesSeries{
-		ID:            r.SeriesID,
-		Title:         strings.TrimSpace(r.Title),
-		Associated:    assoc,
-		Type:          strings.TrimSpace(r.Type),
-		Year:          year,
-		Description:   SanitizeSynopsisHTML(r.Description),
-		CoverURL:      cover,
-		StatusText:    strings.TrimSpace(r.Status),
-		Completed:     r.Completed,
-		IsAdult:       isAdult,
-		LatestChapter: max(0, r.LatestCh),
-		TotalVolumes:  parseMUVolumeCount(r.Status),
-		Genres:        genres,
-		Authors:       authors,
-		Artists:       artists,
+		ID:             r.SeriesID,
+		Title:          strings.TrimSpace(r.Title),
+		Associated:     assoc,
+		Type:           strings.TrimSpace(r.Type),
+		Year:           year,
+		Description:    SanitizeSynopsisHTML(r.Description),
+		CoverURL:       cover,
+		StatusText:     strings.TrimSpace(r.Status),
+		Completed:      r.Completed,
+		IsAdult:        isAdult,
+		LatestChapter:  max(0, r.LatestCh),
+		OriginChapters: parseMUOriginChapterCount(r.Status),
+		TotalVolumes:   parseMUVolumeCount(r.Status),
+		SeasonOffsets:  parseMUSeasonOffsets(r.Status),
+		Genres:         genres,
+		Authors:        authors,
+		Artists:        artists,
 	}
+}
+
+var (
+	muSeasonLineRE      = regexp.MustCompile(`(?i)^(?:season|s)\s*(\d+)\s*[:\-–—]\s*(.+)$`)
+	muRangeStartRE      = regexp.MustCompile(`\(\s*(\d+)\s*[~\-–—]`)
+	muChapterCountRE    = regexp.MustCompile(`(?i)\b(\d+)\+?\s*(?:chapters?|episodes?|ch\.?|ep\.?)\b`)
+	muStatusCleanRepl   = strings.NewReplacer("**", "", "__", "", `\*`, "", `\~`, "~", `\-`, "-", `\+`, "+")
+	muStatusListPrefixR = regexp.MustCompile(`^\s*[-*•]\s+`)
+)
+
+func cleanMUStatusLine(rawLine string) string {
+	s := muStatusListPrefixR.ReplaceAllString(strings.TrimSpace(rawLine), "")
+	s = muStatusCleanRepl.Replace(s)
+	return strings.TrimSpace(strings.ReplaceAll(s, "*", ""))
+}
+
+func parseMUOriginChapterCount(status string) int {
+	for rawLine := range strings.SplitSeq(status, "\n") {
+		line := cleanMUStatusLine(rawLine)
+		if line == "" || muSeasonLineRE.MatchString(line) {
+			continue
+		}
+		if cm := muChapterCountRE.FindStringSubmatch(line); len(cm) > 1 {
+			if cnt, err := strconv.Atoi(cm[1]); err == nil && cnt > 0 && cnt <= maxSynthesizedMUChapters {
+				return cnt
+			}
+		}
+	}
+
+	bySeason := collectMUSeasonLines(status)
+	sum := 0
+	for _, info := range bySeason {
+		sum += info.count
+	}
+	if sum > 0 && sum <= maxSynthesizedMUChapters {
+		return sum
+	}
+	return 0
+}
+
+type muSeasonLine struct {
+	num        int
+	rangeStart int
+	count      int
+}
+
+// parseMUSeasonOffsets extracts season -> absolute chapter offset mappings from MangaUpdates
+// StatusText blocks (including Markdown bolding and escaped tildes) such as:
+//
+//	**S1**: 206 Chapters (1\~206) + Afterword
+//	**S2**: 85+ Chapters + S2 Preview (207\~??)
+//
+// producing {2: 206} so S2 Ep 1 maps to Ch. 207.
+func parseMUSeasonOffsets(status string) map[int]int {
+	bySeason := collectMUSeasonLines(status)
+	if len(bySeason) < 2 {
+		return nil
+	}
+	return computeMUSeasonOffsets(bySeason)
+}
+
+func collectMUSeasonLines(status string) map[int]muSeasonLine {
+	bySeason := make(map[int]muSeasonLine)
+	for rawLine := range strings.SplitSeq(status, "\n") {
+		if info, ok := parseSingleMUSeasonLine(rawLine); ok {
+			bySeason[info.num] = info
+		}
+	}
+	return bySeason
+}
+
+func parseSingleMUSeasonLine(rawLine string) (muSeasonLine, bool) {
+	m := muSeasonLineRE.FindStringSubmatch(cleanMUStatusLine(rawLine))
+	if len(m) < 3 {
+		return muSeasonLine{}, false
+	}
+	sNum, err := strconv.Atoi(m[1])
+	if err != nil || sNum < 1 || sNum > 50 {
+		return muSeasonLine{}, false
+	}
+	info := muSeasonLine{num: sNum}
+	if rm := muRangeStartRE.FindStringSubmatch(m[2]); len(rm) > 1 {
+		if start, sErr := strconv.Atoi(rm[1]); sErr == nil && start > 0 {
+			info.rangeStart = start
+		}
+	}
+	if cm := muChapterCountRE.FindStringSubmatch(m[2]); len(cm) > 1 {
+		if cnt, cErr := strconv.Atoi(cm[1]); cErr == nil && cnt > 0 {
+			info.count = cnt
+		}
+	}
+	return info, true
+}
+
+func computeMUSeasonOffsets(bySeason map[int]muSeasonLine) map[int]int {
+	seasons := make([]int, 0, len(bySeason))
+	for s := range bySeason {
+		seasons = append(seasons, s)
+	}
+	slices.Sort(seasons)
+
+	offsets := make(map[int]int)
+	running := 0
+	for _, s := range seasons {
+		info := bySeason[s]
+		if s == 1 {
+			if info.count > 0 {
+				running = info.count
+			}
+			continue
+		}
+		offset := running
+		if info.rangeStart > 1 {
+			offset = info.rangeStart - 1
+		}
+		if offset > 0 {
+			offsets[s] = offset
+			if info.count > 0 {
+				running = offset + info.count
+			}
+		}
+	}
+	if len(offsets) == 0 {
+		return nil
+	}
+	return offsets
 }
 
 func parseMUVolumeCount(status string) int {

@@ -663,10 +663,20 @@ func searchResultExternalLink(alID, mdID, muID string) (href, label string) {
 	case mdID != "":
 		return "https://mangadex.org/title/" + mdID, "MangaDex"
 	case muID != "":
-		return "https://www.mangaupdates.com/series.html?id=" + muID, "MangaUpdates"
+		if id, err := strconv.ParseInt(strings.TrimSpace(muID), 10, 64); err == nil && id > 0 {
+			return mangaUpdatesSeriesURL(id), "MangaUpdates"
+		}
+		return "", ""
 	default:
 		return "", ""
 	}
+}
+
+func mangaUpdatesSeriesURL(id int64) string {
+	if id <= 0 {
+		return ""
+	}
+	return "https://www.mangaupdates.com/series/" + strconv.FormatInt(id, 36)
 }
 
 func mapSeriesDetailToView(d *library.SeriesDetail, activeTab string, tablePrefs view.TablePrefsView) view.SeriesDetailView {
@@ -967,7 +977,7 @@ func buildTrackingLinks(s *ent.Series) (alURL, mdURL, muURL string) {
 		mdURL = "https://mangadex.org/title/" + *s.MangadexID
 	}
 	if s.MangaupdatesID != nil {
-		muURL = fmt.Sprintf("https://www.mangaupdates.com/series.html?id=%d", *s.MangaupdatesID)
+		muURL = mangaUpdatesSeriesURL(*s.MangaupdatesID)
 	}
 
 	return alURL, mdURL, muURL
