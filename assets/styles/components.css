@@ -1898,6 +1898,10 @@
   }
 
   /* Pure-CSS collapsible Series Detail synopsis (zero custom JS) */
+  .synopsis-box .synopsis-more-label {
+    display: inline-flex;
+  }
+
   .synopsis-box .synopsis-full,
   .synopsis-box .synopsis-less-label {
     display: none;

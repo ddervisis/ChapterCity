@@ -233,12 +233,12 @@ func TestSeriesDetailSynopsisCollapseAndMarkdownCleanup(t *testing.T) {
 		[]string{`id="series-synopsis-toggle"`, "Show more"},
 	)
 
-	longPara := strings.Repeat("The guild archivist charts every forgotten harbor across the starlit archipelago with steady ink. ", 8)
+	longPara := strings.Repeat("The guild archivist charts every forgotten harbor across the starlit archipelago with steady ink. ", 12)
 	longRaw := "**Prologue:** " + longPara + "\n\n---\n\n**Official Translations:**\n- [Japanese](https://example.invalid/jp)"
 	longBody := renderSeriesDetailWithSynopsis(t, "LongLib", longRaw)
 	assertHTMLMatches(t, "long synopsis", longBody,
-		[]string{`id="series-synopsis-toggle"`, "Show more", "Show less", "Prologue:", "…"},
-		[]string{"**Prologue:**", "Official Translations", "example.invalid/jp"},
+		[]string{`id="series-synopsis-toggle"`, `class="synopsis-more-label items-center gap-1"`, "Show more", "Show less", "Prologue:", "…"},
+		[]string{`synopsis-more-label inline-flex`, "**Prologue:**", "Official Translations", "example.invalid/jp"},
 	)
 	_ = ctx
 }
