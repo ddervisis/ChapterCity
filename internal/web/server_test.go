@@ -2725,3 +2725,82 @@ func TestMangaUpdatesBase36SeriesLink(t *testing.T) {
 		[]string{`series.html?id=`},
 	)
 }
+
+func TestCloseAndEscapeOnlyModalsUseModalWrapper(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	srv, _, _, libSvc := newTestServerWithMeta(t, domain.AuthNone, nil, newSampleStubMeta())
+	qps, _ := libSvc.ListQualityProfiles(ctx)
+	lib, err := libSvc.CreateLibrary(ctx, library.CreateInput{
+		Name:                  "ModalLib",
+		RootPath:              t.TempDir(),
+		DefaultQualityProfile: qps[0].ID,
+	})
+	if err != nil {
+		t.Fatalf("CreateLibrary: %v", err)
+	}
+	alID := 100001
+	ser, err := libSvc.AddSeries(ctx, library.AddSeriesInput{
+		LibraryID:        lib.ID,
+		QualityProfileID: qps[0].ID,
+		AniListID:        &alID,
+		MonitoringMode:   domain.MonitoringNone,
+	})
+	if err != nil {
+		t.Fatalf("AddSeries: %v", err)
+	}
+
+	routes := []struct {
+		path string
+		want []string
+	}{
+		{
+			path: "/series/" + ser.ID.String(),
+			want: []string{
+				`id="interactive-search-dialog" popover="auto" class="site-dialog-modal"`,
+				`id="compare-candidates-dialog" popover="auto" class="site-dialog-modal"`,
+				`id="manage-files-dialog" popover="auto" class="site-dialog-modal"`,
+				`id="edit-series-dialog" popover="auto" class="site-dialog-modal"`,
+				`id="monitoring-dialog" popover="auto" class="site-dialog-modal"`,
+				`id="section-history-dialog" popover="auto" class="site-dialog-modal"`,
+				`class="site-dialog-panel `,
+			},
+		},
+		{
+			path: "/wanted/missing",
+			want: []string{
+				`id="interactive-search-dialog" popover="auto" class="site-dialog-modal"`,
+				`id="compare-candidates-dialog" popover="auto" class="site-dialog-modal"`,
+			},
+		},
+		{
+			path: "/add",
+			want: []string{`id="add-series-dialog" popover="auto" class="site-dialog-modal"`},
+		},
+		{
+			path: "/settings/downloaders",
+			want: []string{`class="site-dialog-modal type-form-dialog"`, `class="modal-adv-scope site-dialog-panel`},
+		},
+		{
+			path: "/settings/indexers",
+			want: []string{`id="new-yaml-dialog" popover="auto" class="site-dialog-modal"`, `id="manifest-sources-dialog" popover="auto" class="site-dialog-modal"`},
+		},
+		{
+			path: "/settings/profiles",
+			want: []string{`id="add-quality-profile-dialog" popover="auto" class="site-dialog-modal"`, `id="add-release-profile-dialog" popover="auto" class="site-dialog-modal"`},
+		},
+		{
+			path: "/settings/connections",
+			want: []string{`class="site-dialog-modal type-form-dialog"`},
+		},
+		{
+			path: "/settings/media",
+			want: []string{`id="add-root-folder-dialog" popover="auto" class="site-dialog-modal"`},
+		},
+	}
+
+	for _, tc := range routes {
+		assertGETContains(t, srv, tc.path, tc.want...)
+	}
+}

@@ -233,18 +233,20 @@ templ AddSeriesDialogShell(oob bool) {
 		if oob {
 			hx-swap-oob="outerHTML"
 		}
-		class="site-dialog surface w-[min(46rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-0 shadow-key-lg"
+		class="site-dialog-modal"
 		role="dialog"
 		aria-label="Add New Series"
 	>
-		<div id="add-series-dialog-body">
-			<div class="flex items-center justify-between gap-2 border-b-2 border-line px-6 py-4">
-				<h2 class="font-display text-lg font-black text-ink">Add New Series</h2>
-				<button type="button" popovertarget="add-series-dialog" popovertargetaction="hide" class="icon-action" aria-label="Close">
-					<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
-				</button>
+		<div class="site-dialog-panel surface w-[min(46rem,calc(100vw-2rem))] rounded-2xl border-2 border-ink bg-paper-soft p-0 shadow-key-lg">
+			<div id="add-series-dialog-body">
+				<div class="flex items-center justify-between gap-2 border-b-2 border-line px-6 py-4">
+					<h2 class="font-display text-lg font-black text-ink">Add New Series</h2>
+					<button type="button" popovertarget="add-series-dialog" popovertargetaction="hide" class="icon-action" aria-label="Close">
+						<svg class="size-4" width="16" height="16" aria-hidden="true"><use href="/static/icons.svg#x"></use></svg>
+					</button>
+				</div>
+				<p class="px-6 py-10 text-center text-xs font-semibold text-muted">Loading series details…</p>
 			</div>
-			<p class="px-6 py-10 text-center text-xs font-semibold text-muted">Loading series details…</p>
 		</div>
 	</div>
 }
