@@ -1434,8 +1434,7 @@ templ volumeTableRowInner(seriesID string, grp view.VolumeGroupView, cols []view
 					method="post"
 					action={ templ.SafeURL("/volumes/" + grp.VolumeID + "/monitor") }
 					hx-post={ "/volumes/" + grp.VolumeID + "/monitor" }
-					hx-target={ "#volume-row-" + grp.VolumeID }
-					hx-swap="outerHTML"
+					hx-swap="none"
 					class="inline-flex"
 				>
 					<input type="hidden" name="series_id" value={ seriesID }/>
@@ -1572,8 +1571,14 @@ templ volumeColumnCell(key string, grp view.VolumeGroupView) {
 }
 
 // VolumeRowSwapResponse swaps a single consolidated volume table row plus OOB Wanted badge, search state, and toast.
+// Wrapping <tr> inside <table hidden><tbody> ensures HTML5 <template> parsing exits table-body mode cleanly
+// before parsing trailing form[hx-swap-oob] elements (preventing foster-parented buttons inside tbody).
 templ VolumeRowSwapResponse(seriesID string, grp view.VolumeGroupView, cols []view.TableColumnView, oob view.ChapterSwapOOB) {
-	@VolumeTableRow(seriesID, grp, cols)
+	<table hidden>
+		<tbody>
+			@VolumeRowOOB(seriesID, grp, cols)
+		</tbody>
+	</table>
 	@components.NavBadgeWantedOOB(oob.WantedCount)
 	@seriesSearchStateOOB(seriesID, oob)
 	if oob.ToastMsg != "" {
@@ -1856,8 +1861,7 @@ templ chapterRowItem(seriesID string, ch view.ChapterRowView, cols []view.TableC
 					method="post"
 					action={ templ.SafeURL("/chapters/" + ch.ID + "/monitor") }
 					hx-post={ "/chapters/" + ch.ID + "/monitor" }
-					hx-target={ "#chapter-row-" + ch.ID }
-					hx-swap="outerHTML"
+					hx-swap="none"
 					class="inline-flex"
 				>
 					<input type="hidden" name="series_id" value={ seriesID }/>
@@ -2084,8 +2088,14 @@ templ seriesSearchStateOOB(seriesID string, oob view.ChapterSwapOOB) {
 }
 
 // ChapterRowSwapResponse renders an updated chapter row plus OOB counter and optional toast updates.
+// Wrapping <tr> inside <table hidden><tbody> ensures HTML5 <template> parsing exits table-body mode cleanly
+// before parsing trailing form[hx-swap-oob] elements (preventing foster-parented buttons inside tbody).
 templ ChapterRowSwapResponse(seriesID string, ch view.ChapterRowView, cols []view.TableColumnView, oob view.ChapterSwapOOB) {
-	@ChapterRow(seriesID, ch, cols)
+	<table hidden>
+		<tbody>
+			@ChapterRowOOB(seriesID, ch, cols)
+		</tbody>
+	</table>
 	@components.NavBadgeWantedOOB(oob.WantedCount)
 	@seriesSearchStateOOB(seriesID, oob)
 	if oob.UpdateOwned {
