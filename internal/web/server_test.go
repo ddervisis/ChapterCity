@@ -34,6 +34,8 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/notify"
 	"github.com/ddervisis/ChapterCity/internal/sysops"
 	"github.com/ddervisis/ChapterCity/internal/web"
+	"github.com/ddervisis/ChapterCity/web/templates/pages"
+	"github.com/ddervisis/ChapterCity/web/templates/view"
 )
 
 const (
@@ -2803,4 +2805,66 @@ func TestCloseAndEscapeOnlyModalsUseModalWrapper(t *testing.T) {
 	for _, tc := range routes {
 		assertGETContains(t, srv, tc.path, tc.want...)
 	}
+}
+
+func TestOwnedChapterWithActiveDownloadShowsOnlyDownloadPill(t *testing.T) {
+	t.Parallel()
+
+	const directQualityLabel = "CBZ · Direct Web Chapter"
+	cols := []view.TableColumnView{
+		{Key: "chapter", Label: "Chapter", Visible: true},
+		{Key: "status", Label: "Status", Visible: true},
+	}
+
+	// Owned chapter with active/failed download must show ONLY the download pill (no quality pill beside it).
+	for _, tc := range []struct {
+		name  string
+		state string
+		label string
+	}{
+		{name: "queued", state: "queued", label: "Queued"},
+		{name: "downloading", state: "downloading", label: "Downloading"},
+		{name: "failed", state: "failed", label: "Failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			row := view.ChapterRowView{
+				ID:             "ch-1",
+				NumberNumeric:  1,
+				NumberDisplay:  "1",
+				Owned:          true,
+				StatusLabel:    directQualityLabel,
+				ViaVolumeLabel: "Via Vol. 1",
+				IsOfficial:     true,
+				DownloadState:  tc.state,
+				DownloadLabel:  tc.label,
+			}
+			var buf bytes.Buffer
+			if err := pages.ChapterRow("series-1", row, cols).Render(t.Context(), &buf); err != nil {
+				t.Fatalf("render ChapterRow: %v", err)
+			}
+			assertHTMLMatches(t, "owned chapter "+tc.name, buf.String(),
+				[]string{tc.label},
+				[]string{directQualityLabel, `Via Vol. 1`, `✓ Official`},
+			)
+		})
+	}
+
+	// Owned chapter with no active download keeps its quality pill normally.
+	idle := view.ChapterRowView{
+		ID:            "ch-1",
+		NumberNumeric: 1,
+		NumberDisplay: "1",
+		Owned:         true,
+		StatusLabel:   directQualityLabel,
+		IsOfficial:    true,
+	}
+	var idleBuf bytes.Buffer
+	if err := pages.ChapterRow("series-1", idle, cols).Render(t.Context(), &idleBuf); err != nil {
+		t.Fatalf("render idle ChapterRow: %v", err)
+	}
+	assertHTMLMatches(t, "owned chapter idle", idleBuf.String(),
+		[]string{directQualityLabel, `✓ Official`},
+		nil,
+	)
 }

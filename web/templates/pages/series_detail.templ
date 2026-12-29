@@ -2000,8 +2000,7 @@ templ chapterColumnCell(key string, ch view.ChapterRowView) {
 								</div>
 							}
 						</div>
-					}
-					if ch.Owned {
+					} else if ch.Owned {
 						if ch.ViaVolumeLabel != "" {
 							<span class="rounded-full border border-ink bg-powder-soft px-2 py-0.5 font-display text-[11px] font-extrabold text-ink">{ ch.ViaVolumeLabel }</span>
 						}
@@ -2016,7 +2015,7 @@ templ chapterColumnCell(key string, ch view.ChapterRowView) {
 						if ch.IsOfficial {
 							<span class="rounded-full border border-ink bg-butter-soft px-2 py-0.5 font-display text-[10px] font-black text-ink" title="Official publisher release">✓ Official</span>
 						}
-					} else if ch.DownloadState == "" {
+					} else {
 						if ch.Monitored {
 							<span class="rounded-full border border-ink bg-butter-soft px-2.5 py-0.5 font-display text-[11px] font-extrabold text-ink">Missing</span>
 						} else {
