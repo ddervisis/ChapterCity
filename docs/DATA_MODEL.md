@@ -50,7 +50,7 @@ A named top-level Root Folder mapped to a directory on disk (e.g., `Manga -> /da
   - `title_canonical` (`string`), `title_canonical_locked` (`bool`, preserves admin-picked display title across metadata refreshes), `title_romaji`, `title_native`.
   - External metadata IDs (nullable, unique when non-null): `anilist_id` (`int`), `mangadex_id` (`string`), `mangaupdates_id` (`int64`), `mal_id` (`int`).
   - `media_type` (`manga | manhwa | manhua | webtoon`), `reading_mode` (`rtl | ltr | long_strip`), `publication_status` (`releasing | finished | hiatus | cancelled | not_yet_released`).
-  - `is_adult` (`bool`, default `false`), `monitored` (`bool`, default `true`), `monitor_new_chapters` (`bool`, default `true`).
+  - `is_adult` (`bool`, default `false`), `monitored` (`bool`, default `true`), `monitor_new_chapters` (`bool`, default `true`), `hide_decimal_chapters` (nullable `bool`: `nil` = inherit `AppSetting.hide_decimal_chapters`, `false` = show `.x` chapters, `true` = hide unowned `.x` chapters).
   - `synopsis_html`, `cover_key` (local WebP under `/config/media/covers/`), `cover_source_url`, `start_year`, `start_date`, `genres_json` (`[]string`), `extra_meta_json` (`authors`, `artists`, `themes`, `format_tags`, `external_links`, `anilist_score`).
   - `last_metadata_sync_at`, `last_disk_scan_at`.
 - **`SeriesAlias`**:
@@ -93,7 +93,7 @@ A named top-level Root Folder mapped to a directory on disk (e.g., `Manga -> /da
 - **`Connection`**:
   - `name`, `kind` (`komga | kavita | discord | ntfy | webhook`), `enabled` (`bool`), `on_grab`, `on_import`, `on_upgrade`, `on_health_issue`, `config_json` (non-secret URLs/library IDs), `secrets_enc` (AES-256-GCM encrypted API keys/webhook tokens/auth headers).
 - **`AppSetting` & `UserSession`**:
-  - `AppSetting`: singleton operational settings persisted in SQLite (`auth_username`, `auth_password_hash` Argon2id, `nsfw_enabled`, `flaresolverr_url`, `browser_cdp_url`, `source_manifest_url`, `recycle_bin_path`, `recycle_bin_cleanup_days`, `use_hardlinks`, `default_chapter_template`, `default_volume_template`, `cbz_image_format`, `cbz_image_quality`, `backup_retention_count`; backup schedule interval lives on `ScheduledTask("BackupDatabase").interval_minutes`). Bootstrap/recovery settings (`server.addr`, `server.base_url`, `auth.method`, `auth.api_key`, `logging.level`, `metadata.anilist_rpm_limit`) live in `/config/config.toml` (overridable via env vars).
+  - `AppSetting`: singleton operational settings persisted in SQLite (`auth_username`, `auth_password_hash` Argon2id, `nsfw_enabled`, `flaresolverr_url`, `browser_cdp_url`, `source_manifest_url`, `recycle_bin_path`, `recycle_bin_cleanup_days`, `use_hardlinks`, `hide_decimal_chapters`, `default_chapter_template`, `default_volume_template`, `cbz_image_format`, `cbz_image_quality`, `backup_retention_count`; backup schedule interval lives on `ScheduledTask("BackupDatabase").interval_minutes`). Bootstrap/recovery settings (`server.addr`, `server.base_url`, `auth.method`, `auth.api_key`, `logging.level`, `metadata.anilist_rpm_limit`) live in `/config/config.toml` (overridable via env vars).
   - `UserSession`: `username`, `token_hash` (SHA-256), `expires_at`, `user_agent`.
 
 ## 3. SQLite FTS5 Full-Text Search

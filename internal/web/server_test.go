@@ -1407,6 +1407,7 @@ const (
 	testValNone          = "none"
 	testValMissing       = "missing"
 	testBoolTrue         = "true"
+	testFieldQPID        = "quality_profile_id"
 )
 
 func assertTableOptionsFlow(t *testing.T, srv *web.Server, seriesPath string) {
@@ -2865,6 +2866,86 @@ func TestOwnedChapterWithActiveDownloadShowsOnlyDownloadPill(t *testing.T) {
 	}
 	assertHTMLMatches(t, "owned chapter idle", idleBuf.String(),
 		[]string{directQualityLabel, `✓ Official`},
+		nil,
+	)
+}
+
+func TestHideDecimalChaptersGlobalAndPerSeriesUI(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	meta := newSampleStubMeta()
+	meta.resolved.Chapters = []metadata.CanonicalChapter{
+		{Kind: domain.ChapterKindMain, NumberNumeric: 1, NumberDisplay: "1", Title: "First", Source: domain.MetadataSourceMangaDex},
+		{Kind: domain.ChapterKindMain, NumberNumeric: 1.5, NumberDisplay: "1.5", Title: "Bonus", Source: domain.MetadataSourceMangaDex},
+		{Kind: domain.ChapterKindMain, NumberNumeric: 2, NumberDisplay: "2", Title: "Second", Source: domain.MetadataSourceMangaDex},
+		{Kind: domain.ChapterKindMain, NumberNumeric: 2.5, NumberDisplay: "2.5", Title: "Split", Source: domain.MetadataSourceMangaDex},
+	}
+	srv, _, _, libSvc := newTestServerWithMeta(t, domain.AuthNone, nil, meta)
+	qps, _ := libSvc.ListQualityProfiles(ctx)
+	lib, err := libSvc.CreateLibrary(ctx, library.CreateInput{
+		Name:                  "DecUILib",
+		RootPath:              t.TempDir(),
+		DefaultQualityProfile: qps[0].ID,
+	})
+	if err != nil {
+		t.Fatalf("CreateLibrary: %v", err)
+	}
+	alID := 100001
+	ser, err := libSvc.AddSeries(ctx, library.AddSeriesInput{
+		LibraryID:        lib.ID,
+		QualityProfileID: qps[0].ID,
+		AniListID:        &alID,
+		MonitoringMode:   domain.MonitoringAll,
+	})
+	if err != nil {
+		t.Fatalf("AddSeries: %v", err)
+	}
+
+	// 1. Settings -> Media Management exposes and persists Hide Decimal Chapters (.x).
+	assertGETContains(t, srv, "/settings/media", `name="hide_decimal_chapters"`, `Hide Decimal Chapters (.x)`)
+	form := url.Values{
+		"chapter_template":      {domain.DefaultChapterNamingTemplate},
+		"volume_template":       {domain.DefaultVolumeNamingTemplate},
+		"use_hardlinks":         {testBoolTrue},
+		"hide_decimal_chapters": {testBoolTrue},
+		"cbz_image_format":      {string(domain.CBZImageFormatOriginal)},
+	}
+	postRec := httptest.NewRecorder()
+	postReq := httptest.NewRequestWithContext(ctx, http.MethodPost, "/settings/media", strings.NewReader(form.Encode()))
+	postReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	srv.Handler().ServeHTTP(postRec, postReq)
+	if postRec.Code != http.StatusSeeOther {
+		t.Fatalf("POST /settings/media status = %d, want 303", postRec.Code)
+	}
+
+	// 2. Series Detail hides unowned 1.5 & 2.5 and shows 0 / 2 Owned (whole chapters only).
+	recHide := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recHide, httptest.NewRequestWithContext(ctx, http.MethodGet, "/series/"+ser.ID.String(), nil))
+	assertHTMLMatches(t, "series detail global hide", recHide.Body.String(),
+		[]string{`Ch. 1`, `Ch. 2`, `0 / 2 Owned`, `Use Global Default (Hidden)`},
+		[]string{`Ch. 1.5`, `Ch. 2.5`},
+	)
+
+	// 3. Per-series Edit Series override to "show" displays 1.5 & 2.5 while keeping 0 / 2 Owned.
+	editForm := url.Values{
+		"library_id":            {lib.ID.String()},
+		testFieldQPID:           {qps[0].ID.String()},
+		"monitored":             {testBoolTrue},
+		"hide_decimal_chapters": {"show"},
+	}
+	editRec := httptest.NewRecorder()
+	editReq := httptest.NewRequestWithContext(ctx, http.MethodPost, "/series/"+ser.ID.String()+"/edit", strings.NewReader(editForm.Encode()))
+	editReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	srv.Handler().ServeHTTP(editRec, editReq)
+	if editRec.Code != http.StatusSeeOther {
+		t.Fatalf("POST /series/:id/edit status = %d, want 303", editRec.Code)
+	}
+
+	recShow := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recShow, httptest.NewRequestWithContext(ctx, http.MethodGet, "/series/"+ser.ID.String(), nil))
+	assertHTMLMatches(t, "series detail per-series show", recShow.Body.String(),
+		[]string{`Ch. 1`, `Ch. 1.5`, `Ch. 2`, `Ch. 2.5`, `0 / 2 Owned`, `<option value="show" selected>`},
 		nil,
 	)
 }

@@ -52,6 +52,7 @@ func isMediaManagementDirty(c echo.Context, cur library.MediaManagementSettings)
 	if strings.TrimSpace(c.FormValue("chapter_template")) != strings.TrimSpace(cur.DefaultChapterTemplate) ||
 		strings.TrimSpace(c.FormValue("volume_template")) != strings.TrimSpace(cur.DefaultVolumeTemplate) ||
 		(c.FormValue("use_hardlinks") == boolTrue) != cur.UseHardlinks ||
+		(c.FormValue("hide_decimal_chapters") == boolTrue) != cur.HideDecimalChapters ||
 		domain.ParseCBZImageFormat(c.FormValue("cbz_image_format")) != cur.CBZImageFormat {
 		return true
 	}

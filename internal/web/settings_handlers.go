@@ -686,6 +686,7 @@ func handleMediaManagementGet(authSvc AuthService, libSvc LibraryService) echo.H
 
 		data := view.MediaManagementView{
 			UseHardlinks:          settings.UseHardlinks,
+			HideDecimalChapters:   settings.HideDecimalChapters,
 			RecycleBinPath:        settings.RecycleBinPath,
 			RecycleBinCleanupDays: settings.RecycleBinCleanupDays,
 			ChapterTemplate:       settings.DefaultChapterTemplate,
@@ -731,6 +732,7 @@ func handleMediaManagementPost(libSvc LibraryService) echo.HandlerFunc {
 
 		err = libSvc.UpdateMediaManagementSettings(ctx, library.MediaManagementSettings{
 			UseHardlinks:           c.FormValue("use_hardlinks") == boolTrue,
+			HideDecimalChapters:    c.FormValue("hide_decimal_chapters") == boolTrue,
 			RecycleBinPath:         recyclePath,
 			RecycleBinCleanupDays:  days,
 			DefaultChapterTemplate: c.FormValue("chapter_template"),
