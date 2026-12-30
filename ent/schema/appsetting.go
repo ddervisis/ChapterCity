@@ -49,6 +49,8 @@ func (AppSetting) Fields() []ent.Field {
 			NonNegative(),
 		field.Bool("use_hardlinks").
 			Default(true),
+		field.Bool("hide_decimal_chapters").
+			Default(false),
 		field.String("default_chapter_template").
 			Default(domain.DefaultChapterNamingTemplate),
 		field.String("default_volume_template").

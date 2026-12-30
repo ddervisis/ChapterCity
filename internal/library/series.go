@@ -34,16 +34,17 @@ type ExternalSearchHit struct {
 
 // AddSeriesInput holds user selections from Add New -> Search & Add Series.
 type AddSeriesInput struct {
-	AniListID        *int
-	MangaDexID       string
-	MangaUpdatesID   *int64
-	TitleHint        string
-	DisplayTitle     string
-	FolderOverride   string
-	LibraryID        uuid.UUID
-	QualityProfileID uuid.UUID
-	ReleaseProfileID *uuid.UUID
-	MonitoringMode   domain.MonitoringMode
+	AniListID           *int
+	MangaDexID          string
+	MangaUpdatesID      *int64
+	TitleHint           string
+	DisplayTitle        string
+	FolderOverride      string
+	LibraryID           uuid.UUID
+	QualityProfileID    uuid.UUID
+	ReleaseProfileID    *uuid.UUID
+	MonitoringMode      domain.MonitoringMode
+	HideDecimalChapters *bool // nil = use global default
 }
 
 // SeriesListFilter controls filtering and sorting on the Series Index page.
@@ -87,22 +88,24 @@ type VolumeGroup struct {
 
 // SeriesDetail bundles everything required to render the MangaDex-style Series Detail page.
 type SeriesDetail struct {
-	Series           *ent.Series
-	Library          *ent.Library
-	QualityProfile   *ent.QualityProfile
-	ReleaseProfile   *ent.ReleaseProfile
-	Aliases          []*ent.SeriesAlias
-	VolumeGroups     []VolumeGroup
-	MediaFiles       []*ent.MediaFile
-	ActiveDownloads  []*ent.TrackedDownload
-	FailedDownloads  []*ent.TrackedDownload
-	ActiveSearches   []*ent.Command
-	UnmatchedFiles   int
-	OwnedVolumes     int
-	TotalVolumes     int
-	OwnedChapters    int
-	TotalChapters    int
-	MissingMonitored int
+	Series                    *ent.Series
+	Library                   *ent.Library
+	QualityProfile            *ent.QualityProfile
+	ReleaseProfile            *ent.ReleaseProfile
+	Aliases                   []*ent.SeriesAlias
+	VolumeGroups              []VolumeGroup
+	MediaFiles                []*ent.MediaFile
+	ActiveDownloads           []*ent.TrackedDownload
+	FailedDownloads           []*ent.TrackedDownload
+	ActiveSearches            []*ent.Command
+	UnmatchedFiles            int
+	OwnedVolumes              int
+	TotalVolumes              int
+	OwnedChapters             int
+	TotalChapters             int
+	MissingMonitored          int
+	GlobalHideDecimalChapters bool
+	EffectiveHideDecimal      bool
 }
 
 // SearchExternal queries AniList + MangaDex + MangaUpdates and marks hits already tracked in SQLite.
@@ -277,7 +280,8 @@ func (s *Service) AddSeries(ctx context.Context, in AddSeriesInput) (*ent.Series
 		return nil, err
 	}
 
-	if err := persistSeriesChildrenTx(ctx, tx, created.ID, resolved, monitorExisting); err != nil {
+	hideDecimals := domain.EffectiveHideDecimalChapters(in.HideDecimalChapters, s.GetHideDecimalChapters(ctx))
+	if err := persistSeriesChildrenTx(ctx, tx, created.ID, resolved, monitorExisting, hideDecimals); err != nil {
 		_ = tx.Rollback()
 		return nil, err
 	}
@@ -390,6 +394,9 @@ func setOptionalSeriesFields(b *ent.SeriesCreate, in AddSeriesInput, resolved *m
 	if in.ReleaseProfileID != nil && *in.ReleaseProfileID != uuid.Nil {
 		b.SetReleaseProfileID(*in.ReleaseProfileID)
 	}
+	if in.HideDecimalChapters != nil {
+		b.SetHideDecimalChapters(*in.HideDecimalChapters)
+	}
 	if resolved.AniListID != nil && *resolved.AniListID > 0 {
 		b.SetAnilistID(*resolved.AniListID)
 	}
@@ -407,7 +414,7 @@ func setOptionalSeriesFields(b *ent.SeriesCreate, in AddSeriesInput, resolved *m
 	}
 }
 
-func persistSeriesChildrenTx(ctx context.Context, tx *ent.Tx, seriesID uuid.UUID, resolved *metadata.ResolvedSeries, monitorExisting bool) error {
+func persistSeriesChildrenTx(ctx context.Context, tx *ent.Tx, seriesID uuid.UUID, resolved *metadata.ResolvedSeries, monitorExisting, hideDecimals bool) error {
 	if err := insertAliasesTx(ctx, tx, seriesID, resolved.Aliases); err != nil {
 		return err
 	}
@@ -417,7 +424,7 @@ func persistSeriesChildrenTx(ctx context.Context, tx *ent.Tx, seriesID uuid.UUID
 		return err
 	}
 
-	return insertChaptersTx(ctx, tx, seriesID, resolved.Chapters, volIDByNum, monitorExisting)
+	return insertChaptersTx(ctx, tx, seriesID, resolved.Chapters, volIDByNum, monitorExisting, hideDecimals)
 }
 
 func pickCanonicalTitle(fallback, override string) (title string, locked bool) {
@@ -449,7 +456,8 @@ func (s *Service) ListSeries(ctx context.Context, filter SeriesListFilter) ([]Se
 		return nil, fmt.Errorf("list series: %w", err)
 	}
 
-	items := buildSeriesListItems(rows, strings.EqualFold(strings.TrimSpace(filter.Status), "missing"))
+	globalHideDecimals := s.GetHideDecimalChapters(ctx)
+	items := buildSeriesListItems(rows, strings.EqualFold(strings.TrimSpace(filter.Status), "missing"), globalHideDecimals)
 	sortSeriesListItems(items, filter.Sort)
 
 	return items, nil
@@ -494,10 +502,11 @@ func (s *Service) buildSeriesListQuery(ctx context.Context, filter SeriesListFil
 	return q, false, nil
 }
 
-func buildSeriesListItems(rows []*ent.Series, missingOnly bool) []SeriesListItem {
+func buildSeriesListItems(rows []*ent.Series, missingOnly, globalHideDecimals bool) []SeriesListItem {
 	items := make([]SeriesListItem, 0, len(rows))
 	for _, row := range rows {
-		owned, missingMonitored := countChapterOwnership(row.Edges.Chapters)
+		hideDecimals := domain.EffectiveHideDecimalChapters(row.HideDecimalChapters, globalHideDecimals)
+		owned, totalCh, missingMonitored := countChapterOwnership(row.Edges.Chapters, hideDecimals)
 		ownedVols := countOwnedVolumes(row.Edges.Volumes, row.Edges.MediaFiles)
 		totalVols := len(row.Edges.Volumes)
 		if totalVols > 0 && ownedVols >= totalVols {
@@ -534,7 +543,7 @@ func buildSeriesListItems(rows []*ent.Series, missingOnly bool) []SeriesListItem
 			OwnedVolumes:       ownedVols,
 			TotalVolumes:       totalVols,
 			OwnedChapters:      owned,
-			TotalChapters:      len(row.Edges.Chapters),
+			TotalChapters:      totalCh,
 			MissingMonitored:   missingMonitored,
 		})
 	}
@@ -559,16 +568,23 @@ func countOwnedVolumes(volumes []*ent.Volume, files []*ent.MediaFile) int {
 	return len(ownedNums)
 }
 
-func countChapterOwnership(chapters []*ent.Chapter) (owned, missingMonitored int) {
+// countChapterOwnership counts whole-number owned and total chapters (decimal .x chapters never
+// count toward owned/total progress) plus visible missing monitored chapters.
+func countChapterOwnership(chapters []*ent.Chapter, hideDecimals bool) (owned, total, missingMonitored int) {
 	for _, ch := range chapters {
-		if ch.MediaFileID != nil {
-			owned++
-		} else if ch.Monitored {
+		isDecimal := domain.IsDecimalChapterNumber(ch.NumberNumeric)
+		if !isDecimal {
+			total++
+			if ch.MediaFileID != nil {
+				owned++
+			}
+		}
+		if ch.MediaFileID == nil && ch.Monitored && !domain.IsChapterHiddenDecimal(ch.NumberNumeric, false, hideDecimals) {
 			missingMonitored++
 		}
 	}
 
-	return owned, missingMonitored
+	return owned, total, missingMonitored
 }
 
 func sortSeriesListItems(items []SeriesListItem, sortKey string) {
@@ -633,34 +649,17 @@ func (s *Service) GetSeriesDetail(ctx context.Context, id uuid.UUID) (*SeriesDet
 		return nil, fmt.Errorf("get series detail: %w", err)
 	}
 
-	chaptersByVol := make(map[uuid.UUID][]*ent.Chapter)
-	var unassigned []*ent.Chapter
-	owned := 0
-	missingMonitored := 0
-	linkedMediaFiles := make(map[uuid.UUID]struct{})
+	globalHideDecimals := s.GetHideDecimalChapters(ctx)
+	hideDecimals := domain.EffectiveHideDecimalChapters(row.HideDecimalChapters, globalHideDecimals)
 
-	for _, ch := range row.Edges.Chapters {
-		if ch.MediaFileID != nil {
-			owned++
-			linkedMediaFiles[*ch.MediaFileID] = struct{}{}
-		} else if ch.Monitored {
-			missingMonitored++
-		}
-
-		if ch.VolumeID != nil {
-			chaptersByVol[*ch.VolumeID] = append(chaptersByVol[*ch.VolumeID], ch)
-		} else {
-			unassigned = append(unassigned, ch)
-		}
-	}
-
-	volFilesByNum, unmatched := classifySeriesMediaFiles(row.Edges.Volumes, row.Edges.MediaFiles, linkedMediaFiles)
+	part := partitionSeriesDetailChapters(row.Edges.Chapters, hideDecimals)
+	volFilesByNum, unmatched := classifySeriesMediaFiles(row.Edges.Volumes, row.Edges.MediaFiles, part.linkedMediaFiles)
 
 	groups := make([]VolumeGroup, 0, len(row.Edges.Volumes)+1)
-	if len(unassigned) > 0 {
+	if len(part.unassigned) > 0 {
 		groups = append(groups, VolumeGroup{
 			Volume:   nil,
-			Chapters: unassigned,
+			Chapters: part.unassigned,
 		})
 	}
 	ownedVols := 0
@@ -671,7 +670,7 @@ func (s *Service) GetSeriesDetail(ctx context.Context, id uuid.UUID) (*SeriesDet
 		}
 		groups = append(groups, VolumeGroup{
 			Volume:      vol,
-			Chapters:    chaptersByVol[vol.ID],
+			Chapters:    part.chaptersByVol[vol.ID],
 			VolumeFiles: volFiles,
 		})
 	}
@@ -685,23 +684,65 @@ func (s *Service) GetSeriesDetail(ctx context.Context, id uuid.UUID) (*SeriesDet
 	}
 
 	return &SeriesDetail{
-		Series:           row,
-		Library:          row.Edges.Library,
-		QualityProfile:   row.Edges.QualityProfile,
-		ReleaseProfile:   effectiveRP,
-		Aliases:          row.Edges.Aliases,
-		VolumeGroups:     groups,
-		MediaFiles:       row.Edges.MediaFiles,
-		ActiveDownloads:  activeDLs,
-		FailedDownloads:  failedDLs,
-		ActiveSearches:   activeSearches,
-		UnmatchedFiles:   unmatched,
-		OwnedVolumes:     ownedVols,
-		TotalVolumes:     len(row.Edges.Volumes),
-		OwnedChapters:    owned,
-		TotalChapters:    len(row.Edges.Chapters),
-		MissingMonitored: missingMonitored,
+		Series:                    row,
+		Library:                   row.Edges.Library,
+		QualityProfile:            row.Edges.QualityProfile,
+		ReleaseProfile:            effectiveRP,
+		Aliases:                   row.Edges.Aliases,
+		VolumeGroups:              groups,
+		MediaFiles:                row.Edges.MediaFiles,
+		ActiveDownloads:           activeDLs,
+		FailedDownloads:           failedDLs,
+		ActiveSearches:            activeSearches,
+		UnmatchedFiles:            unmatched,
+		OwnedVolumes:              ownedVols,
+		TotalVolumes:              len(row.Edges.Volumes),
+		OwnedChapters:             part.owned,
+		TotalChapters:             part.totalCh,
+		MissingMonitored:          part.missingMonitored,
+		GlobalHideDecimalChapters: globalHideDecimals,
+		EffectiveHideDecimal:      hideDecimals,
 	}, nil
+}
+
+type seriesDetailChapterPartition struct {
+	chaptersByVol    map[uuid.UUID][]*ent.Chapter
+	unassigned       []*ent.Chapter
+	linkedMediaFiles map[uuid.UUID]struct{}
+	owned            int
+	totalCh          int
+	missingMonitored int
+}
+
+func partitionSeriesDetailChapters(chapters []*ent.Chapter, hideDecimals bool) seriesDetailChapterPartition {
+	p := seriesDetailChapterPartition{
+		chaptersByVol:    make(map[uuid.UUID][]*ent.Chapter),
+		linkedMediaFiles: make(map[uuid.UUID]struct{}),
+	}
+	for _, ch := range chapters {
+		isOwned := ch.MediaFileID != nil
+		if isOwned {
+			p.linkedMediaFiles[*ch.MediaFileID] = struct{}{}
+		}
+		if !domain.IsDecimalChapterNumber(ch.NumberNumeric) {
+			p.totalCh++
+			if isOwned {
+				p.owned++
+			}
+		}
+		if domain.IsChapterHiddenDecimal(ch.NumberNumeric, isOwned, hideDecimals) {
+			continue
+		}
+		if !isOwned && ch.Monitored {
+			p.missingMonitored++
+		}
+		if ch.VolumeID != nil {
+			p.chaptersByVol[*ch.VolumeID] = append(p.chaptersByVol[*ch.VolumeID], ch)
+		} else {
+			p.unassigned = append(p.unassigned, ch)
+		}
+	}
+	return p
 }
 
 func splitSeriesDownloads(rows []*ent.TrackedDownload) (active, failed []*ent.TrackedDownload) {
@@ -842,13 +883,14 @@ func mapNotFound(entity string, err error) error {
 
 // UpdateSeriesInput holds editable series-level settings from the Series Detail Edit dialog.
 type UpdateSeriesInput struct {
-	LibraryID        uuid.UUID
-	QualityProfileID uuid.UUID
-	ReleaseProfileID *uuid.UUID // nil clears explicit override (falls back to Library default)
-	Monitored        bool
+	LibraryID           uuid.UUID
+	QualityProfileID    uuid.UUID
+	ReleaseProfileID    *uuid.UUID // nil clears explicit override (falls back to Library default)
+	Monitored           bool
+	HideDecimalChapters *bool // nil clears explicit override (falls back to global Media Management setting)
 }
 
-// UpdateSeries updates a series' Library, Quality Profile, Release Profile, and Monitored flag in SQLite
+// UpdateSeries updates a series' Library, Quality Profile, Release Profile, Monitored flag, and decimal chapter override in SQLite
 // without mutating or moving existing files on disk.
 func (s *Service) UpdateSeries(ctx context.Context, seriesID uuid.UUID, in UpdateSeriesInput) error {
 	if in.LibraryID == uuid.Nil || in.QualityProfileID == uuid.Nil {
@@ -876,6 +918,11 @@ func (s *Service) UpdateSeries(ctx context.Context, seriesID uuid.UUID, in Updat
 		upd.SetReleaseProfileID(*in.ReleaseProfileID)
 	} else {
 		upd.ClearReleaseProfile()
+	}
+	if in.HideDecimalChapters != nil {
+		upd.SetHideDecimalChapters(*in.HideDecimalChapters)
+	} else {
+		upd.ClearHideDecimalChapters()
 	}
 
 	if _, err := upd.Save(ctx); err != nil {
@@ -945,17 +992,31 @@ func (s *Service) DeleteSeries(ctx context.Context, seriesID uuid.UUID, deleteFi
 	return nil
 }
 
-// CountMissingMonitored returns total monitored chapters lacking a MediaFile across monitored series (for sidebar badge).
+// CountMissingMonitored returns total visible monitored chapters lacking a MediaFile across monitored series (for sidebar badge).
 func (s *Service) CountMissingMonitored(ctx context.Context) (int, error) {
-	count, err := s.store.ReadClient().Chapter.Query().
+	rows, err := s.store.ReadClient().Chapter.Query().
 		Where(
 			chapter.MonitoredEQ(true),
 			chapter.MediaFileIDIsNil(),
 			chapter.HasSeriesWith(series.MonitoredEQ(true)),
 		).
-		Count(ctx)
+		WithSeries().
+		All(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("count missing monitored chapters: %w", err)
+	}
+
+	globalHide := s.GetHideDecimalChapters(ctx)
+	count := 0
+	for _, ch := range rows {
+		if ch.Edges.Series != nil && domain.IsChapterHiddenDecimal(
+			ch.NumberNumeric,
+			false,
+			domain.EffectiveHideDecimalChapters(ch.Edges.Series.HideDecimalChapters, globalHide),
+		) {
+			continue
+		}
+		count++
 	}
 
 	return count, nil
@@ -1102,15 +1163,16 @@ func insertVolumesTx(ctx context.Context, tx *ent.Tx, seriesID uuid.UUID, volume
 	return volIDByNum, nil
 }
 
-func insertChaptersTx(ctx context.Context, tx *ent.Tx, seriesID uuid.UUID, chapters []metadata.CanonicalChapter, volIDByNum map[float64]uuid.UUID, monitored bool) error {
+func insertChaptersTx(ctx context.Context, tx *ent.Tx, seriesID uuid.UUID, chapters []metadata.CanonicalChapter, volIDByNum map[float64]uuid.UUID, monitored, hideDecimals bool) error {
 	for _, ch := range chapters {
+		chMonitored := monitored && !(hideDecimals && domain.IsDecimalChapterNumber(ch.NumberNumeric))
 		builder := tx.Chapter.Create().
 			SetSeriesID(seriesID).
 			SetChapterKind(chapter.ChapterKind(ch.Kind)).
 			SetNumberNumeric(ch.NumberNumeric).
 			SetNumberDisplay(ch.NumberDisplay).
 			SetTitle(ch.Title).
-			SetMonitored(monitored).
+			SetMonitored(chMonitored).
 			SetMetadataSource(chapter.MetadataSource(ch.Source))
 
 		if ch.VolumeNumber != nil {

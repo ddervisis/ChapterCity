@@ -120,9 +120,11 @@ func (s *Service) loadMonitoredRSSStates(ctx context.Context) ([]*rssSeriesState
 		return nil, fmt.Errorf("load monitored series for rss sync: %w", err)
 	}
 
+	globalHideDecimals := s.getHideDecimalChapters(ctx)
 	var states []*rssSeriesState
 	for _, ser := range seriesRows {
-		st := buildRSSSeriesState(ser)
+		hideDecimals := domain.EffectiveHideDecimalChapters(ser.HideDecimalChapters, globalHideDecimals)
+		st := buildRSSSeriesState(ser, hideDecimals)
 		if len(st.wantedChapters) > 0 {
 			states = append(states, st)
 		}
@@ -130,7 +132,7 @@ func (s *Service) loadMonitoredRSSStates(ctx context.Context) ([]*rssSeriesState
 	return states, nil
 }
 
-func buildRSSSeriesState(ser *ent.Series) *rssSeriesState {
+func buildRSSSeriesState(ser *ent.Series, hideDecimals bool) *rssSeriesState {
 	qp := library.QualityProfileToSpec(ser.Edges.QualityProfile)
 	effectiveRP := ser.Edges.ReleaseProfile
 	if effectiveRP == nil && ser.Edges.Library != nil {
@@ -153,7 +155,7 @@ func buildRSSSeriesState(ser *ent.Series) *rssSeriesState {
 		}
 	}
 
-	wantedChs := collectWantedChapters(ser.Edges.Chapters, qp, activeCh, activeVol)
+	wantedChs := collectWantedChapters(ser.Edges.Chapters, qp, activeCh, activeVol, hideDecimals)
 	return &rssSeriesState{
 		series:           ser,
 		qp:               qp,
@@ -188,10 +190,13 @@ func collectWantedVolumes(vols []*ent.Volume, wantedChs []*ent.Chapter, activeVo
 	return out
 }
 
-func collectWantedChapters(chs []*ent.Chapter, qp domain.QualityProfileSpec, activeCh, activeVol map[uuid.UUID]struct{}) []*ent.Chapter {
+func collectWantedChapters(chs []*ent.Chapter, qp domain.QualityProfileSpec, activeCh, activeVol map[uuid.UUID]struct{}, hideDecimals bool) []*ent.Chapter {
 	cutoffRank, _ := qp.TierRank(qp.CutoffTier)
 	var wanted []*ent.Chapter
 	for _, ch := range chs {
+		if domain.IsChapterHiddenDecimal(ch.NumberNumeric, ch.MediaFileID != nil, hideDecimals) {
+			continue
+		}
 		if _, busy := activeCh[ch.ID]; busy {
 			continue
 		}

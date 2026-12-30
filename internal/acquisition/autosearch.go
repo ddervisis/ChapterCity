@@ -58,7 +58,8 @@ func (s *Service) AutoSearchAndGrab(ctx context.Context, req SearchRequest) (*Au
 		return nil, err
 	}
 
-	state := buildAutoSearchState(ser, req.VolumeID)
+	hideDecimals := domain.EffectiveHideDecimalChapters(ser.HideDecimalChapters, s.getHideDecimalChapters(ctx))
+	state := buildAutoSearchState(ser, req.VolumeID, hideDecimals)
 	switch strings.ToLower(strings.TrimSpace(req.Scope)) {
 	case "chapters":
 		state.wantedVolumes = nil
@@ -163,14 +164,14 @@ func (s *Service) loadSeriesForAutoSearch(ctx context.Context, seriesID uuid.UUI
 	return ser, nil
 }
 
-func buildAutoSearchState(ser *ent.Series, filterVolumeID *uuid.UUID) *autoSearchState {
+func buildAutoSearchState(ser *ent.Series, filterVolumeID *uuid.UUID, hideDecimals bool) *autoSearchState {
 	qp := library.QualityProfileToSpec(ser.Edges.QualityProfile)
 	rp := effectiveSeriesReleaseProfileSpec(ser)
 	activeCh, activeVol := indexActiveDownloadTargets(ser.Edges.TrackedDownloads)
 	scopedChapters := filterChaptersByVolume(ser.Edges.Chapters, filterVolumeID)
 
 	ownedVolPacks := indexOwnedVolumePacks(ser.Edges.MediaFiles)
-	wantedChs := collectWantedChapters(scopedChapters, qp, activeCh, activeVol)
+	wantedChs := collectWantedChapters(scopedChapters, qp, activeCh, activeVol, hideDecimals)
 	wantedVols := collectAutoSearchVolumes(ser, ownedVolPacks, wantedChs, qp, activeVol, filterVolumeID)
 
 	st := &autoSearchState{
@@ -187,7 +188,7 @@ func buildAutoSearchState(ser *ent.Series, filterVolumeID *uuid.UUID) *autoSearc
 		coveredVolumes:    make(map[uuid.UUID]bool, len(wantedVols)),
 	}
 	for _, ch := range ser.Edges.Chapters {
-		if ch.VolumeID != nil {
+		if ch.VolumeID != nil && !domain.IsChapterHiddenDecimal(ch.NumberNumeric, ch.MediaFileID != nil, hideDecimals) {
 			st.monChsByVolID[*ch.VolumeID] = append(st.monChsByVolID[*ch.VolumeID], ch)
 		}
 	}

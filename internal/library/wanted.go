@@ -68,9 +68,17 @@ func (s *Service) ListWantedMissing(ctx context.Context, page, pageSize int, inc
 		return nil, 0, fmt.Errorf("list wanted missing: %w", err)
 	}
 
+	globalHide := s.GetHideDecimalChapters(ctx)
 	activeMap := s.activeDownloadStateByChapter(ctx)
 	all := make([]WantedChapterItem, 0, len(rows))
 	for _, ch := range rows {
+		if ch.Edges.Series != nil && domain.IsChapterHiddenDecimal(
+			ch.NumberNumeric,
+			false,
+			domain.EffectiveHideDecimalChapters(ch.Edges.Series.HideDecimalChapters, globalHide),
+		) {
+			continue
+		}
 		all = append(all, mapWantedItem(ch, activeMap))
 	}
 	return sortAndPaginateWanted(all, page, pageSize, sortCol, sortDir), len(all), nil

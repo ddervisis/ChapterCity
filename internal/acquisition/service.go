@@ -980,6 +980,7 @@ func (s *Service) buildSearchContext(ctx context.Context, ser *ent.Series, req S
 		MinTorrentSeeders: 1,
 	}
 
+	hideDecimals := domain.EffectiveHideDecimalChapters(ser.HideDecimalChapters, s.getHideDecimalChapters(ctx))
 	targetLabel := ser.TitleCanonical
 	switch {
 	case req.ChapterID != nil:
@@ -1012,13 +1013,13 @@ func (s *Service) buildSearchContext(ctx context.Context, ser *ent.Series, req S
 				q.VolumeNumber = &num
 				evalCtx.TargetVolume = &num
 				targetLabel = "Volume " + v.VolumeDisplay
-				evalCtx.ExistingTier, evalCtx.ExistingScore = s.lowestOwnedBaselineForVolume(ctx, ser.ID, v.ID, v.VolumeNumber, evalCtx.QualityProfile, evalCtx.ReleaseProfile)
+				evalCtx.ExistingTier, evalCtx.ExistingScore = s.lowestOwnedBaselineForVolume(ctx, ser.ID, v.ID, v.VolumeNumber, evalCtx.QualityProfile, evalCtx.ReleaseProfile, hideDecimals)
 				break
 			}
 		}
 	default:
 		targetLabel = seriesScopeTargetLabel(ser.TitleCanonical, req.Scope)
-		evalCtx.ExistingTier, evalCtx.ExistingScore = s.lowestOwnedBaselineForMonitoredSeries(ctx, ser.ID, evalCtx.QualityProfile, evalCtx.ReleaseProfile)
+		evalCtx.ExistingTier, evalCtx.ExistingScore = s.lowestOwnedBaselineForMonitoredSeries(ctx, ser.ID, evalCtx.QualityProfile, evalCtx.ReleaseProfile, hideDecimals)
 	}
 
 	blocked, err := s.store.ReadClient().BlocklistItem.Query().
@@ -1154,19 +1155,33 @@ func (s *Service) validateIndexerInput(in IndexerInput) (IndexerInput, error) {
 	return out, nil
 }
 
+func (s *Service) getHideDecimalChapters(ctx context.Context) bool {
+	row, err := s.store.ReadClient().AppSetting.Query().
+		Where(appsetting.SingletonKeyEQ(defaultSingletonKey)).
+		Only(ctx)
+	if err != nil {
+		return false
+	}
+	return row.HideDecimalChapters
+}
+
 func (s *Service) lowestOwnedBaselineForVolume(
 	ctx context.Context,
 	seriesID, volumeID uuid.UUID,
 	volumeNum float64,
 	qp domain.QualityProfileSpec,
 	rp *domain.ReleaseProfileSpec,
+	hideDecimals bool,
 ) (*domain.QualityTier, *int) {
 	chs, err := s.store.ReadClient().Chapter.Query().
 		Where(chapter.SeriesIDEQ(seriesID), chapter.VolumeIDEQ(volumeID)).
 		WithMediaFile().
 		All(ctx)
 	if err == nil && len(chs) > 0 {
-		return lowestOwnedBaselineAcrossChapters(chs, qp, rp)
+		visible := filterVisibleChapters(chs, hideDecimals)
+		if len(visible) > 0 {
+			return lowestOwnedBaselineAcrossChapters(visible, qp, rp)
+		}
 	}
 
 	pack, pErr := s.store.ReadClient().MediaFile.Query().
@@ -1189,6 +1204,7 @@ func (s *Service) lowestOwnedBaselineForMonitoredSeries(
 	seriesID uuid.UUID,
 	qp domain.QualityProfileSpec,
 	rp *domain.ReleaseProfileSpec,
+	hideDecimals bool,
 ) (*domain.QualityTier, *int) {
 	chs, err := s.store.ReadClient().Chapter.Query().
 		Where(chapter.SeriesIDEQ(seriesID), chapter.MonitoredEQ(true)).
@@ -1198,7 +1214,21 @@ func (s *Service) lowestOwnedBaselineForMonitoredSeries(
 		return nil, nil
 	}
 
-	return lowestOwnedBaselineAcrossChapters(chs, qp, rp)
+	return lowestOwnedBaselineAcrossChapters(filterVisibleChapters(chs, hideDecimals), qp, rp)
+}
+
+func filterVisibleChapters(chs []*ent.Chapter, hideDecimals bool) []*ent.Chapter {
+	if !hideDecimals {
+		return chs
+	}
+	out := make([]*ent.Chapter, 0, len(chs))
+	for _, ch := range chs {
+		if domain.IsChapterHiddenDecimal(ch.NumberNumeric, ch.MediaFileID != nil, true) {
+			continue
+		}
+		out = append(out, ch)
+	}
+	return out
 }
 
 func lowestOwnedBaselineAcrossChapters(

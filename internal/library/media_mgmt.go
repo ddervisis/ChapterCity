@@ -19,9 +19,10 @@ import (
 	"github.com/ddervisis/ChapterCity/internal/media"
 )
 
-// MediaManagementSettings configures hardlinking, Recycle Bin, CBZ image format, and default naming templates persisted in AppSetting.
+// MediaManagementSettings configures hardlinking, Recycle Bin, CBZ image format, decimal chapter visibility, and default naming templates persisted in AppSetting.
 type MediaManagementSettings struct {
 	UseHardlinks           bool
+	HideDecimalChapters    bool
 	RecycleBinPath         string
 	RecycleBinCleanupDays  int
 	DefaultChapterTemplate string
@@ -90,6 +91,7 @@ func (s *Service) GetMediaManagementSettings(ctx context.Context) (MediaManageme
 
 	return MediaManagementSettings{
 		UseHardlinks:           row.UseHardlinks,
+		HideDecimalChapters:    row.HideDecimalChapters,
 		RecycleBinPath:         row.RecycleBinPath,
 		RecycleBinCleanupDays:  row.RecycleBinCleanupDays,
 		DefaultChapterTemplate: chTmpl,
@@ -99,7 +101,18 @@ func (s *Service) GetMediaManagementSettings(ctx context.Context) (MediaManageme
 	}, nil
 }
 
-// UpdateMediaManagementSettings validates and persists hardlink, Recycle Bin, CBZ image format, and naming templates.
+// GetHideDecimalChapters returns the global Hide Decimal Chapters (.x) setting (default false).
+func (s *Service) GetHideDecimalChapters(ctx context.Context) bool {
+	row, err := s.store.ReadClient().AppSetting.Query().
+		Where(appsetting.SingletonKeyEQ(defaultSingletonKey)).
+		Only(ctx)
+	if err != nil {
+		return false
+	}
+	return row.HideDecimalChapters
+}
+
+// UpdateMediaManagementSettings validates and persists hardlink, Recycle Bin, CBZ image format, decimal chapter visibility, and naming templates.
 func (s *Service) UpdateMediaManagementSettings(ctx context.Context, in MediaManagementSettings) error {
 	clean, err := validateMediaManagementSettings(in)
 	if err != nil {
@@ -117,6 +130,7 @@ func (s *Service) UpdateMediaManagementSettings(ctx context.Context, in MediaMan
 		if _, cErr := s.store.WriteClient().AppSetting.Create().
 			SetSingletonKey(defaultSingletonKey).
 			SetUseHardlinks(clean.UseHardlinks).
+			SetHideDecimalChapters(clean.HideDecimalChapters).
 			SetRecycleBinPath(clean.RecycleBinPath).
 			SetRecycleBinCleanupDays(clean.RecycleBinCleanupDays).
 			SetDefaultChapterTemplate(clean.DefaultChapterTemplate).
@@ -132,6 +146,7 @@ func (s *Service) UpdateMediaManagementSettings(ctx context.Context, in MediaMan
 
 	if _, uErr := s.store.WriteClient().AppSetting.UpdateOneID(row.ID).
 		SetUseHardlinks(clean.UseHardlinks).
+		SetHideDecimalChapters(clean.HideDecimalChapters).
 		SetRecycleBinPath(clean.RecycleBinPath).
 		SetRecycleBinCleanupDays(clean.RecycleBinCleanupDays).
 		SetDefaultChapterTemplate(clean.DefaultChapterTemplate).
@@ -180,6 +195,7 @@ func validateMediaManagementSettings(in MediaManagementSettings) (MediaManagemen
 
 	return MediaManagementSettings{
 		UseHardlinks:           in.UseHardlinks,
+		HideDecimalChapters:    in.HideDecimalChapters,
 		RecycleBinPath:         cleanPath,
 		RecycleBinCleanupDays:  in.RecycleBinCleanupDays,
 		DefaultChapterTemplate: chTmpl,

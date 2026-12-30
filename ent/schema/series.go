@@ -92,6 +92,9 @@ func (Series) Fields() []ent.Field {
 			Default(true),
 		field.Bool("monitor_new_chapters").
 			Default(true),
+		field.Bool("hide_decimal_chapters").
+			Optional().
+			Nillable(),
 		field.Text("synopsis_html").
 			Default(""),
 		field.String("cover_key").
