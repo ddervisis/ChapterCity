@@ -139,20 +139,22 @@ type SearchResultView struct {
 
 // AddSeriesDefaultsView carries cookie-persisted defaults for the Add New Series modal.
 type AddSeriesDefaultsView struct {
-	LibraryID        string
-	QualityProfileID string
-	ReleaseProfileID string
-	MonitoringMode   string
-	StartSearch      bool
+	LibraryID           string
+	QualityProfileID    string
+	ReleaseProfileID    string
+	MonitoringMode      string
+	HideDecimalChapters string // "", "show", "hide"
+	StartSearch         bool
 }
 
 // AddSeriesModalView backs the Add New Series modal body loaded via GET /add/modal.
 type AddSeriesModalView struct {
-	Hit             SearchResultView
-	Libraries       []SelectOption
-	QualityProfiles []SelectOption
-	ReleaseProfiles []SelectOption
-	Defaults        AddSeriesDefaultsView
+	Hit                       SearchResultView
+	Libraries                 []SelectOption
+	QualityProfiles           []SelectOption
+	ReleaseProfiles           []SelectOption
+	Defaults                  AddSeriesDefaultsView
+	GlobalHideDecimalChapters bool
 }
 
 // AddSeriesPageView backs Add New -> Search & Add Series.
@@ -288,6 +290,7 @@ type ChapterRowView struct {
 // MediaManagementView backs Settings -> Media Management.
 type MediaManagementView struct {
 	UseHardlinks          bool
+	HideDecimalChapters   bool
 	RecycleBinPath        string
 	RecycleBinCleanupDays int
 	ChapterTemplate       string
@@ -560,6 +563,8 @@ type SeriesDetailView struct {
 	OwnedChapters                    int
 	TotalChapters                    int
 	MissingMonitored                 int
+	HideDecimalChapters              string // "", "show", "hide"
+	GlobalHideDecimalChapters        bool
 	HasActiveDownloads               bool
 	ChapterSort                      string
 	ChapterSortDir                   string

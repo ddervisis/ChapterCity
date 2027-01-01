@@ -78,10 +78,18 @@ func (s *Service) listCalendarChapters(ctx context.Context, from, to time.Time) 
 		return nil, fmt.Errorf("list calendar chapters: %w", err)
 	}
 
+	globalHide := s.GetHideDecimalChapters(ctx)
 	nowDay := truncateDayUTC(time.Now().UTC())
 	entries := make([]CalendarEntry, 0, len(rows))
 	for _, ch := range rows {
 		if ch.Edges.Series == nil || ch.ReleasedAt == nil {
+			continue
+		}
+		if domain.IsChapterHiddenDecimal(
+			ch.NumberNumeric,
+			ch.MediaFileID != nil,
+			domain.EffectiveHideDecimalChapters(ch.Edges.Series.HideDecimalChapters, globalHide),
+		) {
 			continue
 		}
 		monitored := ch.Edges.Series.Monitored && ch.Monitored

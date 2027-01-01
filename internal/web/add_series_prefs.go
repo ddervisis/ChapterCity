@@ -18,6 +18,8 @@ const (
 	addDefaultsCookieMaxAge = 365 * 24 * 60 * 60
 	addHitCacheMaxEntries   = 256
 	addHitCacheTTL          = 30 * time.Minute
+	decimalChoiceShow       = "show"
+	decimalChoiceHide       = "hide"
 )
 
 // readAddSeriesDefaults loads the last-used Add New Series modal selections from cookie
@@ -54,6 +56,9 @@ func readAddSeriesDefaults(r *http.Request, libs, qps, rps []view.SelectOption) 
 	if v := strings.TrimSpace(vals.Get("mon")); v != "" {
 		defs.MonitoringMode = string(domain.ParseMonitoringMode(v))
 	}
+	if v := strings.TrimSpace(vals.Get("dec")); v == decimalChoiceShow || v == decimalChoiceHide {
+		defs.HideDecimalChapters = v
+	}
 	defs.StartSearch = vals.Get("search") == "1"
 	return defs
 }
@@ -71,6 +76,9 @@ func writeAddSeriesDefaultsCookie(w http.ResponseWriter, r *http.Request, defs v
 	}
 	if defs.MonitoringMode != "" {
 		vals.Set("mon", defs.MonitoringMode)
+	}
+	if defs.HideDecimalChapters == decimalChoiceShow || defs.HideDecimalChapters == decimalChoiceHide {
+		vals.Set("dec", defs.HideDecimalChapters)
 	}
 	if defs.StartSearch {
 		vals.Set("search", "1")

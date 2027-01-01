@@ -563,3 +563,46 @@ func registerMockQBittorrentClient(t *testing.T, acqSvc *acquisition.Service) {
 		t.Fatalf("CreateDownloadClient: %v", err)
 	}
 }
+
+func TestAutoSearchSkipsHiddenDecimalChapters(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+
+	srv := newAutoSearchMockServer(t, `
+		<div class="row"><a class="ch" href="/c/1">Chapter 1</a><a class="grp">Sample Scans</a></div>
+		<div class="row"><a class="ch" href="/c/1.5">Chapter 1.5</a><a class="grp">Sample Scans</a></div>
+	`)
+	store, acqSvc := openAutoSearchTestEnv(t, "hide-dec-autosearch.db", srv.Client())
+	registerAutoSearchYAMLIndexer(t, acqSvc, "sample-scans", "Sample Scans", srv.URL)
+
+	libSvc, _ := library.NewService(ctx, store, nil, nil, nil)
+	qps, _ := libSvc.ListQualityProfiles(ctx)
+	lib, _ := libSvc.CreateLibrary(ctx, library.CreateInput{
+		Name:                  "DecSearchLib",
+		RootPath:              t.TempDir(),
+		DefaultQualityProfile: qps[0].ID,
+	})
+	hideTrue := true
+	ser, _ := store.WriteClient().Series.Create().
+		SetLibraryID(lib.ID).
+		SetQualityProfileID(qps[0].ID).
+		SetSlug("iron-lantern-hide-dec").
+		SetFolderName("Iron Lantern").
+		SetTitleCanonical("Iron Lantern").
+		SetGenresJSON([]string{}).
+		SetExtraMetaJSON(domain.SeriesExtraMeta{}).
+		SetMonitored(true).
+		SetHideDecimalChapters(hideTrue).
+		Save(ctx)
+
+	_ = mustCreateMonitoredChapter(t, store, ser.ID, 1, nil)
+	_ = mustCreateMonitoredChapter(t, store, ser.ID, 1.5, nil)
+
+	res, err := acqSvc.AutoSearchAndGrab(ctx, acquisition.SearchRequest{SeriesID: ser.ID})
+	if err != nil {
+		t.Fatalf("AutoSearchAndGrab: %v", err)
+	}
+	if res.Grabbed != 1 || !strings.Contains(res.GrabbedTitles[0], "Ch.1 ") {
+		t.Fatalf("AutoSearchAndGrab Grabbed=%d titles=%v, want 1 grab (only Ch.1; hidden Ch.1.5 skipped)", res.Grabbed, res.GrabbedTitles)
+	}
+}

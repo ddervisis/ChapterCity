@@ -74,7 +74,8 @@ func (s *Service) RefreshSeries(ctx context.Context, seriesID uuid.UUID) (*Refre
 		return nil, fmt.Errorf("begin refresh series tx: %w", err)
 	}
 
-	res, err := applyRefreshTx(ctx, tx, row, resolved, coverKey)
+	hideDecimals := domain.EffectiveHideDecimalChapters(row.HideDecimalChapters, s.GetHideDecimalChapters(ctx))
+	res, err := applyRefreshTx(ctx, tx, row, resolved, coverKey, hideDecimals)
 	if err != nil {
 		_ = tx.Rollback()
 		return nil, err
@@ -87,7 +88,7 @@ func (s *Service) RefreshSeries(ctx context.Context, seriesID uuid.UUID) (*Refre
 	return res, nil
 }
 
-func applyRefreshTx(ctx context.Context, tx *ent.Tx, row *ent.Series, resolved *metadata.ResolvedSeries, coverKey string) (*RefreshResult, error) {
+func applyRefreshTx(ctx context.Context, tx *ent.Tx, row *ent.Series, resolved *metadata.ResolvedSeries, coverKey string, hideDecimals bool) (*RefreshResult, error) {
 	if err := updateSeriesMetaTx(ctx, tx, row, resolved, coverKey); err != nil {
 		return nil, err
 	}
@@ -101,7 +102,7 @@ func applyRefreshTx(ctx context.Context, tx *ent.Tx, row *ent.Series, resolved *
 		return nil, err
 	}
 
-	addedCh, updatedCh, err := upsertChaptersTx(ctx, tx, row, resolved.Chapters, volIDByNum)
+	addedCh, updatedCh, err := upsertChaptersTx(ctx, tx, row, resolved.Chapters, volIDByNum, hideDecimals)
 	if err != nil {
 		return nil, err
 	}
@@ -247,6 +248,7 @@ func upsertChaptersTx(
 	row *ent.Series,
 	incoming []metadata.CanonicalChapter,
 	volIDByNum map[float64]uuid.UUID,
+	hideDecimals bool,
 ) (added, updated int, err error) {
 	existing := make(map[chapterLookupKey]*ent.Chapter, len(row.Edges.Chapters))
 	for _, ch := range row.Edges.Chapters {
@@ -257,7 +259,7 @@ func upsertChaptersTx(
 		key := chapterLookupKey{kind: ch.Kind, num: ch.NumberNumeric}
 		cur, ok := existing[key]
 		if !ok {
-			if err := createRefreshedChapterTx(ctx, tx, row, ch, volIDByNum); err != nil {
+			if err := createRefreshedChapterTx(ctx, tx, row, ch, volIDByNum, hideDecimals); err != nil {
 				return added, updated, err
 			}
 			added++
@@ -276,14 +278,15 @@ func upsertChaptersTx(
 	return added, updated, nil
 }
 
-func createRefreshedChapterTx(ctx context.Context, tx *ent.Tx, row *ent.Series, ch metadata.CanonicalChapter, volIDByNum map[float64]uuid.UUID) error {
+func createRefreshedChapterTx(ctx context.Context, tx *ent.Tx, row *ent.Series, ch metadata.CanonicalChapter, volIDByNum map[float64]uuid.UUID, hideDecimals bool) error {
+	chMonitored := row.MonitorNewChapters && !(hideDecimals && domain.IsDecimalChapterNumber(ch.NumberNumeric))
 	b := tx.Chapter.Create().
 		SetSeriesID(row.ID).
 		SetChapterKind(chapter.ChapterKind(ch.Kind)).
 		SetNumberNumeric(ch.NumberNumeric).
 		SetNumberDisplay(ch.NumberDisplay).
 		SetTitle(ch.Title).
-		SetMonitored(row.MonitorNewChapters).
+		SetMonitored(chMonitored).
 		SetMetadataSource(chapter.MetadataSource(ch.Source))
 
 	if ch.VolumeNumber != nil {

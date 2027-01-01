@@ -15,14 +15,14 @@ import (
 // ApplySeriesMonitoring performs a one-off Servarr bulk monitoring adjustment across all
 // existing volumes and chapters of seriesID inside a single transaction.
 func (s *Service) ApplySeriesMonitoring(ctx context.Context, seriesID uuid.UUID, preset domain.BulkMonitorPreset) (int, error) {
-	if _, err := s.store.ReadClient().Series.Get(ctx, seriesID); err != nil {
+	ser, err := s.store.ReadClient().Series.Get(ctx, seriesID)
+	if err != nil {
 		return 0, mapNotFound("series", err)
 	}
+	hideDecimals := domain.EffectiveHideDecimalChapters(ser.HideDecimalChapters, s.GetHideDecimalChapters(ctx))
 
 	if preset == domain.BulkMonitorNoChange {
-		return s.store.ReadClient().Chapter.Query().
-			Where(chapter.SeriesIDEQ(seriesID), chapter.MonitoredEQ(true)).
-			Count(ctx)
+		return countVisibleMonitoredChapters(ctx, s.store.ReadClient().Chapter, seriesID, hideDecimals)
 	}
 
 	tx, err := s.store.WriteClient().Tx(ctx)
@@ -30,14 +30,12 @@ func (s *Service) ApplySeriesMonitoring(ctx context.Context, seriesID uuid.UUID,
 		return 0, fmt.Errorf("begin bulk monitoring tx: %w", err)
 	}
 
-	if err := applyBulkPresetTx(ctx, tx, seriesID, preset); err != nil {
+	if err := applyBulkPresetTx(ctx, tx, seriesID, preset, hideDecimals); err != nil {
 		_ = tx.Rollback()
 		return 0, err
 	}
 
-	monitoredCount, err := tx.Chapter.Query().
-		Where(chapter.SeriesIDEQ(seriesID), chapter.MonitoredEQ(true)).
-		Count(ctx)
+	monitoredCount, err := countVisibleMonitoredChapters(ctx, tx.Chapter, seriesID, hideDecimals)
 	if err != nil {
 		_ = tx.Rollback()
 		return 0, fmt.Errorf("count monitored chapters: %w", err)
@@ -50,20 +48,62 @@ func (s *Service) ApplySeriesMonitoring(ctx context.Context, seriesID uuid.UUID,
 	return monitoredCount, nil
 }
 
-func applyBulkPresetTx(ctx context.Context, tx *ent.Tx, seriesID uuid.UUID, preset domain.BulkMonitorPreset) error {
+func countVisibleMonitoredChapters(ctx context.Context, chClient *ent.ChapterClient, seriesID uuid.UUID, hideDecimals bool) (int, error) {
+	rows, err := chClient.Query().
+		Where(chapter.SeriesIDEQ(seriesID), chapter.MonitoredEQ(true)).
+		All(ctx)
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, ch := range rows {
+		if domain.IsChapterHiddenDecimal(ch.NumberNumeric, ch.MediaFileID != nil, hideDecimals) {
+			continue
+		}
+		count++
+	}
+	return count, nil
+}
+
+func unmonitorHiddenDecimalChaptersTx(ctx context.Context, tx *ent.Tx, seriesID uuid.UUID) error {
+	rows, err := tx.Chapter.Query().
+		Where(chapter.SeriesIDEQ(seriesID), chapter.MediaFileIDIsNil(), chapter.MonitoredEQ(true)).
+		All(ctx)
+	if err != nil {
+		return fmt.Errorf("query unowned decimal chapters: %w", err)
+	}
+	var ids []uuid.UUID
+	for _, ch := range rows {
+		if domain.IsDecimalChapterNumber(ch.NumberNumeric) {
+			ids = append(ids, ch.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	if _, err := tx.Chapter.Update().
+		Where(chapter.IDIn(ids...)).
+		SetMonitored(false).
+		Save(ctx); err != nil {
+		return fmt.Errorf("unmonitor hidden decimal chapters: %w", err)
+	}
+	return nil
+}
+
+func applyBulkPresetTx(ctx context.Context, tx *ent.Tx, seriesID uuid.UUID, preset domain.BulkMonitorPreset, hideDecimals bool) error {
 	switch preset {
 	case domain.BulkMonitorAll:
-		return setAllMonitoredTx(ctx, tx, seriesID, true)
+		return setAllMonitoredTx(ctx, tx, seriesID, true, hideDecimals)
 	case domain.BulkMonitorNone, domain.BulkMonitorFuture:
-		return setAllMonitoredTx(ctx, tx, seriesID, false)
+		return setAllMonitoredTx(ctx, tx, seriesID, false, hideDecimals)
 	case domain.BulkMonitorMissing:
-		return setOwnershipMonitoredTx(ctx, tx, seriesID, true)
+		return setOwnershipMonitoredTx(ctx, tx, seriesID, true, hideDecimals)
 	case domain.BulkMonitorExisting:
-		return setOwnershipMonitoredTx(ctx, tx, seriesID, false)
+		return setOwnershipMonitoredTx(ctx, tx, seriesID, false, hideDecimals)
 	case domain.BulkMonitorFirst:
-		return setEdgeItemMonitoredTx(ctx, tx, seriesID, true)
+		return setEdgeItemMonitoredTx(ctx, tx, seriesID, true, hideDecimals)
 	case domain.BulkMonitorLatest:
-		return setEdgeItemMonitoredTx(ctx, tx, seriesID, false)
+		return setEdgeItemMonitoredTx(ctx, tx, seriesID, false, hideDecimals)
 	case domain.BulkMonitorNoChange:
 		return nil
 	default:
@@ -71,7 +111,7 @@ func applyBulkPresetTx(ctx context.Context, tx *ent.Tx, seriesID uuid.UUID, pres
 	}
 }
 
-func setAllMonitoredTx(ctx context.Context, tx *ent.Tx, seriesID uuid.UUID, monitored bool) error {
+func setAllMonitoredTx(ctx context.Context, tx *ent.Tx, seriesID uuid.UUID, monitored, hideDecimals bool) error {
 	if _, err := tx.Volume.Update().
 		Where(volume.SeriesIDEQ(seriesID)).
 		SetMonitored(monitored).
@@ -84,11 +124,14 @@ func setAllMonitoredTx(ctx context.Context, tx *ent.Tx, seriesID uuid.UUID, moni
 		Save(ctx); err != nil {
 		return fmt.Errorf("update chapters monitored=%t: %w", monitored, err)
 	}
+	if monitored && hideDecimals {
+		return unmonitorHiddenDecimalChaptersTx(ctx, tx, seriesID)
+	}
 
 	return nil
 }
 
-func setOwnershipMonitoredTx(ctx context.Context, tx *ent.Tx, seriesID uuid.UUID, monitorMissing bool) error {
+func setOwnershipMonitoredTx(ctx context.Context, tx *ent.Tx, seriesID uuid.UUID, monitorMissing, hideDecimals bool) error {
 	if _, err := tx.Chapter.Update().
 		Where(chapter.SeriesIDEQ(seriesID), chapter.MediaFileIDIsNil()).
 		SetMonitored(monitorMissing).
@@ -100,6 +143,11 @@ func setOwnershipMonitoredTx(ctx context.Context, tx *ent.Tx, seriesID uuid.UUID
 		SetMonitored(!monitorMissing).
 		Save(ctx); err != nil {
 		return fmt.Errorf("update existing chapters monitored: %w", err)
+	}
+	if monitorMissing && hideDecimals {
+		if err := unmonitorHiddenDecimalChaptersTx(ctx, tx, seriesID); err != nil {
+			return err
+		}
 	}
 
 	// Sync each volume's monitored flag to match whether any of its chapters are monitored.
@@ -129,8 +177,8 @@ func setOwnershipMonitoredTx(ctx context.Context, tx *ent.Tx, seriesID uuid.UUID
 	return nil
 }
 
-func setEdgeItemMonitoredTx(ctx context.Context, tx *ent.Tx, seriesID uuid.UUID, pickFirst bool) error {
-	if err := setAllMonitoredTx(ctx, tx, seriesID, false); err != nil {
+func setEdgeItemMonitoredTx(ctx context.Context, tx *ent.Tx, seriesID uuid.UUID, pickFirst, hideDecimals bool) error {
+	if err := setAllMonitoredTx(ctx, tx, seriesID, false, hideDecimals); err != nil {
 		return err
 	}
 
@@ -153,30 +201,35 @@ func setEdgeItemMonitoredTx(ctx context.Context, tx *ent.Tx, seriesID uuid.UUID,
 			Save(ctx); uErr != nil {
 			return fmt.Errorf("monitor target volume chapters: %w", uErr)
 		}
+		if hideDecimals {
+			return unmonitorHiddenDecimalChaptersTx(ctx, tx, seriesID)
+		}
 		return nil
 	}
 	if !ent.IsNotFound(err) {
 		return fmt.Errorf("query target volume: %w", err)
 	}
 
-	// Series has no volumes (e.g. unassigned webtoon/manhwa chapters): target first or latest chapter.
+	// Series has no volumes (e.g. unassigned webtoon/manhwa chapters): target first or latest visible chapter.
 	chOrder := ent.Desc(chapter.FieldNumberNumeric)
 	if pickFirst {
 		chOrder = ent.Asc(chapter.FieldNumberNumeric)
 	}
-	targetCh, chErr := tx.Chapter.Query().
+	chs, chErr := tx.Chapter.Query().
 		Where(chapter.SeriesIDEQ(seriesID)).
 		Order(chOrder).
-		First(ctx)
+		All(ctx)
 	if chErr != nil {
-		if ent.IsNotFound(chErr) {
-			return nil
-		}
 		return fmt.Errorf("query target chapter: %w", chErr)
 	}
-
-	if _, uErr := tx.Chapter.UpdateOneID(targetCh.ID).SetMonitored(true).Save(ctx); uErr != nil {
-		return fmt.Errorf("monitor target chapter: %w", uErr)
+	for _, targetCh := range chs {
+		if domain.IsChapterHiddenDecimal(targetCh.NumberNumeric, targetCh.MediaFileID != nil, hideDecimals) {
+			continue
+		}
+		if _, uErr := tx.Chapter.UpdateOneID(targetCh.ID).SetMonitored(true).Save(ctx); uErr != nil {
+			return fmt.Errorf("monitor target chapter: %w", uErr)
+		}
+		return nil
 	}
 
 	return nil

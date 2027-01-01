@@ -243,12 +243,17 @@ func handleAddSeriesModalGet(libSvc LibraryService, hitCache *addSearchHitCache)
 		if err != nil {
 			return err
 		}
+		globalHideDecimals := false
+		if mm, mmErr := libSvc.GetMediaManagementSettings(c.Request().Context()); mmErr == nil {
+			globalHideDecimals = mm.HideDecimalChapters
+		}
 		return Render(c, http.StatusOK, pages.AddSeriesModalBody(view.AddSeriesModalView{
-			Hit:             hit,
-			Libraries:       libOpts,
-			QualityProfiles: qpOpts,
-			ReleaseProfiles: rpOpts,
-			Defaults:        readAddSeriesDefaults(c.Request(), libOpts, qpOpts, rpOpts),
+			Hit:                       hit,
+			Libraries:                 libOpts,
+			QualityProfiles:           qpOpts,
+			ReleaseProfiles:           rpOpts,
+			Defaults:                  readAddSeriesDefaults(c.Request(), libOpts, qpOpts, rpOpts),
+			GlobalHideDecimalChapters: globalHideDecimals,
 		}))
 	}
 }
@@ -304,11 +309,12 @@ func handleAddSeriesPost(libSvc LibraryService, tasks TaskQueueService, hitCache
 			rpIDStr = in.ReleaseProfileID.String()
 		}
 		writeAddSeriesDefaultsCookie(c.Response().Writer, c.Request(), view.AddSeriesDefaultsView{
-			LibraryID:        in.LibraryID.String(),
-			QualityProfileID: in.QualityProfileID.String(),
-			ReleaseProfileID: rpIDStr,
-			MonitoringMode:   string(in.MonitoringMode),
-			StartSearch:      startSearch,
+			LibraryID:           in.LibraryID.String(),
+			QualityProfileID:    in.QualityProfileID.String(),
+			ReleaseProfileID:    rpIDStr,
+			MonitoringMode:      string(in.MonitoringMode),
+			HideDecimalChapters: formatHideDecimalChoice(in.HideDecimalChapters),
+			StartSearch:         startSearch,
 		})
 
 		toastMsg := fmt.Sprintf("Added %s to library.", created.TitleCanonical)
@@ -357,16 +363,40 @@ func parseAddSeriesForm(c echo.Context) (library.AddSeriesInput, string) {
 	}
 
 	return library.AddSeriesInput{
-		AniListID:        parseOptionalInt(c.FormValue("anilist_id")),
-		MangaDexID:       strings.TrimSpace(c.FormValue("mangadex_id")),
-		MangaUpdatesID:   parseOptionalInt64(c.FormValue("mangaupdates_id")),
-		TitleHint:        strings.TrimSpace(c.FormValue("title_hint")),
-		DisplayTitle:     strings.TrimSpace(c.FormValue("display_title")),
-		LibraryID:        libID,
-		QualityProfileID: qpID,
-		ReleaseProfileID: parseOptionalUUID(c.FormValue("release_profile_id")),
-		MonitoringMode:   domain.ParseMonitoringMode(c.FormValue("monitoring_mode")),
+		AniListID:           parseOptionalInt(c.FormValue("anilist_id")),
+		MangaDexID:          strings.TrimSpace(c.FormValue("mangadex_id")),
+		MangaUpdatesID:      parseOptionalInt64(c.FormValue("mangaupdates_id")),
+		TitleHint:           strings.TrimSpace(c.FormValue("title_hint")),
+		DisplayTitle:        strings.TrimSpace(c.FormValue("display_title")),
+		LibraryID:           libID,
+		QualityProfileID:    qpID,
+		ReleaseProfileID:    parseOptionalUUID(c.FormValue("release_profile_id")),
+		MonitoringMode:      domain.ParseMonitoringMode(c.FormValue("monitoring_mode")),
+		HideDecimalChapters: parseHideDecimalChoice(c.FormValue("hide_decimal_chapters")),
 	}, ""
+}
+
+func parseHideDecimalChoice(raw string) *bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case decimalChoiceHide:
+		v := true
+		return &v
+	case decimalChoiceShow:
+		v := false
+		return &v
+	default:
+		return nil
+	}
+}
+
+func formatHideDecimalChoice(v *bool) string {
+	if v == nil {
+		return ""
+	}
+	if *v {
+		return decimalChoiceHide
+	}
+	return decimalChoiceShow
 }
 
 func handleSeriesDetail(authSvc AuthService, libSvc LibraryService) echo.HandlerFunc {
@@ -431,10 +461,11 @@ func handleSeriesEdit(libSvc LibraryService) echo.HandlerFunc {
 		}
 
 		in := library.UpdateSeriesInput{
-			LibraryID:        libID,
-			QualityProfileID: qpID,
-			ReleaseProfileID: parseOptionalUUID(c.FormValue("release_profile_id")),
-			Monitored:        c.FormValue("monitored") == boolTrue,
+			LibraryID:           libID,
+			QualityProfileID:    qpID,
+			ReleaseProfileID:    parseOptionalUUID(c.FormValue("release_profile_id")),
+			Monitored:           c.FormValue("monitored") == boolTrue,
+			HideDecimalChapters: parseHideDecimalChoice(c.FormValue("hide_decimal_chapters")),
 		}
 		if err := libSvc.UpdateSeries(c.Request().Context(), id, in); err != nil {
 			return redirectWithError(c, "/series/"+id.String(), "Failed to update series: "+err.Error())
@@ -771,6 +802,8 @@ func mapSeriesDetailToView(d *library.SeriesDetail, activeTab string, tablePrefs
 		OwnedChapters:                    d.OwnedChapters,
 		TotalChapters:                    d.TotalChapters,
 		MissingMonitored:                 d.MissingMonitored,
+		HideDecimalChapters:              formatHideDecimalChoice(s.HideDecimalChapters),
+		GlobalHideDecimalChapters:        d.GlobalHideDecimalChapters,
 		HasActiveDownloads:               len(d.ActiveDownloads) > 0 || len(d.ActiveSearches) > 0,
 	}
 }
@@ -1038,13 +1071,15 @@ func mapVolumeGroupsWithActivity(d *library.SeriesDetail) []view.VolumeGroupView
 			row := mapChapterRowToView(ch, qpSpec, rpSpec, mediaFileBatchCoverage(ch, mfChapterCount))
 			row.SeriesMonitored = d.Series.Monitored
 			applyChapterActivity(&row, dlByCh[ch.ID], volDL, failByCh[ch.ID], volFail, searchCh[ch.ID] || volSearching || (searchAll && ch.Monitored && !row.Owned))
-			if row.Owned {
-				vg.OwnedCount++
+			if !domain.IsDecimalChapterNumber(ch.NumberNumeric) {
+				vg.TotalCount++
+				if row.Owned {
+					vg.OwnedCount++
+				}
 			}
 			vg.Chapters = append(vg.Chapters, row)
 		}
 		vg.SizeBytes, vg.SizeLabel, vg.MonitoredCount = sumVolumeGroupStats(g)
-		vg.TotalCount = len(vg.Chapters)
 		vg.VolumeFiles = mapVolumePackFilesToView(g.VolumeFiles)
 		applyVolumeGroupActivity(&vg, volDL, volFail, volSearching, searchAll)
 		out = append(out, vg)

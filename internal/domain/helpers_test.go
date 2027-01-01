@@ -470,6 +470,44 @@ func TestEvaluateCandidateScoreAwareUpgrades(t *testing.T) {
 	}
 }
 
+func TestDecimalChapterHelpers(t *testing.T) {
+	t.Parallel()
+
+	for _, whole := range []float64{0, 1, 169, 175, 176} {
+		if domain.IsDecimalChapterNumber(whole) {
+			t.Fatalf("IsDecimalChapterNumber(%v) = true, want false", whole)
+		}
+	}
+	for _, dec := range []float64{0.5, 169.5, 175.1, 175.91, 175.99} {
+		if !domain.IsDecimalChapterNumber(dec) {
+			t.Fatalf("IsDecimalChapterNumber(%v) = false, want true", dec)
+		}
+	}
+
+	tr, fl := true, false
+	if domain.EffectiveHideDecimalChapters(nil, false) {
+		t.Fatal("nil override with global=false should be false")
+	}
+	if !domain.EffectiveHideDecimalChapters(nil, true) {
+		t.Fatal("nil override with global=true should be true")
+	}
+	if domain.EffectiveHideDecimalChapters(&fl, true) {
+		t.Fatal("false override must beat global=true")
+	}
+	if !domain.EffectiveHideDecimalChapters(&tr, false) {
+		t.Fatal("true override must beat global=false")
+	}
+	if !domain.IsChapterHiddenDecimal(175.5, false, true) {
+		t.Fatal("unowned decimal chapter should be hidden when hideDecimals=true")
+	}
+	if domain.IsChapterHiddenDecimal(175.5, true, true) {
+		t.Fatal("owned decimal chapter must stay visible even when hideDecimals=true")
+	}
+	if domain.IsChapterHiddenDecimal(175, false, true) {
+		t.Fatal("whole chapter must never be hidden by decimal filter")
+	}
+}
+
 func TestSanitizePathSegmentRuneSafeAndUnbracketedLanguage(t *testing.T) {
 	t.Parallel()
 

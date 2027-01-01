@@ -57,6 +57,31 @@ func FormatChapterNumber(v float64) string {
 	return s
 }
 
+// IsDecimalChapterNumber reports whether num has a non-zero fractional part (e.g. 169.5, 175.1, 175.99).
+// Whole integers including 0 (Prologue / Ch. 0) return false.
+func IsDecimalChapterNumber(num float64) bool {
+	if math.IsNaN(num) || math.IsInf(num, 0) {
+		return false
+	}
+	frac := math.Abs(num - math.Round(num))
+	return frac > 1e-6
+}
+
+// EffectiveHideDecimalChapters resolves a series' 3-state override against the global default.
+func EffectiveHideDecimalChapters(seriesOverride *bool, globalDefault bool) bool {
+	if seriesOverride != nil {
+		return *seriesOverride
+	}
+	return globalDefault
+}
+
+// IsChapterHiddenDecimal reports whether a chapter should be hidden/excluded from UI, monitoring,
+// Wanted, Calendar, RSS, and automatic searches. Owned decimal chapters remain visible so files
+// on disk are never silently orphaned.
+func IsChapterHiddenDecimal(num float64, owned, hideDecimals bool) bool {
+	return hideDecimals && !owned && IsDecimalChapterNumber(num)
+}
+
 func stripVolumePrefix(s string) (volume, rest string) {
 	loc := volumePrefixRE.FindStringSubmatchIndex(s)
 	if loc == nil {
